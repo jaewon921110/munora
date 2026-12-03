@@ -1,50 +1,212 @@
+<script setup lang="ts">
+import { watch } from 'vue'
+import { RouterView, useRoute, useRouter } from 'vue-router'
+import { useSession } from './stores/session'
+
+// 다른 탭 로그아웃이나 세션 만료로 사용자가 사라지면 보호된 화면에서 로그인으로 보낸다
+const session = useSession()
+const route = useRoute()
+const router = useRouter()
+
+watch(
+  () => session.user,
+  (user) => {
+    if (user === null && route.meta.requiresAuth) void router.replace('/login')
+  },
+)
+</script>
+
 <template>
-  <main>
-    <h1 class="brand">
-      <img
-        src="/munora-lockup.svg"
-        alt="MUNORA"
-        width="1315"
-        height="238"
-      >
-    </h1>
-    <p
-      class="slogan"
-      lang="en"
-    >
-      Build Your Business Flow.
-    </p>
-  </main>
+  <RouterView />
 </template>
 
-<style scoped>
-:global(body) {
+<style>
+body {
   margin: 0;
-}
-
-/* 브랜드 네이비 #101c2e. 어두운 배경용 로고 변형은 아직 없으므로 배경을 흰색으로 고정한다. */
-main {
-  min-height: 100dvh;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  background: #fff;
+  font-family: "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  line-height: 1.5;
+  word-break: keep-all;
   color: #101c2e;
-  font-family: system-ui, sans-serif;
+  background: #fff;
 }
 
-.brand {
-  margin: 0;
+:focus-visible {
+  outline: 2px solid #7d6451;
+  outline-offset: 2px;
 }
 
-.brand img {
+.screen {
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+
+.logo {
   display: block;
-  width: min(360px, 80vw);
+  width: 180px;
   height: auto;
 }
 
-.slogan {
-  color: #5b5f68;
-  letter-spacing: 0.06em;
+.card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 380px;
+  background: #fff;
+  border: 1px solid #6b7280;
+  border-radius: 16px;
+  padding: 24px;
+  overflow: hidden;
+  position: relative;
+}
+
+.card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, #7d6451, #ebbd98);
+}
+
+.card h1 {
+  margin: 0 0 12px;
+  font-size: 1.375rem;
+}
+
+.card p {
+  margin: 0 0 12px;
+  color: #4a5568;
+}
+
+.card p:empty {
+  display: none;
+}
+
+.hint {
+  margin: 0 0 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field input {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 16px;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  color: #101c2e;
+}
+
+.field-hint {
+  color: #4a5568;
+  font-size: 0.875rem;
+}
+
+.alert {
+  color: #b42318;
+  font-weight: 600;
+}
+
+.notice {
+  color: #101c2e;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.segmented button {
+  min-height: 44px;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+  color: #101c2e;
+  font: inherit;
+  cursor: pointer;
+}
+
+.segmented button[aria-pressed="true"] {
+  background: #101c2e;
+  border-color: #101c2e;
+  color: #fff;
+}
+
+button {
+  box-sizing: border-box;
+  min-height: 44px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 120ms ease-out;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.primary {
+  background: #101c2e;
+  color: #fff;
+}
+
+.secondary {
+  background: #fff;
+  color: #101c2e;
+  border-color: #6b7280;
+}
+
+.link {
+  background: none;
+  width: auto;
+  color: #7d6451;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .primary:hover:not(:disabled) {
+    background: #1d2d45;
+  }
+
+  .secondary:hover:not(:disabled) {
+    background: #f4f6f9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+
+  button:active:not(:disabled) {
+    transform: none;
+  }
 }
 </style>

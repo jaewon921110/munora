@@ -1,0 +1,82 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { errorText } from '../messages'
+import { useSession } from '../stores/session'
+
+const session = useSession()
+const router = useRouter()
+
+const email = ref('')
+const password = ref('')
+const busy = ref(false)
+const error = ref('')
+
+async function submit() {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    await session.signIn(email.value.trim(), password.value)
+    await router.replace('/')
+  } catch (e) {
+    error.value = errorText(e)
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <main class="screen">
+    <img
+      class="logo"
+      src="/munora-lockup.svg"
+      alt="MUNORA"
+      width="180"
+    >
+    <section class="card">
+      <h1 tabindex="-1">
+        로그인
+      </h1>
+      <form @submit.prevent="submit">
+        <div class="field">
+          <label for="login-email">이메일</label>
+          <input
+            id="login-email"
+            v-model="email"
+            type="email"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            required
+          >
+        </div>
+        <div class="field">
+          <label for="login-password">비밀번호</label>
+          <input
+            id="login-password"
+            v-model="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          >
+        </div>
+        <p
+          role="alert"
+          class="alert"
+        >
+          {{ error }}
+        </p>
+        <button
+          type="submit"
+          class="primary"
+          :disabled="busy"
+          :aria-busy="busy"
+        >
+          {{ busy ? '처리 중…' : '로그인' }}
+        </button>
+      </form>
+    </section>
+  </main>
+</template>
