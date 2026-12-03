@@ -54,6 +54,14 @@ describe('라우트 가드', () => {
     expect(await visit('/', SESSION, membership)).toBe('/')
   })
 
+  it('멤버십 조회가 실패하면(loadError) / 는 소속 없음 화면으로 보낸다', async () => {
+    h.auth.getSession.mockResolvedValue({ data: { session: SESSION }, error: null })
+    h.maybeSingle.mockResolvedValue({ data: null, error: { message: 'boom', code: '' } })
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/')
+    expect(router.currentRoute.value.fullPath).toBe('/no-membership')
+  })
+
   it('비로그인은 /no-membership에 들어갈 수 없다', async () => {
     expect(await visit('/no-membership', null, null)).toBe('/login')
   })

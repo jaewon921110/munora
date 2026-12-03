@@ -2,6 +2,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ERROR, ERROR_MESSAGES, NETWORK_ERROR } from '../messages'
 
+type AuthListener = (event: string, session: unknown) => void
+
 const h = vi.hoisted(() => ({
   auth: {
     getSession: vi.fn(),
@@ -15,6 +17,7 @@ const h = vi.hoisted(() => ({
   select: vi.fn(),
   eq: vi.fn(),
   maybeSingle: vi.fn(),
+  listeners: new Set<(event: string, session: unknown) => void>(),
 }))
 
 vi.mock('../lib/supabase', () => ({
@@ -26,6 +29,16 @@ import { useSession } from './session'
 const SESSION = { user: { id: 'u1', email: 'owner@example.com' } }
 const MEMBERSHIP_ROW = { role: 'owner', tenant_id: 't1', tenants: { name: '샘플 업체' } }
 
+// auth-js처럼 등록된 리스너 전부에 이벤트를 보낸다
+function emit(event: string, session: unknown): void {
+  for (const listener of h.listeners) listener(event, session)
+}
+
+// 네트워크 왕복을 흉내 내 매크로태스크 한 번 이상 뒤에 응답한다
+function later<T>(value: T, ms = 10): Promise<T> {
+  return new Promise((resolve) => setTimeout(() => resolve(value), ms))
+}
+
 function signedInAs(session: unknown, membership: unknown) {
   h.auth.getSession.mockResolvedValue({ data: { session }, error: null })
   h.maybeSingle.mockResolvedValue({ data: membership, error: null })
@@ -33,11 +46,15 @@ function signedInAs(session: unknown, membership: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.listeners.clear()
   setActivePinia(createPinia())
   h.from.mockReturnValue({ select: h.select })
   h.select.mockReturnValue({ eq: h.eq })
   h.eq.mockReturnValue({ maybeSingle: h.maybeSingle })
-  h.auth.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: () => {} } } })
+  h.auth.onAuthStateChange.mockImplementation((listener: AuthListener) => {
+    h.listeners.add(listener)
+    return { data: { subscription: { unsubscribe: () => h.listeners.delete(listener) } } }
+  })
   h.auth.getSession.mockResolvedValue({ data: { session: null }, error: null })
 })
 
@@ -84,6 +101,62 @@ describe('useSession', () => {
     expect(session.membership).toBeNull()
     expect(session.loadError).toBe(DEFAULT_ERROR)
     expect(session.ready).toBe(true)
+  })
+
+  it('getSession이 오류를 돌려주면 자동 로그아웃이 아니라 loadError로 남는다', async () => {
+    h.auth.getSession.mockResolvedValue({
+      data: { session: null },
+      error: { message: 'boom', code: 'unexpected_failure', status: 500 },
+    })
+    const session = useSession()
+
+    await session.init()
+
+    expect(session.user).toBeNull()
+    expect(session.loadError).toBe(DEFAULT_ERROR)
+    expect(session.ready).toBe(true)
+  })
+
+  it('init 중 SIGNED_IN이 와도 init이 끝나면 멤버십이 채워져 있다', async () => {
+    // auth-js는 저장된 세션을 복구하면서 SIGNED_IN을 먼저 보내고 getSession을 돌려준다
+    h.auth.getSession.mockImplementation(async () => {
+      emit('SIGNED_IN', SESSION)
+      return { data: { session: SESSION }, error: null }
+    })
+    h.maybeSingle.mockImplementation(() => later({ data: MEMBERSHIP_ROW, error: null }))
+    const session = useSession()
+
+    await session.init()
+
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner' })
+    expect(session.loadError).toBeNull()
+  })
+
+  it('signIn 중 SIGNED_IN이 와도 signIn이 끝나면 멤버십이 채워져 있다', async () => {
+    // auth-js는 세션을 저장하면서 SIGNED_IN을 보내고, 그 뒤에 signInWithPassword를 돌려준다
+    h.auth.signInWithPassword.mockImplementation(async () => {
+      emit('SIGNED_IN', SESSION)
+      return { data: { session: SESSION }, error: null }
+    })
+    h.maybeSingle.mockImplementation(() => later({ data: MEMBERSHIP_ROW, error: null }))
+    const session = useSession()
+    await session.init()
+
+    await session.signIn('owner@example.com', 'secret1')
+
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner' })
+  })
+
+  it('예약된 자동 복구 뒤 SIGNED_OUT이 오면 사용자를 되살리지 않는다', async () => {
+    const session = useSession()
+    await session.init()
+
+    emit('SIGNED_IN', SESSION)
+    emit('SIGNED_OUT', null)
+    await later(null, 5)
+
+    expect(session.user).toBeNull()
+    expect(session.membership).toBeNull()
   })
 
   it('acceptInvite는 invite_accept를 부르고 성공 뒤 멤버십을 다시 읽는다', async () => {

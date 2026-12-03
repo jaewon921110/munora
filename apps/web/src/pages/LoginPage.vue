@@ -66,7 +66,7 @@ async function submit() {
           role="alert"
           class="alert"
         >
-          {{ error }}
+          {{ error || session.loadError || '' }}
         </p>
         <button
           type="submit"

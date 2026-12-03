@@ -47,18 +47,21 @@ export const useSession = defineStore('session', () => {
   const loadError = ref<string | null>(null)
 
   let initPromise: Promise<void> | null = null
-  // 늦게 끝난 조회가 최신 상태를 덮어쓰지 못하게 세대 번호를 쓴다
+  // 로그아웃·초기화 때만 올라간다. 예약된 작업과 늦게 끝난 조회가 이 세대를 보고 버려진다.
   let generation = 0
+  // 같은 사용자의 멤버십 조회가 진행 중이면 그 결과를 함께 기다린다
+  let loading: Promise<void> | null = null
 
   function clearState(): void {
     generation += 1
     user.value = null
     membership.value = null
     loadError.value = null
+    loading = null
   }
 
   async function load(userId: string): Promise<void> {
-    const current = ++generation
+    const current = generation
     try {
       const row = await fetchMembership(userId)
       if (current !== generation) return
@@ -76,9 +79,22 @@ export const useSession = defineStore('session', () => {
       clearState()
       return
     }
-    user.value = { id: session.user.id, email: session.user.email ?? '' }
+    const userId = session.user.id
+    // 같은 사용자가 이미 자리 잡았으면 다시 조회하지 않는다. 진행 중이면 그 결과를 기다린다.
+    if (user.value?.id === userId) {
+      if (loading) await loading
+      return
+    }
+    user.value = { id: userId, email: session.user.email ?? '' }
     membership.value = null
-    await load(session.user.id)
+    loadError.value = null
+    const run = load(userId)
+    loading = run
+    try {
+      await run
+    } finally {
+      if (loading === run) loading = null
+    }
   }
 
   function init(): Promise<void> {
@@ -86,15 +102,23 @@ export const useSession = defineStore('session', () => {
       supabase.auth.onAuthStateChange((event, session) => {
         if (event === 'SIGNED_OUT') {
           clearState()
-        } else if (event === 'SIGNED_IN' && session?.user.id !== user.value?.id) {
-          // 콜백 안에서 supabase를 기다리면 교착되므로 한 틱 뒤에 처리한다
+        } else if (event === 'SIGNED_IN' && session !== null) {
+          // 콜백 안에서 supabase를 기다리면 교착되므로 한 틱 뒤에 처리한다.
+          // 예약한 뒤 로그아웃이 일어났으면 세션을 되살리지 않는다.
+          const scheduled = generation
           setTimeout(() => {
+            if (scheduled !== generation) return
             void applySession(session)
           }, 0)
         }
       })
       try {
-        const { data } = await supabase.auth.getSession()
+        const { data, error } = await supabase.auth.getSession()
+        if (error) {
+          clearState()
+          loadError.value = messageFor(error)
+          return
+        }
         await applySession(data.session)
       } catch (error) {
         clearState()
