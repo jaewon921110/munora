@@ -1,0 +1,86 @@
+-- pgTAP 시험 도우미. 시드 파일에서만 정의한다(마이그레이션 금지).
+-- 역할 전환 함수는 호출자의 역할(authenticated/anon)에서도 동작해야 하므로
+-- security invoker로 두고, auth.users 삽입이 필요한 make_user만 security definer로 둔다.
+
+create schema if not exists tests;
+
+grant usage on schema tests to anon, authenticated, service_role;
+
+-- 최소 사용자 행을 만든다(이미 있으면 기존 id를 돌려준다).
+create or replace function tests.make_user(p_email text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+begin
+  select u.id into v_id from auth.users u where u.email = p_email;
+  if v_id is null then
+    v_id := gen_random_uuid();
+    insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+    values (
+      v_id,
+      '00000000-0000-0000-0000-000000000000',
+      'authenticated',
+      'authenticated',
+      p_email,
+      now(),
+      now()
+    );
+  end if;
+
+  -- Task 3 이후 public.profiles가 있으면 같은 id로 행을 만든다.
+  if to_regclass('public.profiles') is not null then
+    execute 'insert into public.profiles (id) values ($1) on conflict (id) do nothing' using v_id;
+  end if;
+
+  return v_id;
+end;
+$$;
+
+-- authenticated 역할로 전환하고 JWT sub를 사용자 id로 설정한다.
+create or replace function tests.as_user(p_user uuid)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  set local role authenticated;
+  perform set_config(
+    'request.jwt.claims',
+    json_build_object('sub', p_user, 'role', 'authenticated')::text,
+    true
+  );
+end;
+$$;
+
+-- anon 역할로 전환한다.
+create or replace function tests.as_anon()
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  set local role anon;
+  perform set_config('request.jwt.claims', json_build_object('role', 'anon')::text, true);
+end;
+$$;
+
+-- 원래 세션 역할로 되돌린다(service 권한 확보용).
+create or replace function tests.as_service()
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('role', 'service_role')::text, true);
+end;
+$$;
+
+grant execute on all functions in schema tests to anon, authenticated, service_role;
