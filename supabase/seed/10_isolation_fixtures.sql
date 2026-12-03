@@ -26,3 +26,10 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   null,
   $i$insert into public.perm_sets (tenant_id, name, perms) values (%1$L, 'iso-' || md5(gen_random_uuid()::text), '{}'::jsonb)$i$
 );
+
+-- audit_log: 추가 전용 표라 준비할 사용자가 없다. 행은 service(postgres) 역할로 넣는다(트리거는 삽입을 막지 않는다).
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'audit_log',
+  null,
+  $i$insert into public.audit_log (tenant_id, action, entity) values (%1$L, 'iso.test', 'iso')$i$
+);
