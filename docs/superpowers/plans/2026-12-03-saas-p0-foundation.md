@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- 새 저장소(작업명 `doorflow`, 기본 경로 `D:\git_workspace\doorflow`)에서 작업한다. 기존 `jungmun-studio` 저장소는 건드리지 않는다. 경로는 사용자가 바꿀 수 있다.
+- 새 저장소(제품명 MUNORA(무노라), 폴더 경로 `D:\git_workspace\doorflow`는 그대로 둔다)에서 작업한다. 기존 `jungmun-studio` 저장소는 건드리지 않는다. 경로는 사용자가 바꿀 수 있다.
 - TypeScript `strict: true`. 화면에서 `v-html` 금지(ESLint 규칙 `vue/no-v-html: error`).
 - 역할 값은 정확히 `owner`, `admin`, `counselor`, `staff`.
 - 권한 키(초기 14개, 순서 고정): `cost, sign, end_consult, end_done, reopen, delete, delete_signed, crew, view_all, edit_all, members, settings, stats, finance`.
@@ -62,11 +62,11 @@ doorflow/
 - Create: `apps/web/package.json`, `apps/web/tsconfig.json`, `apps/web/vite.config.ts`, `apps/web/index.html`, `apps/web/src/main.ts`, `apps/web/src/App.vue`
 
 **Interfaces:**
-- Produces: 루트 스크립트 `pnpm lint`, `pnpm typecheck`, `pnpm test`(전 워크스페이스 Vitest), `pnpm -F web dev`, `pnpm -F web build`. 패키지 이름 `@doorflow/schema`, `@doorflow/web`.
+- Produces: 루트 스크립트 `pnpm lint`, `pnpm typecheck`, `pnpm test`(전 워크스페이스 Vitest), `pnpm -F web dev`, `pnpm -F web build`. 패키지 이름 `@munora/schema`, `@munora/web`.
 
 - [ ] **Step 1: 준비 확인** — `node -v`(22 이상), `docker --version`을 확인하고 `npm i -g pnpm`(또는 `corepack enable`)로 pnpm을 설치한다. 기본 경로의 새 폴더에서 `git init -b main`.
 - [ ] **Step 2: 실패하는 시험** — `packages/schema/src/index.test.ts`: `import { ROLES } from './index'` 후 `expect(ROLES).toEqual(['owner','admin','counselor','staff'])`. `pnpm test`가 모듈 없음으로 실패하는지 확인.
-- [ ] **Step 3: 구현** — 워크스페이스 설정과 두 패키지를 만들고, `packages/schema/src/roles.ts`에 `export const ROLES = ['owner','admin','counselor','staff'] as const; export type Role = typeof ROLES[number];`를 두고 `index.ts`에서 내보낸다. `apps/web`은 Vue 3 + Vite 최소 화면(`App.vue`가 "doorflow" 텍스트 표시). ESLint는 `typescript-eslint`, `eslint-plugin-vue`, `vue/no-v-html: error`. `.env.example`에 `VITE_SUPABASE_URL=`, `VITE_SUPABASE_ANON_KEY=`(빈 값).
+- [ ] **Step 3: 구현** — 워크스페이스 설정과 두 패키지를 만들고, `packages/schema/src/roles.ts`에 `export const ROLES = ['owner','admin','counselor','staff'] as const; export type Role = typeof ROLES[number];`를 두고 `index.ts`에서 내보낸다. `apps/web`은 Vue 3 + Vite 최소 화면(`App.vue`가 "MUNORA" 텍스트 표시). ESLint는 `typescript-eslint`, `eslint-plugin-vue`, `vue/no-v-html: error`. `.env.example`에 `VITE_SUPABASE_URL=`, `VITE_SUPABASE_ANON_KEY=`(빈 값).
 - [ ] **Step 4: 통과 확인** — `pnpm install && pnpm lint && pnpm typecheck && pnpm test`가 모두 성공하고, `pnpm -F web build`가 `apps/web/dist`를 만든다.
 - [ ] **Step 5: 커밋** — `git add -A && git commit -m "chore: pnpm 워크스페이스·schema·web 뼈대"`
 
@@ -206,7 +206,7 @@ doorflow/
 - Modify: `apps/web/src/main.ts`(Pinia·Router 등록), `apps/web/src/App.vue`(`<RouterView />`)
 
 **Interfaces:**
-- Consumes: `@doorflow/schema`의 `Role`, DB RPC `invite_accept`와 표 `memberships`·`tenants`.
+- Consumes: `@munora/schema`의 `Role`, DB RPC `invite_accept`와 표 `memberships`·`tenants`.
 - Produces: `supabase`(`createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)`), `useSession()`(Pinia) — 상태 `user: { id: string; email: string } | null`, `membership: { tenantId: string; tenantName: string; role: Role } | null`, `ready: boolean`; 동작 `init(): Promise<void>`, `signIn(email: string, password: string): Promise<void>`, `signUp(email: string, password: string): Promise<void>`, `signOut(): Promise<void>`, `acceptInvite(token: string): Promise<void>`. 라우트 `/login`, `/invite/:token`, `/no-membership`, `/`(로그인+멤버십 필요). 가드: 세션 준비 전 대기, 비로그인은 `/login`, 로그인했지만 멤버십 없으면 `/no-membership`.
 - `messages.ts`는 `ERROR_MESSAGES: Record<string, string>`에 `'invalid invite'` → "초대가 만료됐거나 이미 사용됐거나 다른 이메일로 보낸 초대입니다.", `'already member'` → "이미 다른 업체에 속해 있습니다." 등을 둔다.
 
