@@ -5,3 +5,6 @@ dist/
 .superpowers/
 supabase/.branches/
 supabase/.temp/
+
+# local tooling
+.omc/
