@@ -20,13 +20,14 @@ begin
   select u.id into v_id from auth.users u where u.email = p_email;
   if v_id is null then
     v_id := gen_random_uuid();
-    insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+    insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, created_at, updated_at)
     values (
       v_id,
       '00000000-0000-0000-0000-000000000000',
       'authenticated',
       'authenticated',
       p_email,
+      now(),
       now(),
       now()
     );

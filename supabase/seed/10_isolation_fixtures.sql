@@ -27,6 +27,13 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   $i$insert into public.perm_sets (tenant_id, name, perms) values (%1$L, 'iso-' || md5(gen_random_uuid()::text), '{}'::jsonb)$i$
 );
 
+-- invitations: 준비할 사용자가 없다. 토큰 해시(유일)와 이메일은 매번 새로 만든다. 작성자는 내부 uuid 하나다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'invitations',
+  null,
+  $i$insert into public.invitations (tenant_id, email, role, token_hash, expires_at, created_by, platform) values (%1$L, 'iso-' || md5(gen_random_uuid()::text) || '@iso.test', 'staff', md5(gen_random_uuid()::text) || md5(gen_random_uuid()::text), now() + interval '7 days', gen_random_uuid(), false)$i$
+);
+
 -- audit_log: 추가 전용 표라 준비할 사용자가 없다. 행은 service(postgres) 역할로 넣는다(트리거는 삽입을 막지 않는다).
 insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   'audit_log',
