@@ -19,3 +19,10 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   $p$select tests.make_user('iso-member-' || gen_random_uuid()::text || '@iso.test')$p$,
   $i$insert into public.memberships (tenant_id, user_id, role) values (%1$L, %2$L, 'staff')$i$
 );
+
+-- perm_sets: 준비할 사용자가 필요 없다. 이름은 업체 안에서 유일해야 하므로 매번 새로 만든다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'perm_sets',
+  null,
+  $i$insert into public.perm_sets (tenant_id, name, perms) values (%1$L, 'iso-' || md5(gen_random_uuid()::text), '{}'::jsonb)$i$
+);
