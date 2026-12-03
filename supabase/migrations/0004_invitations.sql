@@ -81,12 +81,18 @@ declare
   v_id uuid;
 begin
   v_tenant := private.require_members();
+  -- 정지된 업체는 초대를 새로 만들 수 없다(members 잠금 안에서 읽는다)
+  if (select t.status from public.tenants t where t.id = v_tenant) = 'suspended' then
+    raise exception 'forbidden';
+  end if;
   if p_role is null or p_role not in ('owner', 'admin', 'counselor', 'staff') then
     raise exception 'bad role';
   end if;
   if private.covers_role(p_role) is not true then
     raise exception 'forbidden';
   end if;
+  -- 역할이 기본으로 주는 권한 키를 호출자가 모두 가져야 한다(구성원 변경 RPC와 같은 규칙)
+  perform private.assert_no_escalation('staff', '{}'::jsonb, '{}'::jsonb, p_role, '{}'::jsonb, '{}'::jsonb);
   if v_email is null or v_email !~ '^[^@[:space:]]+@[^@[:space:]]+$' then
     raise exception 'invalid email';
   end if;
@@ -113,6 +119,9 @@ declare
   v_email text;
   v_confirmed timestamptz;
   v_creator public.memberships%rowtype;
+  v_creator_set jsonb;
+  v_status text;
+  v_key text;
 begin
   if v_user is null then
     raise exception 'forbidden';
@@ -137,8 +146,11 @@ begin
     raise exception 'invalid invite';
   end if;
 
-  -- 업체 행을 잠가 구성원 변경 RPC와 순서를 맞춘다(작성자 강등·제거와 경쟁하지 않게)
-  perform 1 from public.tenants t where t.id = v_inv.tenant_id for update;
+  -- 업체 행을 잠가 구성원 변경 RPC와 순서를 맞추고, 정지 상태를 잠금 아래에서 읽는다
+  select t.status into v_status from public.tenants t where t.id = v_inv.tenant_id for update;
+  if v_status = 'suspended' then
+    raise exception 'invalid invite';
+  end if;
 
   if v_inv.platform is not true then
     select m.* into v_creator from public.memberships m
@@ -146,11 +158,18 @@ begin
     if not found then
       raise exception 'invalid invite';
     end if;
-    if private.eff_perm(v_creator.role, v_creator.perms,
-         private.set_perms(v_creator.tenant_id, v_creator.perm_set_id), 'members') is not true
+    v_creator_set := private.set_perms(v_creator.tenant_id, v_creator.perm_set_id);
+    if private.eff_perm(v_creator.role, v_creator.perms, v_creator_set, 'members') is not true
        or private.role_covers(v_creator.role, v_inv.role) is not true then
       raise exception 'invalid invite';
     end if;
+    -- 초대 역할이 기본으로 주는 권한 키를 작성자가 지금도 모두 가져야 한다(초대 뒤 권한을 잃었으면 무효)
+    foreach v_key in array private.perm_keys() loop
+      if private.eff_perm(v_inv.role, '{}'::jsonb, '{}'::jsonb, v_key) is true
+         and private.eff_perm(v_creator.role, v_creator.perms, v_creator_set, v_key) is not true then
+        raise exception 'invalid invite';
+      end if;
+    end loop;
   end if;
 
   if exists (select 1 from public.memberships m where m.user_id = v_user) then

@@ -73,6 +73,7 @@ end;
 $$;
 
 -- 원래 세션 역할로 되돌린다(service 권한 확보용).
+-- 세션 사용자(session_user)가 postgres일 때만 동작한다. PostgREST 등 다른 세션 사용자는 거부된다.
 create or replace function tests.as_service()
 returns void
 language plpgsql
@@ -80,6 +81,9 @@ security invoker
 set search_path = ''
 as $$
 begin
+  if session_user <> 'postgres' then
+    raise exception 'as_service requires the postgres session';
+  end if;
   reset role;
   perform set_config('request.jwt.claims', json_build_object('role', 'service_role')::text, true);
 end;

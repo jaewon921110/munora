@@ -14,16 +14,25 @@ select set_config('t.new4', tests.make_user('inv-new4@inv.test')::text, true);
 select set_config('t.unconf', tests.make_user('inv-unconf@inv.test')::text, true);
 select set_config('t.removed', tests.make_user('inv-removed@inv.test')::text, true);
 select set_config('t.plat_owner', tests.make_user('inv-plat-owner@inv.test')::text, true);
+select set_config('t.admin2', tests.make_user('inv-admin2@inv.test')::text, true);
+select set_config('t.cost_user', tests.make_user('inv-cost-user@inv.test')::text, true);
+select set_config('t.staff2', tests.make_user('inv-staff2@inv.test')::text, true);
+select set_config('t.owner_sus', tests.make_user('inv-owner-sus@inv.test')::text, true);
+select set_config('t.sus_new', tests.make_user('inv-sus-new@inv.test')::text, true);
 
 insert into public.tenants (name, slug) values ('AA 업체', 'aa-co'), ('BB 업체', 'bb-co');
 select set_config('t.aa', (select id::text from public.tenants where slug = 'aa-co'), true);
 select set_config('t.bb', (select id::text from public.tenants where slug = 'bb-co'), true);
+insert into public.tenants (name, slug) values ('SUS 업체', 'sus-co');
+select set_config('t.sus', (select id::text from public.tenants where slug = 'sus-co'), true);
 
 insert into public.memberships (tenant_id, user_id, role) values
   (current_setting('t.aa')::uuid, current_setting('t.owner_aa')::uuid, 'owner'),
   (current_setting('t.aa')::uuid, current_setting('t.admin_aa')::uuid, 'admin'),
+  (current_setting('t.aa')::uuid, current_setting('t.admin2')::uuid, 'admin'),
   (current_setting('t.aa')::uuid, current_setting('t.sales_aa')::uuid, 'staff'),
-  (current_setting('t.bb')::uuid, current_setting('t.owner_bb')::uuid, 'owner');
+  (current_setting('t.bb')::uuid, current_setting('t.owner_bb')::uuid, 'owner'),
+  (current_setting('t.sus')::uuid, current_setting('t.owner_sus')::uuid, 'owner');
 
 insert into public.platform_admins (user_id) values (current_setting('t.platform')::uuid);
 
@@ -105,6 +114,18 @@ select throws_ok(
   'P0001', 'forbidden', '관리자가 사장 초대를 만들면 forbidden(covers_role)'
 );
 
+-- 2-a. 역할이 가진 권한 키를 작성자가 가져야 한다: cost를 잃은 관리자는 상담사(cost 포함)를 초대할 수 없다
+select tests.as_user(current_setting('t.admin2')::uuid);
+select set_config('t.tok_cost', public.invite_create('inv-cost-user@inv.test', 'counselor'), true);
+select tests.as_user(current_setting('t.owner_aa')::uuid);
+select public.member_set_perms(current_setting('t.admin2')::uuid, '{"cost": false}');
+select tests.as_user(current_setting('t.admin2')::uuid);
+select throws_ok(
+  $$select public.invite_create('inv-x2@inv.test', 'counselor')$$,
+  'P0001', 'forbidden', 'cost 권한이 없는 관리자는 상담사를 초대할 수 없다'
+);
+select set_config('t.tok_staff2', public.invite_create('inv-staff2@inv.test', 'staff'), true);
+
 select tests.as_user(current_setting('t.sales_aa')::uuid);
 select throws_ok(
   $$select public.invite_create('inv-z@inv.test', 'staff')$$,
@@ -113,6 +134,9 @@ select throws_ok(
 
 select tests.as_user(current_setting('t.owner_bb')::uuid);
 select set_config('t.tok_bb', public.invite_create('inv-owner-aa@inv.test', 'staff'), true);
+
+select tests.as_user(current_setting('t.owner_sus')::uuid);
+select set_config('t.tok_sus', public.invite_create('inv-sus-new@inv.test', 'staff'), true);
 
 -- 3. 저장 형태: 해시만 저장, 평문 토큰 없음, 이메일 소문자
 select tests.as_service();
@@ -294,18 +318,57 @@ select is(
   '플랫폼 초대는 작성자 검사 없이 수락된다'
 );
 
+-- 6-i. 작성자가 수락 전에 상담사를 초대할 권한(cost)을 잃었다: 그 초대는 invalid invite
+select tests.as_user(current_setting('t.cost_user')::uuid);
+select throws_ok(
+  $$select public.invite_accept(current_setting('t.tok_cost'))$$,
+  'P0001', 'invalid invite', '작성자가 초대 뒤 권한 키를 잃었으면 초대는 invalid invite'
+);
+
+-- 6-j. 작성자가 역할 키를 가지고 있는 직원 초대는 그대로 수락된다
+select tests.as_user(current_setting('t.staff2')::uuid);
+select is(
+  public.invite_accept(current_setting('t.tok_staff2'))::text,
+  current_setting('t.aa'),
+  '권한을 잃은 작성자라도 직원 초대(키 없는 역할)는 수락된다'
+);
+
+-- 6-k. 정지된 업체: 초대 생성은 forbidden, 수락은 invalid invite이고 초대를 소모하지 않는다
+select tests.as_service();
+update public.tenants set status = 'suspended' where id = current_setting('t.sus')::uuid;
+
+select tests.as_user(current_setting('t.owner_sus')::uuid);
+select throws_ok(
+  $$select public.invite_create('inv-sus-x@inv.test', 'staff')$$,
+  'P0001', 'forbidden', '정지된 업체는 초대를 만들 수 없다'
+);
+
+select tests.as_user(current_setting('t.sus_new')::uuid);
+select throws_ok(
+  $$select public.invite_accept(current_setting('t.tok_sus'))$$,
+  'P0001', 'invalid invite', '정지된 업체의 기존 초대는 수락되지 않는다'
+);
+
+select tests.as_service();
+select ok(
+  exists (select 1 from public.invitations
+          where token_hash = encode(extensions.digest(current_setting('t.tok_sus'), 'sha256'), 'hex')
+            and accepted_at is null),
+  '정지 때문에 실패한 수락은 초대를 소모하지 않는다'
+);
+
 -- 7. 감사: 생성·수락 기록이 있고, 어디에도 토큰이나 해시가 없다
 select tests.as_service();
 select is(
   (select count(*) from public.audit_log
     where tenant_id = current_setting('t.aa')::uuid and action = 'invite.create'),
-  5::bigint,
-  'aa의 초대 생성 감사 기록은 다섯 건이다(실패한 호출은 없다)'
+  7::bigint,
+  'aa의 초대 생성 감사 기록은 일곱 건이다(실패한 호출은 없다)'
 );
 select is(
   (select count(*) from public.audit_log where action = 'invite.accept'),
-  2::bigint,
-  '성공한 수락만 감사 기록을 남긴다(new1, 플랫폼 초대)'
+  3::bigint,
+  '성공한 수락만 감사 기록을 남긴다(new1, 직원 초대, 플랫폼 초대)'
 );
 select is(
   (select actor from public.audit_log where action = 'invite.accept' and detail->>'email' = 'inv-new1@inv.test'),
@@ -318,7 +381,8 @@ select ok(
     cross join unnest(array[
       current_setting('t.tok_new1'), current_setting('t.tok_new2'), current_setting('t.tok_new3'),
       current_setting('t.tok_unconf'), current_setting('t.tok_removed'), current_setting('t.tok_bb'),
-      current_setting('t.tok_plat')
+      current_setting('t.tok_plat'), current_setting('t.tok_cost'), current_setting('t.tok_staff2'),
+      current_setting('t.tok_sus')
     ]) as t(tok)
     where a.detail::text like '%' || t.tok || '%'
        or a.detail::text like '%' || encode(extensions.digest(t.tok, 'sha256'), 'hex') || '%'
