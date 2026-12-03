@@ -24,7 +24,7 @@
 
 ## 3. 스테이징·운영 마이그레이션 반영 절차
 
-1. 대상 프로젝트를 연결한다: `pnpm exec supabase link --project-ref <프로젝트 ref>`
+1. 대상 프로젝트를 연결한다: `pnpm exec supabase link --project-ref <프로젝트 ref>`. DB 비밀번호는 CLI 프롬프트에 직접 입력하거나, 운영자의 셸에서만 `SUPABASE_DB_PASSWORD` 환경 변수로 넘긴다. 어떤 파일(`.env` 포함)에도 쓰지 않는다.
 2. 드라이런으로 변경 내용을 확인한다: `pnpm exec supabase db push --dry-run`
 3. 드라이런 출력을 사용자에게 보여 주고 이번 반영에 대한 승인을 받는다.
 4. 승인 후에만 반영한다: `pnpm exec supabase db push`
@@ -42,15 +42,16 @@
 
 ## 5. 보안 헤더와 Referrer 정책
 
-- `apps/web/public/_headers`는 빌드 결과물 `dist/_headers`로 복사되어 Cloudflare Pages가 적용한다.
+- `apps/web/public/_headers`는 빌드 결과물 `dist/_headers`로 복사되어 Cloudflare Pages 배포에서만 적용된다. `vite dev`와 `vite preview`에는 적용되지 않는다.
 - CSP는 외부 스크립트만 허용한다. 빌드된 `index.html`에는 인라인 스크립트가 없다.
-- `index.html`의 `<meta name="referrer" content="no-referrer">`는 그대로 둔다. 초대 링크 URL에는 토큰이 들어 있어, 페이지에서 외부로 나가는 요청에 주소가 Referer로 실리지 않게 하려는 것이다. 헤더의 `strict-origin-when-cross-origin`은 나머지 응답에 대한 기본값이고, 초대 화면에서는 메타 태그가 우선한다.
+- Supabase 주소는 `*.supabase.co`만 허용한다. 커스텀 도메인이나 다른 주소를 쓰면 `connect-src`(API·realtime 주소)와 `img-src`를 함께 고친다.
+- `index.html`의 `<meta name="referrer" content="no-referrer">`는 그대로 둔다. 이 메타 태그는 모든 경로를 서빙하는 앱 문서 전체에 적용된다. 초대 링크 URL에는 토큰이 들어 있으므로, 문서에서 나가는 요청에 주소가 Referer로 실리지 않게 하려는 것이다. `_headers`의 `Referrer-Policy`는 이 HTML 문서 이외의 응답(스크립트, 스타일, 이미지, API 요청 등)에 대한 정책이다.
 
 ## 6. CI (`.github/workflows/ci.yml`)
 
 - 트리거: `pull_request`, `main`에 대한 `push`. 권한은 `contents: read`만 쓴다.
 - `web` 작업: 설치 → `pnpm verify`(lint, typecheck, test, check:keys) → `pnpm -F @munora/web build`.
 - `db` 작업: 설치 → `pnpm exec supabase start` → `pnpm db:reset` → `pnpm db:test`. Supabase CLI는 devDependency(3.5.0)를 그대로 쓴다.
-- Node는 CI에서 `22`(현재 22 라인의 최신)를 쓴다. 로컬 최소 기준은 22.22 이상이다. 22.17에서는 일부 babel 패키지가 엔진 경고를 낸다.
+- Node는 CI에서 `22`(현재 22 라인의 최신)를 쓴다. 로컬은 Node 22가 필요하고(`package.json` engines `>=22`), 22.22 이상을 권장한다. 22.17에서도 설치는 되지만 일부 babel 패키지가 엔진 경고를 낸다.
 - 의존성 설치 스크립트는 `pnpm-workspace.yaml`의 `allowBuilds`에서 `esbuild: false`로 막았다. 그래서 `pnpm install --frozen-lockfile`이 `ERR_PNPM_IGNORED_BUILDS` 없이 끝난다.
 - 병합 조건: `web`과 `db` 두 작업이 모두 통과해야 한다.
