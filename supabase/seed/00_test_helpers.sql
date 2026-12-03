@@ -1,3 +1,4 @@
+-- 이 파일은 로컬 데이터베이스 전용이다. --include-seed로 원격에 적용하지 말 것.
 -- pgTAP 시험 도우미. 시드 파일에서만 정의한다(마이그레이션 금지).
 -- 역할 전환 함수는 호출자의 역할(authenticated/anon)에서도 동작해야 하므로
 -- security invoker로 두고, auth.users 삽입이 필요한 make_user만 security definer로 둔다.
@@ -6,7 +7,7 @@ create schema if not exists tests;
 
 grant usage on schema tests to anon, authenticated, service_role;
 
--- 최소 사용자 행을 만든다(이미 있으면 기존 id를 돌려준다).
+-- 최소 사용자 행을 만든다(이미 있으면 기존 id를 돌려준다). 세션(postgres) 역할 전용이다.
 create or replace function tests.make_user(p_email text)
 returns uuid
 language plpgsql
@@ -83,4 +84,10 @@ begin
 end;
 $$;
 
-grant execute on all functions in schema tests to anon, authenticated, service_role;
+-- make_user는 어떤 API/시험 역할에도 노출하지 않는다(auth.users 삽입 권한을 가진 정의자 함수).
+revoke all on function tests.make_user(text) from public, anon, authenticated, service_role;
+
+-- 역할 전환 도우미만 명시적으로 부여한다(향후 도우미는 기본 노출되지 않음).
+grant execute on function tests.as_user(uuid) to anon, authenticated, service_role;
+grant execute on function tests.as_anon() to anon, authenticated, service_role;
+grant execute on function tests.as_service() to anon, authenticated, service_role;
