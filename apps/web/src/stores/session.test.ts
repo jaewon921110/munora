@@ -214,6 +214,61 @@ describe('useSession', () => {
     expect(session.user).toBeNull()
   })
 
+  it('(a) 갱신 전에 시작한 느린 조회가 초대 수락 뒤 끝나도 새 멤버십을 덮지 않는다', async () => {
+    signedInAs(SESSION, null)
+    const session = useSession()
+    await session.init()
+    // 첫 번째 조회(refresh)는 느리고 빈 결과, 두 번째(초대 수락 뒤)는 빠르고 멤버십이 있다
+    h.maybeSingle
+      .mockImplementationOnce(() => later({ data: null, error: null }, 60))
+      .mockImplementationOnce(() => later({ data: MEMBERSHIP_ROW, error: null }, 5))
+    h.rpc.mockResolvedValue({ data: 't1', error: null })
+
+    const slow = session.refresh()
+    await session.acceptInvite('t')
+    await slow
+
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner' })
+  })
+
+  it('(b) 조회 중에 다른 사용자로 로그인하면 이전 사용자의 멤버십이 남지 않는다', async () => {
+    const other = { user: { id: 'u2', email: 'b@example.com' } }
+    const rowA = { role: 'owner', tenant_id: 'tA', tenants: { name: 'A 업체' } }
+    const rowB = { role: 'staff', tenant_id: 'tB', tenants: { name: 'B 업체' } }
+    h.auth.signInWithPassword
+      .mockResolvedValueOnce({ data: { session: SESSION }, error: null })
+      .mockResolvedValueOnce({ data: { session: other }, error: null })
+    h.eq.mockImplementation((_column: string, userId: string) => ({
+      maybeSingle: () => (userId === 'u1' ? later({ data: rowA, error: null }, 60) : later({ data: rowB, error: null }, 5)),
+    }))
+    const session = useSession()
+
+    const pendingA = session.signIn('a@example.com', 'secret1')
+    await session.signIn('b@example.com', 'secret2')
+    await pendingA
+
+    expect(session.user?.id).toBe('u2')
+    expect(session.membership).toEqual({ tenantId: 'tB', tenantName: 'B 업체', role: 'staff' })
+  })
+
+  it('(c) 새 조회에 밀린 먼저 호출자도 최신 멤버십이 채워진 뒤에 끝난다', async () => {
+    const rowOld = { role: 'owner', tenant_id: 'tOld', tenants: { name: '이전 업체' } }
+    const rowNew = { role: 'admin', tenant_id: 'tNew', tenants: { name: '최신 업체' } }
+    h.auth.signInWithPassword.mockResolvedValue({ data: { session: SESSION }, error: null })
+    h.maybeSingle
+      .mockImplementationOnce(() => later({ data: rowOld, error: null }, 60))
+      .mockImplementationOnce(() => later({ data: rowNew, error: null }, 5))
+    const session = useSession()
+
+    const first = session.signIn('owner@example.com', 'secret1')
+    // 로그인 적용이 시작된 뒤에 새 조회를 건다
+    await later(null, 1)
+    await session.refresh()
+    await first
+
+    expect(session.membership).toEqual({ tenantId: 'tNew', tenantName: '최신 업체', role: 'admin' })
+  })
+
   it('signOut()이 상태를 비운다', async () => {
     signedInAs(SESSION, MEMBERSHIP_ROW)
     const session = useSession()

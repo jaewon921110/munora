@@ -47,31 +47,44 @@ export const useSession = defineStore('session', () => {
   const loadError = ref<string | null>(null)
 
   let initPromise: Promise<void> | null = null
-  // 로그아웃·초기화 때만 올라간다. 예약된 작업과 늦게 끝난 조회가 이 세대를 보고 버려진다.
-  let generation = 0
-  // 같은 사용자의 멤버십 조회가 진행 중이면 그 결과를 함께 기다린다
-  let loading: Promise<void> | null = null
+  // 새 조회를 시작하거나 로그아웃할 때마다 올라간다. 번호가 다른 조회는 결과를 쓰지 못한다.
+  let seq = 0
+  // 로그아웃 때만 올라간다. 예약된 자동 적용이 로그아웃 뒤에 세션을 되살리지 못하게 한다.
+  let epoch = 0
+  // 가장 최근에 시작한 조회. 밀린 조회는 이 조회가 끝날 때까지 기다린다.
+  let newest: Promise<void> | null = null
 
   function clearState(): void {
-    generation += 1
+    seq += 1
+    epoch += 1
+    newest = null
     user.value = null
     membership.value = null
     loadError.value = null
-    loading = null
   }
 
-  async function load(userId: string): Promise<void> {
-    const current = generation
-    try {
-      const row = await fetchMembership(userId)
-      if (current !== generation) return
-      membership.value = row
-      loadError.value = null
-    } catch (error) {
-      if (current !== generation) return
-      membership.value = null
-      loadError.value = messageFor(error)
-    }
+  // 조회를 새로 시작하고 기존 조회를 밀어낸다. 밀린 호출은 가장 최근 조회가 끝난 뒤에 끝난다.
+  function load(userId: string): Promise<void> {
+    const mine = ++seq
+    const run = (async (): Promise<void> => {
+      let row: SessionMembership | null = null
+      let failure: unknown = null
+      try {
+        row = await fetchMembership(userId)
+      } catch (error) {
+        failure = error
+      }
+      if (mine !== seq) return newest ?? undefined
+      if (failure === null) {
+        membership.value = row
+        loadError.value = null
+      } else {
+        membership.value = null
+        loadError.value = messageFor(failure)
+      }
+    })()
+    newest = run
+    return run
   }
 
   async function applySession(session: Session | null): Promise<void> {
@@ -80,21 +93,17 @@ export const useSession = defineStore('session', () => {
       return
     }
     const userId = session.user.id
-    // 같은 사용자가 이미 자리 잡았으면 다시 조회하지 않는다. 진행 중이면 그 결과를 기다린다.
-    if (user.value?.id === userId) {
-      if (loading) await loading
+    if (user.value?.id === userId && loadError.value === null) {
+      // 같은 사용자가 이미 자리 잡았으면 진행 중인 조회만 기다린다
+      if (newest) await newest
       return
     }
-    user.value = { id: userId, email: session.user.email ?? '' }
-    membership.value = null
-    loadError.value = null
-    const run = load(userId)
-    loading = run
-    try {
-      await run
-    } finally {
-      if (loading === run) loading = null
+    if (user.value?.id !== userId) {
+      user.value = { id: userId, email: session.user.email ?? '' }
+      membership.value = null
     }
+    loadError.value = null
+    await load(userId)
   }
 
   function init(): Promise<void> {
@@ -105,9 +114,9 @@ export const useSession = defineStore('session', () => {
         } else if (event === 'SIGNED_IN' && session !== null) {
           // 콜백 안에서 supabase를 기다리면 교착되므로 한 틱 뒤에 처리한다.
           // 예약한 뒤 로그아웃이 일어났으면 세션을 되살리지 않는다.
-          const scheduled = generation
+          const scheduled = epoch
           setTimeout(() => {
-            if (scheduled !== generation) return
+            if (scheduled !== epoch) return
             void applySession(session)
           }, 0)
         }
