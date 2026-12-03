@@ -1,5 +1,5 @@
 begin;
-select plan(65);
+select plan(69);
 
 -- 0. 시험 데이터: 사용자는 세션(postgres) 역할에서 만든다
 select set_config('t.a', tests.make_user('a@aa.test')::text, true);
@@ -104,6 +104,40 @@ select is(
 select ok(
   has_column_privilege('authenticated', 'public.profiles', 'display_name', 'UPDATE'),
   'profiles.display_name만 UPDATE 가능'
+);
+
+-- 1-b. 기본 권한 회귀 방지: 이후 마이그레이션이 만든 표·시퀀스·함수가 anon/authenticated/PUBLIC에 열리지 않아야 한다
+-- probe_nobody는 아무 권한도 받지 않은 임의 역할이며, PUBLIC 권한 상속까지 함께 확인한다
+create role probe_nobody;
+create table public.probe_t (id int);
+create sequence public.probe_seq;
+create function public.probe_pub() returns int language sql as $$ select 1 $$;
+create function private.probe_priv() returns int language sql as $$ select 1 $$;
+select is(
+  (select count(*) from (values ('anon'), ('authenticated'), ('probe_nobody')) r(role),
+    unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p(priv)
+    where has_table_privilege(r.role, 'public.probe_t', p.priv)),
+  0::bigint,
+  '새 표는 anon·authenticated·PUBLIC에 권한이 없다'
+);
+select is(
+  (select count(*) from (values ('anon'), ('authenticated'), ('probe_nobody')) r(role),
+    unnest(array['USAGE', 'SELECT', 'UPDATE']) p(priv)
+    where has_sequence_privilege(r.role, 'public.probe_seq', p.priv)),
+  0::bigint,
+  '새 시퀀스는 anon·authenticated·PUBLIC에 권한이 없다'
+);
+select is(
+  (select count(*) from (values ('anon'), ('authenticated'), ('probe_nobody')) r(role)
+    where has_function_privilege(r.role, 'public.probe_pub()', 'EXECUTE')),
+  0::bigint,
+  '새 public 함수는 anon·authenticated·PUBLIC이 실행할 수 없다'
+);
+select is(
+  (select count(*) from (values ('anon'), ('authenticated'), ('probe_nobody')) r(role)
+    where has_function_privilege(r.role, 'private.probe_priv()', 'EXECUTE')),
+  0::bigint,
+  '새 private 함수는 anon·authenticated·PUBLIC이 실행할 수 없다'
 );
 
 -- 2. anon: 네 표 모두 select 거부

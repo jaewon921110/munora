@@ -65,6 +65,14 @@ as $$
   select exists (select 1 from public.platform_admins p where p.user_id = auth.uid())
 $$;
 
+-- 기본 권한: 이후 마이그레이션이 postgres 역할로 만드는 표·시퀀스·함수가 Supabase 기본 ACL로 열리지 않게 한다.
+-- 함수의 PUBLIC EXECUTE는 스키마별 기본 권한으로 회수되지 않으므로 전역 형태로 회수한다.
+alter default privileges for role postgres in schema public revoke all on tables from anon, authenticated;
+alter default privileges for role postgres in schema public revoke all on sequences from anon, authenticated;
+alter default privileges for role postgres in schema public revoke execute on functions from anon, authenticated;
+alter default privileges for role postgres revoke execute on functions from public;
+alter default privileges for role postgres in schema private revoke execute on functions from public;
+
 -- 함수 권한: PUBLIC과 anon은 회수하고 authenticated만 실행 가능
 revoke all on function private.current_tenant(), private.my_role(), private.is_platform_admin() from public, anon;
 grant usage on schema private to authenticated;
