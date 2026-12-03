@@ -1,0 +1,56 @@
+# 환경과 배포
+
+## 1. 환경 3개
+
+| 환경 | Supabase 프로젝트 이름 | 반영 방법 | 승인 규칙 |
+|---|---|---|---|
+| 로컬 | `munora` (`supabase/config.toml`의 `project_id`) | `pnpm db:start` 후 `pnpm db:reset`으로 마이그레이션·시드 적용 | 승인 없이 자유롭게 반영 |
+| 스테이징 | 사용자가 만든 프로젝트 이름을 여기에 기록(키·비밀번호 제외) | `supabase link` 후 `supabase db push` (아래 3절) | DB 변경 때마다 사용자의 새 승인 필요 |
+| 운영 | 사용자가 만든 프로젝트 이름을 여기에 기록(키·비밀번호 제외) | 스테이징 검증 후 같은 절차 | DB 변경·배포 때마다 사용자의 새 승인 필요 |
+
+- 스키마는 마이그레이션 파일(`supabase/migrations/`)로만 바꾼다. SQL 에디터에 직접 붙여넣지 않는다.
+- 병합, 배포, 스테이징 DB 반영, 운영 DB 반영은 각각 사용자의 매번 새 승인이 필요하다. 이전 승인은 다음 작업에 이어지지 않는다.
+
+## 2. 환경 변수
+
+| 이름 | 어디서 쓰나 | 비고 |
+|---|---|---|
+| `VITE_SUPABASE_URL` | 웹(빌드 시점 주입) | 공개 값. 로컬은 루트 `.env.local`, 스테이징·운영은 Cloudflare Pages 환경 변수 |
+| `VITE_SUPABASE_ANON_KEY` | 웹(빌드 시점 주입) | 공개 anon 키. 로컬·스테이징·운영마다 다르다 |
+| `SUPABASE_SERVICE_ROLE_KEY` | `pnpm tenant:create`만 | 운영자의 셸에만 임시로 넣는다. 파일·저장소·Pages 환경 변수에 넣지 않는다. 출력하지 않는다 |
+
+- `VITE_` 접두사가 없는 값은 번들에 들어가지 않는다.
+- 서비스 키는 브라우저 번들, CI, 저장소 어디에도 두지 않는다. CI 워크플로는 비밀값을 요구하지 않는다.
+
+## 3. 스테이징·운영 마이그레이션 반영 절차
+
+1. 대상 프로젝트를 연결한다: `pnpm exec supabase link --project-ref <프로젝트 ref>`
+2. 드라이런으로 변경 내용을 확인한다: `pnpm exec supabase db push --dry-run`
+3. 드라이런 출력을 사용자에게 보여 주고 이번 반영에 대한 승인을 받는다.
+4. 승인 후에만 반영한다: `pnpm exec supabase db push`
+5. 반영 뒤 사용자 확인 결과를 기록한다.
+
+`pnpm db:reset`과 `pnpm db:test`는 로컬 전용이다. 원격에 대해 실행하지 않는다.
+
+## 4. 스테이징을 열기 전에 정할 인증 설정
+
+로컬 `supabase/config.toml`은 개발 편의를 위해 이메일 확인을 끈 상태다. 스테이징을 열기 전에 다음을 정한다.
+
+- 이메일 확인(`enable_confirmations`): 스테이징에서는 켤지 결정한다. 켜면 가입 후 확인 메일 경로가 필요하다.
+- 초대 링크 리다이렉트: 초대 링크로 가입한 뒤 돌아오는 경로는 아직 설계되지 않았다. 설계 전에는 스테이징에서 초대 가입 흐름을 완전하게 보장하지 않는다.
+- Site URL과 추가 리다이렉트 URL: 로컬은 `http://localhost:5173`이다. 스테이징은 Pages의 실제 주소로 바꾼다.
+
+## 5. 보안 헤더와 Referrer 정책
+
+- `apps/web/public/_headers`는 빌드 결과물 `dist/_headers`로 복사되어 Cloudflare Pages가 적용한다.
+- CSP는 외부 스크립트만 허용한다. 빌드된 `index.html`에는 인라인 스크립트가 없다.
+- `index.html`의 `<meta name="referrer" content="no-referrer">`는 그대로 둔다. 초대 링크 URL에는 토큰이 들어 있어, 페이지에서 외부로 나가는 요청에 주소가 Referer로 실리지 않게 하려는 것이다. 헤더의 `strict-origin-when-cross-origin`은 나머지 응답에 대한 기본값이고, 초대 화면에서는 메타 태그가 우선한다.
+
+## 6. CI (`.github/workflows/ci.yml`)
+
+- 트리거: `pull_request`, `main`에 대한 `push`. 권한은 `contents: read`만 쓴다.
+- `web` 작업: 설치 → `pnpm verify`(lint, typecheck, test, check:keys) → `pnpm -F @munora/web build`.
+- `db` 작업: 설치 → `pnpm exec supabase start` → `pnpm db:reset` → `pnpm db:test`. Supabase CLI는 devDependency(3.5.0)를 그대로 쓴다.
+- Node는 CI에서 `22`(현재 22 라인의 최신)를 쓴다. 로컬 최소 기준은 22.22 이상이다. 22.17에서는 일부 babel 패키지가 엔진 경고를 낸다.
+- 의존성 설치 스크립트는 `pnpm-workspace.yaml`의 `allowBuilds`에서 `esbuild: false`로 막았다. 그래서 `pnpm install --frozen-lockfile`이 `ERR_PNPM_IGNORED_BUILDS` 없이 끝난다.
+- 병합 조건: `web`과 `db` 두 작업이 모두 통과해야 한다.
