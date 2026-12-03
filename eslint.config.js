@@ -4,14 +4,7 @@ import pluginVue from 'eslint-plugin-vue'
 
 export default tseslint.config(
   {
-    ignores: [
-      '**',
-      '!eslint.config.js',
-      '!apps/**',
-      '!packages/**',
-      '**/dist/**',
-      '**/node_modules/**',
-    ],
+    ignores: ['**/dist/**', '**/node_modules/**', '_legacy-jungmun/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.strict,
