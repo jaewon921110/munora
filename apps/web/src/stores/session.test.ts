@@ -269,6 +269,35 @@ describe('useSession', () => {
     expect(session.membership).toEqual({ tenantId: 'tNew', tenantName: '최신 업체', role: 'admin' })
   })
 
+  it('(d) 밀린 호출자는 먼저 끝난 이전 조회가 아니라 최신 조회가 끝날 때까지 기다린다', async () => {
+    const rowOld = { role: 'owner', tenant_id: 'tOld', tenants: { name: '이전 업체' } }
+    const rowNew = { role: 'admin', tenant_id: 'tNew', tenants: { name: '최신 업체' } }
+    h.auth.signInWithPassword.mockResolvedValue({ data: { session: SESSION }, error: null })
+    // 이전 조회는 빨리 끝나고, 최신 조회는 느리다
+    h.maybeSingle
+      .mockImplementationOnce(() => later({ data: rowOld, error: null }, 5))
+      .mockImplementationOnce(() => later({ data: rowNew, error: null }, 60))
+    const session = useSession()
+
+    const first = session.signIn('owner@example.com', 'secret1')
+    let firstSettled = false
+    void first.then(() => {
+      firstSettled = true
+    })
+    await later(null, 1)
+    const newest = session.refresh()
+
+    // 이전 조회가 끝난 뒤(20ms)에도 밀린 호출자는 아직 끝나지 않았고, 멤버십은 비어 있다
+    await later(null, 20)
+    expect(firstSettled).toBe(false)
+    expect(session.membership).toBeNull()
+
+    await first
+    await newest
+
+    expect(session.membership).toEqual({ tenantId: 'tNew', tenantName: '최신 업체', role: 'admin' })
+  })
+
   it('signOut()이 상태를 비운다', async () => {
     signedInAs(SESSION, MEMBERSHIP_ROW)
     const session = useSession()
