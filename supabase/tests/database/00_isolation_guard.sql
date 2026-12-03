@@ -26,15 +26,17 @@ select ok(
 )
 from iso_tenant_tables t;
 
--- (c) 다른 tenant_id 표를 가리키는 외래키는 tenant_id를 포함한다
+-- (c) 두 업체 표 사이의 외래키는 자식의 tenant_id와 부모의 tenant_id가 같은 자리에 짝지어 있다
+-- (포함만 검사하면 (tenant_id, par_id) -> t_par(id, tenant_id) 같은 뒤바뀐 외래키가 통과한다)
 select ok(
   exists (
     select 1
-    from unnest(con.conkey) as k(attnum)
-    join pg_attribute a on a.attrelid = con.conrelid and a.attnum = k.attnum
-    where a.attname = 'tenant_id'
+    from generate_subscripts(con.conkey, 1) as i
+    join pg_attribute ca on ca.attrelid = con.conrelid and ca.attnum = con.conkey[i]
+    join pg_attribute pa on pa.attrelid = con.confrelid and pa.attnum = con.confkey[i]
+    where ca.attname = 'tenant_id' and pa.attname = 'tenant_id'
   ),
-  format('%s: 외래키 %s는 tenant_id를 포함한다', child.relname, con.conname)
+  format('%s: 외래키 %s는 자식 tenant_id를 부모 tenant_id와 짝지어 참조한다', child.relname, con.conname)
 )
 from pg_constraint con
 join iso_tenant_tables child on child.oid = con.conrelid
