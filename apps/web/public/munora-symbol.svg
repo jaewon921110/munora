@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="186 332 252 238" role="img" aria-label="MUNORA">
+  <defs>
+    <linearGradient id="mn-light" gradientUnits="userSpaceOnUse" x1="215" y1="0" x2="381.3" y2="0">
+      <stop offset="0" stop-color="#131e2f"/>
+      <stop offset="0.27" stop-color="#272e3b"/>
+      <stop offset="0.45" stop-color="#3a3d45"/>
+      <stop offset="0.57" stop-color="#5b5a5c"/>
+      <stop offset="0.66" stop-color="#76716f"/>
+      <stop offset="0.81" stop-color="#ada095"/>
+      <stop offset="0.9" stop-color="#d1c2b4"/>
+      <stop offset="1" stop-color="#f0e8de"/>
+    </linearGradient>
+    <linearGradient id="mn-bronze" gradientUnits="userSpaceOnUse" x1="326" y1="0" x2="381.3" y2="0">
+      <stop offset="0" stop-color="#7d6451"/>
+      <stop offset="0.45" stop-color="#ac8b72"/>
+      <stop offset="0.7" stop-color="#d0aa8b"/>
+      <stop offset="1" stop-color="#ebbd98"/>
+    </linearGradient>
+    <linearGradient id="mn-fade" gradientUnits="userSpaceOnUse" x1="0" y1="455" x2="0" y2="540">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#fff" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="1"/>
+    </linearGradient>
+    <mask id="mn-mask" maskUnits="userSpaceOnUse" x="326" y="440" width="56" height="112">
+      <rect x="326" y="440" width="56" height="112" fill="url(#mn-fade)"/>
+    </mask>
+    <linearGradient id="mn-blade" gradientUnits="userSpaceOnUse" x1="0" y1="332" x2="0" y2="569">
+      <stop offset="0" stop-color="#252e3e"/>
+      <stop offset="0.25" stop-color="#252d3c"/>
+      <stop offset="1" stop-color="#111622"/>
+    </linearGradient>
+  </defs>
+  <!-- 문틀(출입구) -->
+  <path fill="url(#mn-light)" d="M186.4 396.4 229 376.9Q236.6 373.5 244.5 376.7L381.3 432.8V550.1L326 531.9V457.1L241.3 422.3V522.3L186.4 536.8Z"/>
+  <path fill="url(#mn-bronze)" mask="url(#mn-mask)" d="M326 457.1 359.5 440H381.3V550.1L326 531.9Z"/>
+  <!-- 열린 문짝 -->
+  <path fill="url(#mn-blade)" d="M318.5 388.8 437.6 332.2V569.5L395.8 554.6V420.7Z"/>
+</svg>
