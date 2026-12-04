@@ -6,15 +6,21 @@ select no_plan();
 select set_config('t.owner', tests.make_user('rev-owner@rev.test')::text, true);
 select set_config('t.x', tests.make_user('rev-x@rev.test')::text, true);
 select set_config('t.y', tests.make_user('rev-y@rev.test')::text, true);
-select set_config('t.stranger', tests.make_user('rev-stranger@rev.test')::text, true);
+select set_config('t.second', tests.make_user('second@rev.test')::text, true);
 select set_config('t.bb_owner', tests.make_user('rev-bb-owner@rev.test')::text, true);
-insert into public.tenants (name, slug) values ('철회 업체', 'rev-co'), ('철회 BB 업체', 'rev-bb');
+select set_config('t.empty_owner', tests.make_user('rev-empty-owner@rev.test')::text, true);
+select set_config('t.empty_staff', tests.make_user('rev-empty-staff@rev.test')::text, true);
+insert into public.tenants (name, slug) values
+  ('철회 업체', 'rev-co'), ('철회 BB 업체', 'rev-bb'), ('철회 빈 업체', 'rev-empty');
 select set_config('t.co', (select id::text from public.tenants where slug = 'rev-co'), true);
 select set_config('t.bb', (select id::text from public.tenants where slug = 'rev-bb'), true);
+select set_config('t.empty', (select id::text from public.tenants where slug = 'rev-empty'), true);
 insert into public.memberships (tenant_id, user_id, role) values
   (current_setting('t.co')::uuid, current_setting('t.owner')::uuid, 'owner'),
   (current_setting('t.co')::uuid, current_setting('t.y')::uuid, 'staff'),
-  (current_setting('t.bb')::uuid, current_setting('t.bb_owner')::uuid, 'owner');
+  (current_setting('t.bb')::uuid, current_setting('t.bb_owner')::uuid, 'owner'),
+  (current_setting('t.empty')::uuid, current_setting('t.empty_owner')::uuid, 'owner'),
+  (current_setting('t.empty')::uuid, current_setting('t.empty_staff')::uuid, 'staff');
 
 -- 1. 제거 전: 사장이 초대 네 건과 rev-bb 초대 한 건을 만든다. x는 t2를 수락한다.
 select tests.as_user(current_setting('t.owner')::uuid);
@@ -57,11 +63,12 @@ select throws_ok(
   'P0001', 'invalid invite', '이메일을 바꿔도 제거 전 초대 t3는 invalid invite'
 );
 
--- 제거 전에 second@rev.test로 만든 t4는 다른 계정이 수락해도 invalid invite
-select tests.as_user(current_setting('t.stranger')::uuid);
+-- 제거 전에 second@rev.test로 만든 t4는 이메일이 맞는 계정이 수락해도 만료되어 invalid invite
+-- (이메일 검사가 아니라 만료 트리거가 거부하는지 보려고 계정 이메일을 초대와 같게 둔다)
+select tests.as_user(current_setting('t.second')::uuid);
 select throws_ok(
   $$select public.invite_accept(current_setting('t.t4'))$$,
-  'P0001', 'invalid invite', '제거 전 초대 t4를 다른 계정이 수락하면 invalid invite'
+  'P0001', 'invalid invite', '제거 전 초대 t4는 이메일이 맞아도 만료되어 invalid invite'
 );
 
 -- 4. 제거 뒤 사장이 x에게 새로 만든 초대는 정상이다
@@ -97,6 +104,30 @@ select is(
     where tenant_id = current_setting('t.co')::uuid and action = 'invite.expire_all'),
   3,
   'invite.expire_all의 count는 만료된 대기 초대 수(3)다'
+);
+
+-- 6-b. 만료할 대기 초대가 없으면 감사 기록을 남기지 않는다(count 0은 기록 없음)
+select tests.as_service();
+select set_config('t.empty_audit_before', (
+  select count(*)::text from public.audit_log
+  where tenant_id = current_setting('t.empty')::uuid and action = 'invite.expire_all'
+), true);
+select tests.as_user(current_setting('t.empty_owner')::uuid);
+select lives_ok(
+  $$select public.member_remove(current_setting('t.empty_staff')::uuid)$$,
+  '대기 초대가 없는 업체에서도 구성원 제거는 성공한다'
+);
+select tests.as_service();
+select is(
+  (select count(*) from public.memberships where user_id = current_setting('t.empty_staff')::uuid),
+  0::bigint,
+  '제거 대상이 실제로 멤버십에서 빠졌다(시험이 빈 검사가 아님)'
+);
+select is(
+  (select count(*)::text from public.audit_log
+    where tenant_id = current_setting('t.empty')::uuid and action = 'invite.expire_all'),
+  current_setting('t.empty_audit_before'),
+  '만료 건수 0이면 invite.expire_all 감사 기록이 늘지 않는다'
 );
 
 -- 7. 연쇄 삭제: 직원 계정을 지우면 auth.users -> memberships 연쇄 삭제도 같은 만료 규칙을 탄다
