@@ -62,7 +62,7 @@ doorflow/
 - Create: `apps/web/package.json`, `apps/web/tsconfig.json`, `apps/web/vite.config.ts`, `apps/web/index.html`, `apps/web/src/main.ts`, `apps/web/src/App.vue`
 
 **Interfaces:**
-- Produces: 루트 스크립트 `pnpm lint`, `pnpm typecheck`, `pnpm test`(전 워크스페이스 Vitest), `pnpm -F web dev`, `pnpm -F @munora/web build`. 패키지 이름 `@munora/schema`, `@munora/web`.
+- Produces: 루트 스크립트 `pnpm lint`, `pnpm typecheck`, `pnpm test`(전 워크스페이스 Vitest), `pnpm -F @munora/web dev`, `pnpm -F @munora/web build`. 패키지 이름 `@munora/schema`, `@munora/web`.
 
 - [ ] **Step 1: 준비 확인** — `node -v`(22 이상), `docker --version`을 확인하고 `npm i -g pnpm`(또는 `corepack enable`)로 pnpm을 설치한다. 기본 경로의 새 폴더에서 `git init -b main`.
 - [ ] **Step 2: 실패하는 시험** — `packages/schema/src/index.test.ts`: `import { ROLES } from './index'` 후 `expect(ROLES).toEqual(['owner','admin','counselor','staff'])`. `pnpm test`가 모듈 없음으로 실패하는지 확인.
@@ -213,7 +213,7 @@ doorflow/
 - [ ] **Step 1: 실패하는 시험** — `session.test.ts`(supabase 클라이언트를 `vi.mock`): `init()`이 세션·멤버십을 채움, 멤버십 없으면 `membership === null`, `acceptInvite('t')`가 `rpc('invite_accept', { p_token: 't' })`를 호출하고 성공 후 멤버십을 다시 불러옴, 오류 `'invalid invite'`는 `ERROR_MESSAGES`의 문구로 던져짐, `signOut()`이 상태를 비움. `router.test.ts`: 비로그인 `/` → `/login`, 로그인+멤버십 없음 `/` → `/no-membership`, 로그인+멤버십 있음 `/` 통과.
 - [ ] **Step 2: 실패 확인** — `pnpm test` FAIL.
 - [ ] **Step 3: 구현** — 위 인터페이스대로. 페이지는 폼 라벨·오류 문구를 `messages.ts`에서 가져오고, 비밀번호 입력은 `type="password"`, 제출 중 버튼 비활성화, 오류는 `role="alert"`로 표시, 키보드로 모두 조작 가능. 초대 수락 페이지는 로그인 안 된 경우 같은 화면에서 가입/로그인 후 `acceptInvite` 호출.
-- [ ] **Step 4: 통과 확인** — `pnpm lint && pnpm typecheck && pnpm test`와 `pnpm -F @munora/web build` 성공. 로컬 Supabase를 켠 뒤 `pnpm -F web dev`에서 Task 7의 링크로 초대 수락 → 홈에 업체 이름과 역할이 보이는 것을 직접 확인(Claude 쪽 브라우저 도구 사용 가능).
+- [ ] **Step 4: 통과 확인** — `pnpm lint && pnpm typecheck && pnpm test`와 `pnpm -F @munora/web build` 성공. 로컬 Supabase를 켠 뒤 `pnpm -F @munora/web dev`에서 Task 7의 링크로 초대 수락 → 홈에 업체 이름과 역할이 보이는 것을 직접 확인(Claude 쪽 브라우저 도구 사용 가능).
 - [ ] **Step 5: 커밋** — `git commit -m "feat(web): 로그인·초대 수락·세션 스토어와 라우트 가드"`
 
 ---

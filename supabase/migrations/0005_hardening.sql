@@ -1,10 +1,10 @@
 -- 0005: 최종 리뷰 지적 반영 (이름 검사 · 마지막 사장 보호 · 색인 · 권한)
 -- 0001~0004는 수정하지 않는다. 원격에는 아직 아무것도 적용하지 않았으므로 새 마이그레이션으로 고친다.
 
--- 1. 업체 이름: 앞뒤 공백을 뺀 길이가 1..60이어야 한다 (공백만 있는 이름 거부)
+-- 1. 업체 이름: 전체 길이 1..60이고, 앞뒤 공백을 뺀 길이는 1 이상이어야 한다 (공백만 있는 이름 거부)
 alter table public.tenants drop constraint tenants_name_len;
 alter table public.tenants add constraint tenants_name_len
-  check (char_length(btrim(name, E' \t\n\r\f')) between 1 and 60);
+  check (char_length(name) between 1 and 60 and char_length(btrim(name, E' \t\n\r\f')) >= 1);
 
 -- 2. 마지막 사장 보호: 사장 구성원이 삭제된 뒤 업체에 사장이 하나도 없으면 문장을 거부한다.
 --    사용자 계정 삭제가 memberships를 연쇄 삭제하는 경로도 이 트리거를 거친다.
@@ -17,7 +17,7 @@ as $$
 declare
   v_tenant uuid;
 begin
-  for v_tenant in select distinct o.tenant_id from old_table o where o.role = 'owner' loop
+  for v_tenant in select distinct o.tenant_id from old_table o where o.role = 'owner' order by o.tenant_id loop
     perform 1 from public.tenants t where t.id = v_tenant for update;
     if not exists (
       select 1 from public.memberships m where m.tenant_id = v_tenant and m.role = 'owner'

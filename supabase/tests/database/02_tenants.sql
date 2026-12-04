@@ -1,5 +1,5 @@
 begin;
-select plan(70);
+select plan(71);
 
 -- 0. 시험 데이터: 사용자는 세션(postgres) 역할에서 만든다
 select set_config('t.a', tests.make_user('a@aa.test')::text, true);
@@ -37,6 +37,7 @@ select is((select status from public.tenants where slug = 'tz-co'), 'trial', '�
 select throws_ok($$insert into public.tenants (name, slug) values ('', 'empty-name')$$, '23514', null, '이름 빈 문자열은 거부');
 select throws_ok($$insert into public.tenants (name, slug) values (repeat('a', 61), 'long-name')$$, '23514', null, '이름 61자는 거부');
 select throws_ok($$insert into public.tenants (name, slug) values ('   ', 'blank-name')$$, '23514', null, '공백만 있는 이름은 거부');
+select throws_ok($$insert into public.tenants (name, slug) values ('a' || repeat(' ', 60), 'padded-name')$$, '23514', null, '글자 뒤에 공백 60개가 붙은 이름은 전체 길이 61자로 거부');
 select throws_ok($$insert into public.tenants (name, slug) values ('x', 'AA')$$, '23514', null, '대문자 slug는 거부');
 select throws_ok($$insert into public.tenants (name, slug) values ('x', 'a b')$$, '23514', null, '공백 slug는 거부');
 select throws_ok($$insert into public.tenants (name, slug) values ('x', 'admin')$$, '23514', null, '예약어 admin은 거부');
