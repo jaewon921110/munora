@@ -11,6 +11,9 @@ as $$
 declare
   v_count integer;
 begin
+  -- 업체 행을 먼저 잠근다: 모든 경로가 업체 -> 초대 순서로 잠근다(invite_accept와 같은 순서)
+  perform 1 from public.tenants t where t.id = old.tenant_id for update;
+
   update public.invitations i set expires_at = now()
     where i.tenant_id = old.tenant_id
       and i.accepted_at is null
