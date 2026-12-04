@@ -30,6 +30,13 @@ async function logout() {
       <p v-if="session.membership">
         {{ UI.home.myRolePrefix }}{{ ROLE_LABELS[session.membership.role] }}
       </p>
+      <RouterLink
+        v-if="session.membership?.canManageMembers"
+        class="button-link"
+        to="/members"
+      >
+        {{ UI.home.manageMembers }}
+      </RouterLink>
       <p
         role="alert"
         class="alert"

@@ -101,7 +101,8 @@ body {
   font-weight: 600;
 }
 
-.field input {
+.field input,
+.field select {
   box-sizing: border-box;
   min-height: 44px;
   padding: 0 12px;
@@ -109,6 +110,90 @@ body {
   border: 1px solid #6b7280;
   border-radius: 10px;
   color: #101c2e;
+  background: #fff;
+}
+
+.button-link {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+  color: #101c2e;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.list > .row + .row {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.row-main {
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+.row-title,
+.row-sub {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.row-title {
+  color: #101c2e;
+  font-weight: 600;
+}
+
+.row-sub {
+  font-size: 0.875rem;
+}
+
+.row-role {
+  color: #4a5568;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.row-actions select {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 8px;
+  font: inherit;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+  color: #101c2e;
+}
+
+.row button {
+  width: auto;
+  min-width: 72px;
+  margin-top: 0;
 }
 
 .field-hint {

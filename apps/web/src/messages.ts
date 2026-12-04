@@ -45,6 +45,8 @@ export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : DEFAULT_ERROR
 }
 
+export const INVITE_LIMIT = 50
+
 // 화면 문구 (페이지 마크업은 .vue에 두고, 글자만 여기서 가져간다). 문구를 바꿀 때는 이 객체만 고친다.
 export const UI = {
   titles: {
@@ -63,6 +65,41 @@ export const UI = {
   home: {
     myRolePrefix: '내 역할: ',
     manageMembers: '구성원 관리',
+  },
+  members: {
+    heading: '구성원 관리',
+    home: '홈',
+    tabGroup: '구성원과 초대 전환',
+    tabMembers: '구성원',
+    tabInvites: '초대',
+    me: '(나)',
+    loading: '불러오는 중…',
+    emptyMembers: '구성원이 없습니다.',
+    emptyInvites: '대기 중인 초대가 없습니다',
+    suspended: '중지된 업체입니다. 지금은 조회만 할 수 있습니다.',
+    roleLabel: '역할',
+    inviteSubmit: '초대 만들기',
+    linkLabel: '초대 링크 (지금만 볼 수 있음)',
+    copy: '복사',
+    copied: '초대 링크를 복사했습니다.',
+    copyFailed: '복사하지 못했습니다. 링크를 선택해 직접 복사해 주세요.',
+    remove: '제거',
+    revoke: '취소',
+    roleChanged: '역할을 바꿨습니다.',
+    removed: '구성원을 제거했습니다.',
+    inviteCreated: '초대를 만들었습니다. 링크는 지금만 볼 수 있습니다.',
+    revoked: '초대를 취소했습니다.',
+    roleSelectLabel: (name: string) => `${name} 역할`,
+    removeLabel: (name: string) => `${name} 제거`,
+    revokeLabel: (email: string) => `${email} 초대 취소`,
+    pendingCount: (n: number) => `대기 중 ${n} / ${INVITE_LIMIT}`,
+    expiresUntil: (iso: string) => {
+      const d = new Date(iso)
+      return `${d.getMonth() + 1}월 ${d.getDate()}일까지`
+    },
+    confirmRole: (name: string, role: string) => `${name}님의 역할을 ${role}(으)로 바꿀까요?`,
+    confirmRemove: (name: string) => `${name}님을 제거할까요? 대기 중인 초대도 모두 취소됩니다.`,
+    confirmRevoke: (email: string) => `${email} 초대를 취소할까요?`,
   },
   login: {
     heading: '로그인',

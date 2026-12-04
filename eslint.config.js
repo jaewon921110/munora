@@ -16,6 +16,10 @@ export default tseslint.config(
         parser: tseslint.parser,
       },
     },
+    // 타입 검사(vue-tsc)가 미정의 이름을 잡는다. tseslint가 .ts에 하는 것과 같은 설정이다.
+    rules: {
+      'no-undef': 'off',
+    },
   },
   {
     rules: {
