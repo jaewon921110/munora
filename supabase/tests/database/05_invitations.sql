@@ -273,11 +273,24 @@ select throws_ok(
 select tests.as_user(current_setting('t.owner_aa')::uuid);
 select public.member_remove(current_setting('t.admin_aa')::uuid);
 
+-- 제거가 aa의 대기 초대를 모두 만료시키므로(0009), 작성자 제거 검사를 시험하려고 tok_removed를 되살린다
+select tests.as_service();
+update public.invitations set expires_at = now() + interval '7 days'
+  where token_hash = encode(extensions.digest(current_setting('t.tok_removed'), 'sha256'), 'hex');
+
 select tests.as_user(current_setting('t.removed')::uuid);
 select throws_ok(
   $$select public.invite_accept(current_setting('t.tok_removed'))$$,
   'P0001', 'invalid invite', '작성자가 제거된 관리자 초대는 invalid invite'
 );
+
+-- 6-i·6-j가 작성자 권한 검사를 시험하도록 tok_cost, tok_staff2도 되살린다(위 제거로 만료되었음)
+select tests.as_service();
+update public.invitations set expires_at = now() + interval '7 days'
+  where token_hash in (
+    encode(extensions.digest(current_setting('t.tok_cost'), 'sha256'), 'hex'),
+    encode(extensions.digest(current_setting('t.tok_staff2'), 'sha256'), 'hex')
+  );
 
 -- 6-f. 이미 다른 업체 구성원: 토큰이 유효하면 already member, 초대는 소모되지 않는다
 select tests.as_user(current_setting('t.owner_aa')::uuid);
