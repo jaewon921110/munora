@@ -148,10 +148,8 @@ export const useSession = defineStore('session', () => {
   async function signUp(email: string, password: string): Promise<void> {
     const { data, error } = await supabase.auth.signUp({ email, password })
     if (error) throw new Error(messageFor(error))
-    // 이메일이 이미 있으면 supabase가 오류 없이 빈 identities를 돌려준다
-    if (data.user && data.user.identities?.length === 0) {
-      throw new Error(messageFor({ code: 'user_already_exists' }))
-    }
+    // 확인 메일이 켜진 환경에서 이미 있는 이메일은 오류 없이 session 없는 응답이 온다.
+    // 새 이메일과 구분해 알리지 않는다(가입 여부 노출 방지).
     await applySession(data.session)
   }
 

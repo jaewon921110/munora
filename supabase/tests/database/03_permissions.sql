@@ -225,6 +225,8 @@ select throws_ok($$select public.member_set_perm_set(current_setting('t.sA')::uu
 select throws_ok($$select public.member_remove(current_setting('t.sX')::uuid)$$, 'P0001', 'forbidden', 'members 덮어쓰기 상담사도 영업팀을 제거하지 못한다');
 select throws_ok($$select public.perm_set_save('5e700001-0000-4000-8000-000000000001', 'x', '{}')$$, 'P0001', 'forbidden', 'members 덮어쓰기 상담사도 담당 밖 세트를 저장하지 못한다');
 select throws_ok($$select public.perm_set_delete('5e700001-0000-4000-8000-000000000001')$$, 'P0001', 'forbidden', 'members 덮어쓰기 상담사도 담당 밖 세트를 지우지 못한다');
+select throws_ok($$select public.perm_set_save('5e700001-0000-4000-8000-000000000004', 'x', '{}')$$, 'P0001', 'forbidden', 'members 덮어쓰기 상담사도 담당 구성원이 없는 세트를 저장하지 못한다');
+select throws_ok($$select public.perm_set_delete('5e700001-0000-4000-8000-000000000004')$$, 'P0001', 'forbidden', 'members 덮어쓰기 상담사도 담당 구성원이 없는 세트를 지우지 못한다');
 select tests.as_service();
 select is(pg_temp.state_snap(), current_setting('t.snap'), 'members 덮어쓰기 상담사의 거부된 호출은 아무것도 바꾸지 않는다');
 

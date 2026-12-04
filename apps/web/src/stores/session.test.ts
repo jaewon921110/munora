@@ -214,6 +214,15 @@ describe('useSession', () => {
     expect(session.user).toBeNull()
   })
 
+  it('이미 가입된 이메일(빈 identities)도 새 이메일과 똑같이 끝나 가입 여부가 드러나지 않는다', async () => {
+    h.auth.signUp.mockResolvedValue({ data: { user: { id: 'u3', identities: [] }, session: null }, error: null })
+    const session = useSession()
+
+    await expect(session.signUp('taken@example.com', 'secret1')).resolves.toBeUndefined()
+
+    expect(session.user).toBeNull()
+  })
+
   it('(a) 갱신 전에 시작한 느린 조회가 초대 수락 뒤 끝나도 새 멤버십을 덮지 않는다', async () => {
     signedInAs(SESSION, null)
     const session = useSession()

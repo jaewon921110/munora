@@ -401,5 +401,28 @@ select ok(
   'invitations (accepted_by) 부분 색인(accepted_by is not null)이 있다'
 );
 
+-- 8. 감사 읽기: 초대 감사 행(이메일·역할이 담김)은 members 권한자만 본다. settings만 있는 구성원은 0건.
+select tests.as_service();
+select set_config('t.setonly_aa', tests.make_user('inv-setonly-aa@inv.test')::text, true);
+insert into public.memberships (tenant_id, user_id, role, perms) values
+  (current_setting('t.aa')::uuid, current_setting('t.setonly_aa')::uuid, 'staff', '{"settings": true}');
+
+select tests.as_user(current_setting('t.setonly_aa')::uuid);
+select is(
+  (select count(*) from public.audit_log where entity = 'invitation'),
+  0::bigint,
+  'settings만 있고 members가 없는 구성원은 초대 감사 행을 0건 본다'
+);
+select ok(
+  (select count(*) from public.audit_log where entity <> 'invitation') >= 1,
+  'settings 구성원은 초대 밖의 감사 행은 그대로 본다'
+);
+
+select tests.as_user(current_setting('t.owner_aa')::uuid);
+select ok(
+  (select count(*) from public.audit_log where entity = 'invitation') >= 1,
+  '사장(members 있음)은 초대 감사 행을 본다'
+);
+
 select * from finish();
 rollback;

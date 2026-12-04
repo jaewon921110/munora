@@ -81,6 +81,7 @@ export const UI = {
     minPasswordHint: '6자 이상',
     submitSignup: '가입하고 참여',
     submitSignin: '로그인하고 참여',
-    confirmMailNotice: '확인 메일을 보냈습니다. 이메일을 확인한 뒤 이 초대 링크를 다시 열어 주세요.',
+    confirmMailNotice:
+      "확인 메일을 보냈습니다. 이메일을 확인한 뒤 이 초대 링크를 다시 열어 주세요. 메일이 오지 않으면 '기존 계정'으로 로그인해 보세요.",
   },
 } as const
