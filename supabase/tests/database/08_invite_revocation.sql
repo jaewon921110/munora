@@ -152,6 +152,8 @@ select set_config('t.rv_build', tests.make_user('rv-build@rev.test')::text, true
 select set_config('t.rv_susp_owner', tests.make_user('rv-susp-owner@rev.test')::text, true);
 select set_config('t.rv_target', tests.make_user('rv-target@rev.test')::text, true);
 select set_config('t.rv_acc', tests.make_user('rv-acc@rev.test')::text, true);
+select set_config('t.rv_late', tests.make_user('rv-late@rev.test')::text, true);
+select set_config('t.rv_nomem', tests.make_user('rv-nomem@rev.test')::text, true);
 insert into public.tenants (name, slug) values ('RV 업체', 'rev-rv'), ('RV 중지 업체', 'rev-rvsus');
 select set_config('t.rv', (select id::text from public.tenants where slug = 'rev-rv'), true);
 select set_config('t.rvsus', (select id::text from public.tenants where slug = 'rev-rvsus'), true);
@@ -160,15 +162,18 @@ insert into public.memberships (tenant_id, user_id, role, perms, created_at) val
   (current_setting('t.rv')::uuid, current_setting('t.rv_admin')::uuid, 'admin', '{}', '2026-01-01'),
   (current_setting('t.rv')::uuid, current_setting('t.rv_sales')::uuid, 'staff', '{"members": true}', '2026-01-02'),
   (current_setting('t.rv')::uuid, current_setting('t.rv_build')::uuid, 'staff', '{}', '2026-01-04'),
-  (current_setting('t.rvsus')::uuid, current_setting('t.rv_susp_owner')::uuid, 'owner', '{}', '2026-01-01');
+  (current_setting('t.rvsus')::uuid, current_setting('t.rv_susp_owner')::uuid, 'owner', '{}', '2026-01-01'),
+  -- admin이지만 members 덮어쓰기가 false: 역할 검사는 통과하고 members 관문에서만 막혀야 한다
+  (current_setting('t.rv')::uuid, current_setting('t.rv_nomem')::uuid, 'admin', '{"members": false}', '2026-01-05');
 
 -- 8-1. 구성원 목록: 사장은 자기 업체 4명을 생성 순서로 받는다(이메일 일치, 다른 업체 사용자 없음)
 select tests.as_user(current_setting('t.rv_owner')::uuid);
 select is(
   array_to_string(array(select l.role || ':' || l.email from public.member_list() l), ','),
-  'admin:rv-admin@rev.test,staff:rv-sales@rev.test,owner:rv-owner@rev.test,staff:rv-build@rev.test',
-  '사장의 member_list()는 자기 업체 4명을 created_at 순으로 이메일과 함께 준다'
+  'admin:rv-admin@rev.test,staff:rv-sales@rev.test,owner:rv-owner@rev.test,staff:rv-build@rev.test,admin:rv-nomem@rev.test',
+  '사장의 member_list()는 자기 업체 5명을 created_at 순으로 이메일과 함께 준다'
 );
+select tests.as_user(current_setting('t.rv_sales')::uuid);
 select lives_ok(
   $$select * from public.member_list()$$,
   'members 권한을 준 영업팀도 member_list()를 쓸 수 있다'
@@ -243,6 +248,18 @@ select throws_ok(
   'P0001', 'forbidden', 'members 권한만 가진 영업팀은 초대를 취소할 수 없다'
 );
 
+-- 역할 검사는 통과하고(admin은 staff을 덮을 수 있다) members 덮어쓰기만 false인 관리자
+-- 관문(require_members)에서만 막혀야 한다. 관문을 빼면 이 취소가 성공해 시험이 실패한다.
+select tests.as_user(current_setting('t.rv_nomem')::uuid);
+select throws_ok(
+  $$select public.invite_revoke(current_setting('t.rv_id_cancel')::uuid)$$,
+  'P0001', 'forbidden', 'members를 끈 관리자는 역할이 되어도 초대를 취소할 수 없다'
+);
+select throws_ok(
+  $$select * from public.member_list()$$,
+  'P0001', 'forbidden', 'members를 끈 관리자는 member_list()도 forbidden'
+);
+
 -- 8-5. 무효 id: 다른 업체의 초대, 이미 취소한 초대, 수락된 초대는 모두 invalid invite
 select tests.as_user(current_setting('t.rv_admin')::uuid);
 select throws_ok(
@@ -270,6 +287,22 @@ select tests.as_user(current_setting('t.rv_owner')::uuid);
 select throws_ok(
   $$select public.invite_revoke(current_setting('t.rv_id_acc')::uuid)$$,
   'P0001', 'invalid invite', '수락된 초대 id는 invalid invite'
+);
+
+-- 8-5b. 잠금 대기 뒤 만료 검사: 수락 트랜잭션의 now()는 트랜잭션 시작 시각이라 취소 시각보다 앞선다.
+-- 초대의 expires_at을 이 트랜잭션의 clock_timestamp()로 두면(now()보다 나중, 이미 지난 시각),
+-- 수락은 수락 시점의 clock_timestamp()로 보고 거부해야 한다.
+select tests.as_user(current_setting('t.rv_owner')::uuid);
+select set_config('t.rv_tok_late', public.invite_create('rv-late@rev.test', 'staff'), true);
+select tests.as_service();
+select set_config('t.rv_id_late', (select id::text from public.invitations
+  where token_hash = encode(extensions.digest(current_setting('t.rv_tok_late'), 'sha256'), 'hex')), true);
+update public.invitations set expires_at = clock_timestamp()
+  where id = current_setting('t.rv_id_late')::uuid;
+select tests.as_user(current_setting('t.rv_late')::uuid);
+select throws_ok(
+  $$select public.invite_accept(current_setting('t.rv_tok_late'))$$,
+  'P0001', 'invalid invite', '만료 시각이 이미 지난(잠금 뒤 검사) 초대는 수락할 수 없다'
 );
 
 -- 8-6. 중지 업체: 사장은 취소할 수 없고(forbidden), 목록은 볼 수 있다(lives_ok)

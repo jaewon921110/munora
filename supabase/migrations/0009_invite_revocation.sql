@@ -69,7 +69,9 @@ begin
   -- 2) 업체 행을 먼저 잠근다(구성원 변경 RPC와 같은 순서). 정지 상태도 이 잠금 아래에서 읽는다.
   select t.status into v_status from public.tenants t where t.id = v_tenant for update;
 
-  -- 3) 초대 행을 잠근다. 잠금이 풀린 뒤에는 제거가 남긴 만료 상태를 본다.
+  -- 3) 초대 행을 잠근다. 잠금이 풀린 뒤에는 제거·취소가 남긴 만료 상태를 본다.
+  --    잠금 뒤의 만료 검사는 clock_timestamp()로 한다. now()는 이 트랜잭션 시작 시각이라,
+  --    잠금을 기다리는 사이 취소가 커밋됐어도 옛 시각으로 보여 만료를 놓친다.
   select i.* into v_inv from public.invitations i
     where i.tenant_id = v_tenant and i.token_hash = private.invite_hash(p_token) for update;
   if not found then
@@ -81,7 +83,7 @@ begin
   if v_confirmed is null
      or v_email is distinct from v_inv.email
      or v_inv.accepted_at is not null
-     or v_inv.expires_at <= now() then
+     or v_inv.expires_at <= clock_timestamp() then
     raise exception 'invalid invite';
   end if;
 
