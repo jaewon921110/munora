@@ -1,6 +1,6 @@
 import { ROLES, type Role } from '@munora/schema'
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { supabase } from '../lib/supabase'
 import { messageFor } from '../messages'
 import { useSession } from './session'
@@ -60,9 +60,25 @@ export const useMembers = defineStore('members', () => {
   const busy = ref(false)
   const error = ref('')
   const inviteLink = ref('')
+  // 사용자가 바뀔 때마다 올라간다. 바뀌기 전에 시작한 조회·처리는 결과를 쓰지 못한다.
+  let epoch = 0
+
+  watch(
+    () => session.user?.id,
+    () => {
+      epoch += 1
+      members.value = []
+      invites.value = []
+      loading.value = false
+      busy.value = false
+      error.value = ''
+      inviteLink.value = ''
+    },
+    { flush: 'sync' },
+  )
 
   // 목록을 다시 읽는다. 안내 문구(error)는 건드리지 않는다. 실패 안내를 남겨야 하는 곳은 호출자다.
-  async function readLists(): Promise<void> {
+  async function readLists(mine: number): Promise<void> {
     const { data: memberData, error: memberError } = await supabase.rpc('member_list')
     if (memberError) throw memberError
     const { data: inviteData, error: inviteError } = await supabase
@@ -71,6 +87,7 @@ export const useMembers = defineStore('members', () => {
       .is('accepted_at', null)
       .gt('expires_at', new Date().toISOString())
     if (inviteError) throw inviteError
+    if (mine !== epoch) return
     members.value = (memberData as MemberRow[]).map((row) => ({
       userId: row.user_id,
       email: row.email,
@@ -86,32 +103,35 @@ export const useMembers = defineStore('members', () => {
   }
 
   async function load(): Promise<void> {
+    const mine = epoch
     loading.value = true
+    error.value = ''
     try {
-      await readLists()
+      await readLists(mine)
     } catch (e) {
-      error.value = messageFor(e)
+      if (mine === epoch) error.value = messageFor(e)
     } finally {
-      loading.value = false
+      if (mine === epoch) loading.value = false
     }
   }
 
   // 한 번에 하나만 실행한다. 처리 뒤에는 성공이든 실패든 목록을 다시 읽는다.
   async function run(action: () => Promise<void>): Promise<void> {
     if (busy.value) return
+    const mine = epoch
     busy.value = true
     error.value = ''
     try {
       await action()
     } catch (e) {
-      error.value = messageFor(e)
+      if (mine === epoch) error.value = messageFor(e)
     }
     try {
-      await readLists()
+      await readLists(mine)
     } catch (e) {
-      error.value = messageFor(e)
+      if (mine === epoch) error.value = messageFor(e)
     } finally {
-      busy.value = false
+      if (mine === epoch) busy.value = false
     }
   }
 
@@ -137,8 +157,9 @@ export const useMembers = defineStore('members', () => {
   function invite(email: string, role: Role): Promise<void> {
     return run(async () => {
       inviteLink.value = ''
+      const mine = epoch
       const token = await callRpc('invite_create', { p_email: email, p_role: role })
-      inviteLink.value = `${location.origin}/invite/${String(token)}`
+      if (mine === epoch) inviteLink.value = `${location.origin}/invite/${String(token)}`
     })
   }
 

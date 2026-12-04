@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   auth: {
     getSession: vi.fn(),
     onAuthStateChange: vi.fn(),
+    signInWithPassword: vi.fn(),
+    signOut: vi.fn(),
   },
   rpc: vi.fn(),
   from: vi.fn(),
@@ -31,6 +33,8 @@ import { useSession } from './session'
 
 const MEMBER_HONG = { user_id: 'u2', email: 'hong@example.com', display_name: null, role: 'counselor', created_at: '2026-11-01T00:00:00Z' }
 const MEMBER_LEE = { user_id: 'u3', email: 'lee@example.com', display_name: null, role: 'staff', created_at: '2026-11-02T00:00:00Z' }
+const OTHER_SESSION = { user: { id: 'u9', email: 'u9@example.com' } }
+const OTHER_TENANT_OWNER = { role: 'owner', tenant_id: 't9', perms: {}, perm_sets: null, tenants: { name: '다른 업체', status: 'active' } }
 const INVITE_KIM = { id: 'i1', email: 'kim@example.com', role: 'staff', expires_at: '2026-12-11T00:00:00.000Z' }
 
 function later<T>(value: T, ms = 10): Promise<T> {
@@ -232,6 +236,63 @@ describe('useMembers', () => {
     await members.invite('new@example.com', 'staff')
 
     expect(members.error).toBe('대기 중인 초대가 50건입니다. 필요 없는 초대를 취소해 주세요.')
+  })
+
+  it('로그아웃하면 목록·안내 문구·초대 링크를 비운다', async () => {
+    vi.stubGlobal('location', { origin: 'https://app.test' })
+    await signedInAs(OWNER)
+    const members = useMembers()
+    h.rpc.mockImplementation(async (name: string) => {
+      if (name === 'invite_create') return { data: 'TOKEN123', error: null }
+      if (name === 'member_set_role') return { data: null, error: { message: 'forbidden', code: '' } }
+      return { data: name === 'member_list' ? [MEMBER_HONG] : [], error: null }
+    })
+    await members.invite('new@example.com', 'staff')
+    await members.setRole('u2', 'staff')
+    expect(members.members).toHaveLength(1)
+    expect(members.inviteLink).toBe('https://app.test/invite/TOKEN123')
+    expect(members.error).toBe(ERROR_MESSAGES.forbidden)
+    h.auth.signOut.mockResolvedValue({ error: null })
+
+    await useSession().signOut()
+
+    expect(members.members).toEqual([])
+    expect(members.invites).toEqual([])
+    expect(members.error).toBe('')
+    expect(members.inviteLink).toBe('')
+  })
+
+  it('사용자가 바뀌기 전에 시작한 조회는 새 사용자의 목록을 채우지 않는다', async () => {
+    await signedInAs(OWNER)
+    const members = useMembers()
+    h.rpc.mockImplementation(async (name: string) => {
+      if (name === 'member_list') return later({ data: [MEMBER_HONG], error: null }, 30)
+      return { data: [], error: null }
+    })
+    h.maybeSingle.mockResolvedValue({ data: OTHER_TENANT_OWNER, error: null })
+    h.auth.signInWithPassword.mockResolvedValue({ data: { session: OTHER_SESSION }, error: null })
+    const pending = members.load()
+
+    await useSession().signIn('u9@example.com', 'secret1')
+    await pending
+
+    expect(members.members).toEqual([])
+    expect(members.invites).toEqual([])
+  })
+
+  it('실패 안내는 다음 load가 성공하면 지워진다', async () => {
+    await signedInAs(OWNER)
+    const members = useMembers()
+    h.rpc.mockImplementation(async (name: string) => {
+      if (name === 'member_set_role') return { data: null, error: { message: 'forbidden', code: '' } }
+      return { data: name === 'member_list' ? [MEMBER_HONG] : [], error: null }
+    })
+    await members.setRole('u2', 'staff')
+    expect(members.error).toBe(ERROR_MESSAGES.forbidden)
+
+    await members.load()
+
+    expect(members.error).toBe('')
   })
 
   it('revoke는 invite_revoke를 부르고 목록을 다시 읽는다', async () => {
