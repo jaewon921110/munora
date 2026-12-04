@@ -23,6 +23,7 @@ vi.mock('./pages/HomePage.vue', () => ({ default: {} }))
 vi.mock('./pages/LoginPage.vue', () => ({ default: {} }))
 vi.mock('./pages/InviteAcceptPage.vue', () => ({ default: {} }))
 vi.mock('./pages/NoMembershipPage.vue', () => ({ default: {} }))
+vi.mock('./pages/MembersPage.vue', () => ({ default: {} }))
 
 const SESSION = { user: { id: 'u1', email: 'member@example.com' } }
 
@@ -73,6 +74,20 @@ describe('라우트 가드', () => {
 
   it('초대 화면은 로그인 여부와 상관없이 연다', async () => {
     expect(await visit('/invite/abc', null, null)).toBe('/invite/abc')
+  })
+
+  it('members 권한이 없으면 /members는 /로 보낸다', async () => {
+    const membership = { role: 'staff', tenant_id: 't1', tenants: { name: '샘플 업체' } }
+    expect(await visit('/members', SESSION, membership)).toBe('/')
+  })
+
+  it('members 권한이 있으면 /members를 연다', async () => {
+    const membership = { role: 'owner', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } }
+    expect(await visit('/members', SESSION, membership)).toBe('/members')
+  })
+
+  it('비로그인 /members는 /login으로 보낸다', async () => {
+    expect(await visit('/members', null, null)).toBe('/login')
   })
 
   it('없는 경로는 /로 보낸다', async () => {

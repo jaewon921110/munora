@@ -35,6 +35,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('./pages/NoMembershipPage.vue'),
     meta: { title: UI.titles.noMembership, requiresAuth: true },
   },
+  {
+    path: '/members',
+    name: 'members',
+    component: () => import('./pages/MembersPage.vue'),
+    meta: { title: UI.titles.members, requiresAuth: true },
+  },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
@@ -56,6 +62,11 @@ export function createAppRouter(history: RouterHistory) {
     if (to.name === 'home') {
       if (!signedIn) return '/login'
       return hasMembership ? true : '/no-membership'
+    }
+    if (to.name === 'members') {
+      if (!signedIn) return '/login'
+      if (!hasMembership) return '/no-membership'
+      return session.membership?.canManageMembers === true ? true : '/'
     }
     return true
   })

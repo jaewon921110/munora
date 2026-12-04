@@ -10,6 +10,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   'already member': '이미 다른 업체에 속해 있습니다.',
   forbidden: '이 작업을 할 권한이 없습니다.',
   'bad role': '선택한 역할이 올바르지 않습니다.',
+  'invalid role': '선택한 역할이 올바르지 않습니다.',
+  'too many pending invitations': '대기 중인 초대가 50건입니다. 필요 없는 초대를 취소해 주세요.',
   'last owner': '마지막 사장은 역할을 바꾸거나 뺄 수 없습니다.',
   'invalid email': '이메일 주소 형식이 올바르지 않습니다.',
   email_address_invalid: '이메일 주소 형식이 올바르지 않습니다.',
@@ -50,6 +52,7 @@ export const UI = {
     login: '로그인 | MUNORA',
     invite: '초대 수락 | MUNORA',
     noMembership: '소속 없음 | MUNORA',
+    members: '구성원 관리 | MUNORA',
   },
   common: {
     email: '이메일',
@@ -59,6 +62,7 @@ export const UI = {
   },
   home: {
     myRolePrefix: '내 역할: ',
+    manageMembers: '구성원 관리',
   },
   login: {
     heading: '로그인',

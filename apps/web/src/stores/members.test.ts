@@ -1,0 +1,247 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ERROR_MESSAGES } from '../messages'
+
+type AuthListener = (event: string, session: unknown) => void
+
+const h = vi.hoisted(() => ({
+  auth: {
+    getSession: vi.fn(),
+    onAuthStateChange: vi.fn(),
+  },
+  rpc: vi.fn(),
+  from: vi.fn(),
+  select: vi.fn(),
+  eq: vi.fn(),
+  maybeSingle: vi.fn(),
+  inviteSelect: vi.fn(),
+  is: vi.fn(),
+  gt: vi.fn(),
+  listeners: new Set<AuthListener>(),
+  // 호출 순서를 확인하려고 RPC 이름과 초대 표 조회를 순서대로 남긴다
+  log: [] as string[],
+}))
+
+vi.mock('../lib/supabase', () => ({
+  supabase: { auth: h.auth, rpc: h.rpc, from: h.from },
+}))
+
+import { assignableRoles, useMembers } from './members'
+import { useSession } from './session'
+
+const MEMBER_HONG = { user_id: 'u2', email: 'hong@example.com', display_name: null, role: 'counselor', created_at: '2026-11-01T00:00:00Z' }
+const MEMBER_LEE = { user_id: 'u3', email: 'lee@example.com', display_name: null, role: 'staff', created_at: '2026-11-02T00:00:00Z' }
+const INVITE_KIM = { id: 'i1', email: 'kim@example.com', role: 'staff', expires_at: '2026-12-11T00:00:00.000Z' }
+
+function later<T>(value: T, ms = 10): Promise<T> {
+  return new Promise((resolve) => setTimeout(() => resolve(value), ms))
+}
+
+// 세션 스토어를 주어진 멤버십으로 채운다(세션 스토어 테스트와 같은 방식)
+async function signedInAs(row: unknown, userId = 'u1') {
+  h.auth.getSession.mockResolvedValue({ data: { session: { user: { id: userId, email: `${userId}@example.com` } } }, error: null })
+  h.maybeSingle.mockResolvedValue({ data: row, error: null })
+  const session = useSession()
+  await session.init()
+  return session
+}
+
+const OWNER = { role: 'owner', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } }
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  h.listeners.clear()
+  h.log.length = 0
+  setActivePinia(createPinia())
+  h.auth.onAuthStateChange.mockImplementation((listener: AuthListener) => {
+    h.listeners.add(listener)
+    return { data: { subscription: { unsubscribe: () => h.listeners.delete(listener) } } }
+  })
+  h.auth.getSession.mockResolvedValue({ data: { session: null }, error: null })
+  h.from.mockImplementation((table: string) => {
+    if (table === 'invitations') {
+      h.log.push('invitations')
+      return { select: h.inviteSelect }
+    }
+    return { select: h.select }
+  })
+  h.select.mockReturnValue({ eq: h.eq })
+  h.eq.mockReturnValue({ maybeSingle: h.maybeSingle })
+  h.inviteSelect.mockReturnValue({ is: h.is })
+  h.is.mockReturnValue({ gt: h.gt })
+  h.gt.mockResolvedValue({ data: [INVITE_KIM], error: null })
+  h.rpc.mockImplementation(async (name: string) => {
+    h.log.push(name)
+    return { data: name === 'member_list' ? [MEMBER_HONG, MEMBER_LEE] : null, error: null }
+  })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('assignableRoles', () => {
+  it('assignableRoles: 사장 4개, 관리자 counselor·staff, 그 밖 없음', () => {
+    expect(assignableRoles('owner')).toEqual(['owner', 'admin', 'counselor', 'staff'])
+    expect(assignableRoles('admin')).toEqual(['counselor', 'staff'])
+    expect(assignableRoles('counselor')).toEqual([])
+    expect(assignableRoles('staff')).toEqual([])
+  })
+})
+
+describe('useMembers', () => {
+  it('canEdit: 본인 행, 담당 밖 역할, 중지 업체는 false', async () => {
+    // 같은 조건에서 본인 행이 아닌 대상만 다르게 두면 true가 나와야 한다
+    const scenarios = [
+      { row: OWNER, userId: 'u1', target: 'staff', other: 'u2', expected: true },
+      { row: { ...OWNER, role: 'admin' }, userId: 'u1', target: 'staff', other: 'u2', expected: true },
+      { row: { ...OWNER, role: 'admin' }, userId: 'u1', target: 'owner', other: 'u2', expected: false },
+      { row: { ...OWNER, role: 'admin' }, userId: 'u1', target: 'admin', other: 'u2', expected: false },
+      { row: { ...OWNER, tenants: { name: '샘플 업체', status: 'suspended' } }, userId: 'u1', target: 'staff', other: 'u2', expected: false },
+      // 영업팀이 members 덮어쓰기를 받아도 담당 역할이 없으므로 수정할 수 없다
+      { row: { ...OWNER, role: 'counselor', perms: { members: true } }, userId: 'u1', target: 'staff', other: 'u2', expected: false },
+      // 관리자라도 members 권한이 꺼져 있으면 수정할 수 없다
+      { row: { ...OWNER, role: 'admin', perms: { members: false } }, userId: 'u1', target: 'staff', other: 'u2', expected: false },
+    ]
+    for (const { row, userId, target, other, expected } of scenarios) {
+      setActivePinia(createPinia())
+      await signedInAs(row, userId)
+      const members = useMembers()
+
+      expect(members.canEdit(target as 'staff', other), `${row.role} ${String(row.tenants.status)} -> ${target}`).toBe(expected)
+      expect(members.canEdit(target as 'staff', userId), `본인 행 ${row.role}`).toBe(false)
+    }
+  })
+
+  it('load는 member_list와 대기 초대(미수락·미만료)를 읽는다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-04T00:00:00.000Z'))
+    await signedInAs(OWNER)
+    const members = useMembers()
+
+    await members.load()
+
+    expect(h.rpc).toHaveBeenCalledWith('member_list')
+    expect(h.from).toHaveBeenCalledWith('invitations')
+    expect(h.is).toHaveBeenCalledWith('accepted_at', null)
+    expect(h.gt).toHaveBeenCalledWith('expires_at', '2026-12-04T00:00:00.000Z')
+    expect(members.members).toEqual([
+      { userId: 'u2', email: 'hong@example.com', displayName: null, role: 'counselor' },
+      { userId: 'u3', email: 'lee@example.com', displayName: null, role: 'staff' },
+    ])
+    expect(members.invites).toEqual([{ id: 'i1', email: 'kim@example.com', role: 'staff', expiresAt: '2026-12-11T00:00:00.000Z' }])
+  })
+
+  it('remove 뒤에는 구성원과 초대를 모두 다시 읽는다', async () => {
+    await signedInAs(OWNER)
+    const members = useMembers()
+    await members.load()
+    expect(members.members).toHaveLength(2)
+    h.log.length = 0
+    // 제거한 뒤 서버는 한 명만 돌려준다
+    h.rpc.mockImplementation(async (name: string) => {
+      h.log.push(name)
+      return { data: name === 'member_list' ? [MEMBER_LEE] : null, error: null }
+    })
+
+    await members.remove('u2')
+
+    expect(h.rpc).toHaveBeenCalledWith('member_remove', { p_user: 'u2' })
+    expect(h.log).toEqual(['member_remove', 'member_list', 'invitations'])
+    expect(members.members.map((m) => m.userId)).toEqual(['u3'])
+  })
+
+  it('invite는 링크를 `${location.origin}/invite/<token>`으로 만들고 목록을 다시 읽는다', async () => {
+    vi.stubGlobal('location', { origin: 'https://app.test' })
+    await signedInAs(OWNER)
+    const members = useMembers()
+    h.rpc.mockImplementation(async (name: string) => {
+      h.log.push(name)
+      return { data: name === 'invite_create' ? 'TOKEN123' : [], error: null }
+    })
+
+    await members.invite('new@example.com', 'staff')
+
+    expect(h.rpc).toHaveBeenCalledWith('invite_create', { p_email: 'new@example.com', p_role: 'staff' })
+    expect(members.inviteLink).toBe('https://app.test/invite/TOKEN123')
+    expect(h.log).toEqual(['invite_create', 'member_list', 'invitations'])
+  })
+
+  it('invite를 새로 시작하면 이전 링크를 비운다', async () => {
+    vi.stubGlobal('location', { origin: 'https://app.test' })
+    await signedInAs(OWNER)
+    const members = useMembers()
+    h.rpc.mockImplementation(async (name: string) => ({
+      data: name === 'invite_create' ? 'TOKEN123' : [],
+      error: null,
+    }))
+    await members.invite('new@example.com', 'staff')
+    expect(members.inviteLink).not.toBe('')
+
+    h.rpc.mockImplementation(async (name: string) => ({
+      data: name === 'invite_create' ? null : [],
+      error: name === 'invite_create' ? { message: 'invalid email', code: '' } : null,
+    }))
+    await members.invite('bad', 'staff')
+
+    expect(members.inviteLink).toBe('')
+    expect(members.error).toBe(ERROR_MESSAGES['invalid email'])
+  })
+
+  it('실패하면 안내 문구를 error에 넣고 목록을 다시 읽는다', async () => {
+    await signedInAs(OWNER)
+    const members = useMembers()
+    h.rpc.mockImplementation(async (name: string) => {
+      h.log.push(name)
+      return name === 'member_set_role'
+        ? { data: null, error: { message: 'forbidden', code: '' } }
+        : { data: [MEMBER_HONG], error: null }
+    })
+
+    await members.setRole('u2', 'staff')
+
+    expect(members.error).toBe(ERROR_MESSAGES.forbidden)
+    // 실패 뒤 다시 읽어도 안내 문구는 지워지지 않는다
+    expect(h.log).toEqual(['member_set_role', 'member_list', 'invitations'])
+    expect(members.error).toBe(ERROR_MESSAGES.forbidden)
+  })
+
+  it('처리 중에 다시 부르면 요청이 한 번만 간다', async () => {
+    await signedInAs(OWNER)
+    const members = useMembers()
+    h.rpc.mockImplementation(async (name: string) => {
+      h.log.push(name)
+      if (name === 'member_set_role') await later(null, 20)
+      return { data: [], error: null }
+    })
+
+    await Promise.all([members.setRole('u2', 'staff'), members.setRole('u2', 'staff')])
+
+    expect(h.log.filter((name) => name === 'member_set_role')).toHaveLength(1)
+  })
+
+  it("'too many pending invitations'를 안내 문구로 바꾼다", async () => {
+    await signedInAs(OWNER)
+    const members = useMembers()
+    h.rpc.mockImplementation(async (name: string) => ({
+      data: name === 'invite_create' ? null : [],
+      error: name === 'invite_create' ? { message: 'too many pending invitations', code: 'P0001' } : null,
+    }))
+
+    await members.invite('new@example.com', 'staff')
+
+    expect(members.error).toBe('대기 중인 초대가 50건입니다. 필요 없는 초대를 취소해 주세요.')
+  })
+
+  it('revoke는 invite_revoke를 부르고 목록을 다시 읽는다', async () => {
+    await signedInAs(OWNER)
+    const members = useMembers()
+    h.log.length = 0
+
+    await members.revoke('i1')
+
+    expect(h.rpc).toHaveBeenCalledWith('invite_revoke', { p_invitation: 'i1' })
+    expect(h.log).toEqual(['invite_revoke', 'member_list', 'invitations'])
+  })
+})

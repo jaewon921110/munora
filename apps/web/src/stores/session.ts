@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
-import { ROLES, type Role } from '@munora/schema'
+import { ROLES, effectivePerm, type EffectiveInput, type Role } from '@munora/schema'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { supabase } from '../lib/supabase'
@@ -14,12 +14,16 @@ export interface SessionMembership {
   tenantId: string
   tenantName: string
   role: Role
+  canManageMembers: boolean
+  suspended: boolean
 }
 
 interface MembershipRow {
   role: string
   tenant_id: string
-  tenants: { name: string } | null
+  perms: EffectiveInput['override']
+  perm_sets: { perms: EffectiveInput['set'] } | null
+  tenants: { name: string; status: string } | null
 }
 
 function isRole(value: unknown): value is Role {
@@ -30,14 +34,21 @@ function isRole(value: unknown): value is Role {
 async function fetchMembership(userId: string): Promise<SessionMembership | null> {
   const { data, error } = await supabase
     .from('memberships')
-    .select('role, tenant_id, tenants(name)')
+    .select('role, tenant_id, perms, tenants(name, status), perm_sets(perms)')
     .eq('user_id', userId)
     .maybeSingle()
   if (error) throw error
   const row = data as MembershipRow | null
   if (row === null) return null
   if (!isRole(row.role) || row.tenants === null) throw new Error('invalid membership row')
-  return { tenantId: row.tenant_id, tenantName: row.tenants.name, role: row.role }
+  const canManageMembers = effectivePerm({ role: row.role, override: row.perms, set: row.perm_sets?.perms }, 'members')
+  return {
+    tenantId: row.tenant_id,
+    tenantName: row.tenants.name,
+    role: row.role,
+    canManageMembers,
+    suspended: row.tenants.status === 'suspended',
+  }
 }
 
 export const useSession = defineStore('session', () => {

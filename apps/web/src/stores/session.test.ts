@@ -67,7 +67,7 @@ describe('useSession', () => {
 
     expect(session.ready).toBe(true)
     expect(session.user).toEqual({ id: 'u1', email: 'owner@example.com' })
-    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner' })
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, suspended: false })
     expect(session.loadError).toBeNull()
   })
 
@@ -76,7 +76,7 @@ describe('useSession', () => {
     await useSession().init()
 
     expect(h.from).toHaveBeenCalledWith('memberships')
-    expect(h.select).toHaveBeenCalledWith('role, tenant_id, tenants(name)')
+    expect(h.select).toHaveBeenCalledWith('role, tenant_id, perms, tenants(name, status), perm_sets(perms)')
     expect(h.eq).toHaveBeenCalledWith('user_id', 'u1')
   })
 
@@ -128,7 +128,7 @@ describe('useSession', () => {
 
     await session.init()
 
-    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner' })
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, suspended: false })
     expect(session.loadError).toBeNull()
   })
 
@@ -144,7 +144,7 @@ describe('useSession', () => {
 
     await session.signIn('owner@example.com', 'secret1')
 
-    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner' })
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, suspended: false })
   })
 
   it('예약된 자동 복구 뒤 SIGNED_OUT이 오면 사용자를 되살리지 않는다', async () => {
@@ -170,7 +170,7 @@ describe('useSession', () => {
     await session.acceptInvite('t')
 
     expect(h.rpc).toHaveBeenCalledWith('invite_accept', { p_token: 't' })
-    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner' })
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, suspended: false })
   })
 
   it('invite_accept의 원문 오류는 ERROR_MESSAGES 문구로 바뀌어 던져진다', async () => {
@@ -237,7 +237,7 @@ describe('useSession', () => {
     await session.acceptInvite('t')
     await slow
 
-    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner' })
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, suspended: false })
   })
 
   it('(b) 조회 중에 다른 사용자로 로그인하면 이전 사용자의 멤버십이 남지 않는다', async () => {
@@ -257,7 +257,7 @@ describe('useSession', () => {
     await pendingA
 
     expect(session.user?.id).toBe('u2')
-    expect(session.membership).toEqual({ tenantId: 'tB', tenantName: 'B 업체', role: 'staff' })
+    expect(session.membership).toEqual({ tenantId: 'tB', tenantName: 'B 업체', role: 'staff', canManageMembers: false, suspended: false })
   })
 
   it('(c) 새 조회에 밀린 먼저 호출자도 최신 멤버십이 채워진 뒤에 끝난다', async () => {
@@ -275,7 +275,7 @@ describe('useSession', () => {
     await session.refresh()
     await first
 
-    expect(session.membership).toEqual({ tenantId: 'tNew', tenantName: '최신 업체', role: 'admin' })
+    expect(session.membership).toEqual({ tenantId: 'tNew', tenantName: '최신 업체', role: 'admin', canManageMembers: true, suspended: false })
   })
 
   it('(d) 밀린 호출자는 먼저 끝난 이전 조회가 아니라 최신 조회가 끝날 때까지 기다린다', async () => {
@@ -304,7 +304,49 @@ describe('useSession', () => {
     await first
     await newest
 
-    expect(session.membership).toEqual({ tenantId: 'tNew', tenantName: '최신 업체', role: 'admin' })
+    expect(session.membership).toEqual({ tenantId: 'tNew', tenantName: '최신 업체', role: 'admin', canManageMembers: true, suspended: false })
+  })
+
+  it('덮어쓰기 > 권한 세트 > 역할 순으로 canManageMembers를 정한다', async () => {
+    const tenants = { name: '샘플 업체', status: 'active' }
+    const cases = [
+      // 역할 staff는 members가 없지만 덮어쓰기가 켠다
+      { role: 'staff', perms: { members: true }, perm_sets: null, expected: true },
+      // 역할 admin은 members가 있지만 권한 세트가 끈다
+      { role: 'admin', perms: {}, perm_sets: { perms: { members: false } }, expected: false },
+      // 덮어쓰기가 세트보다 우선한다(끈 덮어쓰기가 켠 세트를 이긴다)
+      { role: 'admin', perms: { members: false }, perm_sets: { perms: { members: true } }, expected: false },
+      { role: 'admin', perms: { members: true }, perm_sets: { perms: { members: false } }, expected: true },
+      // 사장은 덮어쓰기가 꺼져 있어도 참
+      { role: 'owner', perms: { members: false }, perm_sets: null, expected: true },
+    ]
+    for (const { role, perms, perm_sets, expected } of cases) {
+      setActivePinia(createPinia())
+      signedInAs(SESSION, { role, tenant_id: 't1', perms, perm_sets, tenants })
+      const session = useSession()
+
+      await session.init()
+
+      expect(session.membership?.canManageMembers, `${role} ${JSON.stringify(perms)}`).toBe(expected)
+    }
+  })
+
+  it("업체 status가 'suspended'면 suspended가 true다", async () => {
+    signedInAs(SESSION, { role: 'owner', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: '샘플 업체', status: 'suspended' } })
+    const session = useSession()
+
+    await session.init()
+
+    expect(session.membership?.suspended).toBe(true)
+  })
+
+  it("업체 status가 'active'면 suspended가 false다", async () => {
+    signedInAs(SESSION, { role: 'owner', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } })
+    const session = useSession()
+
+    await session.init()
+
+    expect(session.membership?.suspended).toBe(false)
   })
 
   it('signOut()이 상태를 비운다', async () => {
