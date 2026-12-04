@@ -143,5 +143,162 @@ select is(
   '직원 계정 연쇄 삭제 뒤 업체의 대기 초대는 0건이다'
 );
 
+-- 8. 초대 취소(invite_revoke)와 구성원 목록(member_list) (0009)
+-- 8-0. 시험 데이터 (세션 postgres 역할). 생성 시각을 달리해 목록 순서를 검사할 수 있게 한다.
+select set_config('t.rv_owner', tests.make_user('rv-owner@rev.test')::text, true);
+select set_config('t.rv_admin', tests.make_user('rv-admin@rev.test')::text, true);
+select set_config('t.rv_sales', tests.make_user('rv-sales@rev.test')::text, true);
+select set_config('t.rv_build', tests.make_user('rv-build@rev.test')::text, true);
+select set_config('t.rv_susp_owner', tests.make_user('rv-susp-owner@rev.test')::text, true);
+select set_config('t.rv_target', tests.make_user('rv-target@rev.test')::text, true);
+select set_config('t.rv_acc', tests.make_user('rv-acc@rev.test')::text, true);
+insert into public.tenants (name, slug) values ('RV 업체', 'rev-rv'), ('RV 중지 업체', 'rev-rvsus');
+select set_config('t.rv', (select id::text from public.tenants where slug = 'rev-rv'), true);
+select set_config('t.rvsus', (select id::text from public.tenants where slug = 'rev-rvsus'), true);
+insert into public.memberships (tenant_id, user_id, role, perms, created_at) values
+  (current_setting('t.rv')::uuid, current_setting('t.rv_owner')::uuid, 'owner', '{}', '2026-01-03'),
+  (current_setting('t.rv')::uuid, current_setting('t.rv_admin')::uuid, 'admin', '{}', '2026-01-01'),
+  (current_setting('t.rv')::uuid, current_setting('t.rv_sales')::uuid, 'staff', '{"members": true}', '2026-01-02'),
+  (current_setting('t.rv')::uuid, current_setting('t.rv_build')::uuid, 'staff', '{}', '2026-01-04'),
+  (current_setting('t.rvsus')::uuid, current_setting('t.rv_susp_owner')::uuid, 'owner', '{}', '2026-01-01');
+
+-- 8-1. 구성원 목록: 사장은 자기 업체 4명을 생성 순서로 받는다(이메일 일치, 다른 업체 사용자 없음)
+select tests.as_user(current_setting('t.rv_owner')::uuid);
+select is(
+  array_to_string(array(select l.role || ':' || l.email from public.member_list() l), ','),
+  'admin:rv-admin@rev.test,staff:rv-sales@rev.test,owner:rv-owner@rev.test,staff:rv-build@rev.test',
+  '사장의 member_list()는 자기 업체 4명을 created_at 순으로 이메일과 함께 준다'
+);
+select lives_ok(
+  $$select * from public.member_list()$$,
+  'members 권한을 준 영업팀도 member_list()를 쓸 수 있다'
+);
+select tests.as_user(current_setting('t.rv_build')::uuid);
+select throws_ok(
+  $$select * from public.member_list()$$,
+  'P0001', 'forbidden', 'members 없는 시공팀의 member_list()는 forbidden'
+);
+
+-- 8-2. 시험용 초대 만들기: 사장이 만들고, 다른 업체(rev-bb)의 초대는 bb 사장이 만든다
+select tests.as_user(current_setting('t.rv_owner')::uuid);
+select set_config('t.rv_tok_staff', public.invite_create('rv-target@rev.test', 'staff'), true);
+select set_config('t.rv_tok_owner', public.invite_create('rv-target2@rev.test', 'owner'), true);
+select set_config('t.rv_tok_cancel', public.invite_create('rv-cancel@rev.test', 'staff'), true);
+select set_config('t.rv_tok_acc', public.invite_create('rv-acc@rev.test', 'staff'), true);
+select tests.as_user(current_setting('t.bb_owner')::uuid);
+select set_config('t.rv_tok_other', public.invite_create('rv-other@rev.test', 'staff'), true);
+select tests.as_user(current_setting('t.rv_susp_owner')::uuid);
+select set_config('t.rv_tok_susp', public.invite_create('rv-susp-inv@rev.test', 'staff'), true);
+
+select tests.as_service();
+select set_config('t.rv_id_staff', (select id::text from public.invitations
+  where token_hash = encode(extensions.digest(current_setting('t.rv_tok_staff'), 'sha256'), 'hex')), true);
+select set_config('t.rv_id_owner', (select id::text from public.invitations
+  where token_hash = encode(extensions.digest(current_setting('t.rv_tok_owner'), 'sha256'), 'hex')), true);
+select set_config('t.rv_id_cancel', (select id::text from public.invitations
+  where token_hash = encode(extensions.digest(current_setting('t.rv_tok_cancel'), 'sha256'), 'hex')), true);
+select set_config('t.rv_id_acc', (select id::text from public.invitations
+  where token_hash = encode(extensions.digest(current_setting('t.rv_tok_acc'), 'sha256'), 'hex')), true);
+select set_config('t.rv_id_other', (select id::text from public.invitations
+  where token_hash = encode(extensions.digest(current_setting('t.rv_tok_other'), 'sha256'), 'hex')), true);
+select set_config('t.rv_id_susp', (select id::text from public.invitations
+  where token_hash = encode(extensions.digest(current_setting('t.rv_tok_susp'), 'sha256'), 'hex')), true);
+
+-- 8-3. 권한: 관리자는 staff 초대를 취소할 수 있고, 그 토큰은 수락되지 않는다
+select tests.as_user(current_setting('t.rv_admin')::uuid);
+select lives_ok(
+  $$select public.invite_revoke(current_setting('t.rv_id_staff')::uuid)$$,
+  '관리자가 staff 초대를 취소한다'
+);
+select tests.as_user(current_setting('t.rv_target')::uuid);
+select throws_ok(
+  $$select public.invite_accept(current_setting('t.rv_tok_staff'))$$,
+  'P0001', 'invalid invite', '취소한 초대 토큰은 수락할 수 없다'
+);
+select tests.as_service();
+select is(
+  (select count(*) from public.audit_log
+    where tenant_id = current_setting('t.rv')::uuid and action = 'invite.revoke'
+      and entity_id = current_setting('t.rv_id_staff')),
+  1::bigint,
+  '초대 취소는 invite.revoke 감사 기록을 한 건 남긴다'
+);
+select is(
+  (select detail->>'email' || '/' || (detail->>'role') from public.audit_log
+    where tenant_id = current_setting('t.rv')::uuid and action = 'invite.revoke'
+      and entity_id = current_setting('t.rv_id_staff')),
+  'rv-target@rev.test/staff',
+  'invite.revoke 감사 detail은 email과 role을 담는다'
+);
+
+-- 8-4. 권한: 관리자는 owner 초대를 취소할 수 없고, 영업팀(members만)은 어떤 초대도 취소할 수 없다
+select tests.as_user(current_setting('t.rv_admin')::uuid);
+select throws_ok(
+  $$select public.invite_revoke(current_setting('t.rv_id_owner')::uuid)$$,
+  'P0001', 'forbidden', '관리자는 owner 초대를 취소할 수 없다'
+);
+select tests.as_user(current_setting('t.rv_sales')::uuid);
+select throws_ok(
+  $$select public.invite_revoke(current_setting('t.rv_id_cancel')::uuid)$$,
+  'P0001', 'forbidden', 'members 권한만 가진 영업팀은 초대를 취소할 수 없다'
+);
+
+-- 8-5. 무효 id: 다른 업체의 초대, 이미 취소한 초대, 수락된 초대는 모두 invalid invite
+select tests.as_user(current_setting('t.rv_admin')::uuid);
+select throws_ok(
+  $$select public.invite_revoke(current_setting('t.rv_id_other')::uuid)$$,
+  'P0001', 'invalid invite', '다른 업체의 초대 id는 invalid invite'
+);
+
+select tests.as_user(current_setting('t.rv_owner')::uuid);
+select lives_ok(
+  $$select public.invite_revoke(current_setting('t.rv_id_cancel')::uuid)$$,
+  '사장이 대기 초대를 취소한다'
+);
+select throws_ok(
+  $$select public.invite_revoke(current_setting('t.rv_id_cancel')::uuid)$$,
+  'P0001', 'invalid invite', '이미 취소한 초대 id는 invalid invite'
+);
+
+select tests.as_user(current_setting('t.rv_acc')::uuid);
+select is(
+  public.invite_accept(current_setting('t.rv_tok_acc'))::text,
+  current_setting('t.rv'),
+  '수락 준비: rv-acc가 초대를 수락한다'
+);
+select tests.as_user(current_setting('t.rv_owner')::uuid);
+select throws_ok(
+  $$select public.invite_revoke(current_setting('t.rv_id_acc')::uuid)$$,
+  'P0001', 'invalid invite', '수락된 초대 id는 invalid invite'
+);
+
+-- 8-6. 중지 업체: 사장은 취소할 수 없고(forbidden), 목록은 볼 수 있다(lives_ok)
+select tests.as_service();
+update public.tenants set status = 'suspended' where id = current_setting('t.rvsus')::uuid;
+select tests.as_user(current_setting('t.rv_susp_owner')::uuid);
+select throws_ok(
+  $$select public.invite_revoke(current_setting('t.rv_id_susp')::uuid)$$,
+  'P0001', 'forbidden', '중지 업체의 사장은 초대를 취소할 수 없다'
+);
+select lives_ok(
+  $$select * from public.member_list()$$,
+  '중지 업체 사장의 member_list()는 된다'
+);
+
+-- 8-7. 비로그인: 두 RPC 모두 실행 권한이 없다
+select tests.as_anon();
+select throws_ok(
+  $$select public.invite_revoke(gen_random_uuid())$$,
+  '42501', null, '익명은 invite_revoke를 실행할 수 없다'
+);
+select throws_ok(
+  $$select * from public.member_list()$$,
+  '42501', null, '익명은 member_list를 실행할 수 없다'
+);
+select ok(not has_function_privilege('anon', 'public.invite_revoke(uuid)', 'EXECUTE'), 'anon은 invite_revoke 실행 권한이 없다');
+select ok(has_function_privilege('authenticated', 'public.invite_revoke(uuid)', 'EXECUTE'), 'authenticated는 invite_revoke 실행 권한이 있다');
+select ok(not has_function_privilege('anon', 'public.member_list()', 'EXECUTE'), 'anon은 member_list 실행 권한이 없다');
+select ok(has_function_privilege('authenticated', 'public.member_list()', 'EXECUTE'), 'authenticated는 member_list 실행 권한이 있다');
+
 select * from finish();
 rollback;

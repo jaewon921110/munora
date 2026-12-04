@@ -134,3 +134,63 @@ $$;
 
 -- 함수 권한: 트리거 함수는 아무에게도 열지 않는다(트리거만 실행한다).
 revoke all on function private.expire_invites_on_removal() from public, anon, authenticated;
+
+-- 3. 초대 취소: 사장은 전부, 관리자는 상담사·영업팀 초대만. 만료 시각을 지금으로 당겨 수락을 막는다.
+--    순서: 업체 잠금(require_members) -> 대기 초대 행 잠금 -> 역할 검사 -> 에스컬레이션 검사 -> 만료 -> 감사.
+--    이미 취소·수락·만료된 초대와 다른 업체의 초대는 모두 invalid invite다.
+create function public.invite_revoke(p_invitation uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_tenant uuid;
+  v_inv public.invitations%rowtype;
+begin
+  v_tenant := private.require_members();
+
+  select i.* into v_inv from public.invitations i
+    where i.tenant_id = v_tenant and i.id = p_invitation
+      and i.accepted_at is null and i.expires_at > now()
+    for update;
+  if not found then
+    raise exception 'invalid invite';
+  end if;
+
+  if private.covers_role(v_inv.role) is not true then
+    raise exception 'forbidden';
+  end if;
+  -- 역할이 기본으로 주는 권한 키를 호출자가 모두 가져야 한다(invite_create와 같은 규칙)
+  perform private.assert_no_escalation('staff', '{}'::jsonb, '{}'::jsonb, v_inv.role, '{}'::jsonb, '{}'::jsonb);
+
+  update public.invitations i set expires_at = now()
+    where i.tenant_id = v_tenant and i.id = v_inv.id;
+
+  perform private.audit(v_tenant, 'invite.revoke', 'invitation', v_inv.id::text,
+    jsonb_build_object('email', v_inv.email, 'role', v_inv.role));
+end;
+$$;
+
+-- 4. 구성원 목록: 호출자 업체의 구성원을 생성 순서로 준다. 중지 업체도 조회는 허용한다(require_members를 쓰지 않는다).
+--    열 이름이 반환 열과 같으므로 모든 열 참조는 테이블 별칭으로 한정한다.
+create function public.member_list() returns table (user_id uuid, email text, display_name text, role text, created_at timestamptz)
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_tenant uuid := private.current_tenant();
+begin
+  if v_tenant is null or private.has_perm('members') is not true then
+    raise exception 'forbidden';
+  end if;
+
+  return query
+    select m.user_id, u.email::text, p.display_name, m.role, m.created_at
+      from public.memberships m
+      join auth.users u on u.id = m.user_id
+      left join public.profiles p on p.id = m.user_id
+      where m.tenant_id = v_tenant
+      order by m.created_at, m.user_id;
+end;
+$$;
+
+-- 함수 권한: 두 RPC 모두 로그인 사용자에게만 연다.
+revoke all on function public.invite_revoke(uuid), public.member_list() from public, anon, authenticated;
+grant execute on function public.invite_revoke(uuid), public.member_list() to authenticated;
