@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import type { Role } from '@munora/schema'
 import { ROLE_LABELS, UI } from '../messages'
-import { assignableRoles, useMembers, type Member, type PendingInvite } from '../stores/members'
+import { assignableRoles, canShowControls, useMembers, type Member, type PendingInvite } from '../stores/members'
 import { useSession } from '../stores/session'
 
 type Tab = 'members' | 'invites'
@@ -21,7 +21,9 @@ const actorRoles = computed<Role[]>(() => {
   if (me === null || !me.canManageMembers) return []
   return assignableRoles(me.role)
 })
-const inviteRole = ref<Role>(actorRoles.value[0] ?? 'staff')
+// 초대 역할의 기본값은 가장 낮은 권한(시공팀)이다. 초대를 만들 수 있는 사람은 모두 시공팀을 고를 수 있다.
+const INVITE_DEFAULT_ROLE: Role = 'staff'
+const inviteRole = ref<Role>(INVITE_DEFAULT_ROLE)
 // 초대 폼·링크 복사 등 변경을 막을 때 쓴다. 중지 업체나 처리 중이면 모두 끈다.
 const changesOff = computed(() => store.busy || suspended.value)
 
@@ -30,8 +32,8 @@ function nameOf(m: Member): string {
 }
 
 // 본인 행과 고를 수 없는 역할의 행에는 변경 컨트롤을 그리지 않는다.
-function showControls(m: Member): boolean {
-  return actorRoles.value.includes(m.role) && m.userId !== session.user?.id
+function showControls(target: { role: Role; userId?: string }): boolean {
+  return canShowControls(session.membership, target, session.user?.id)
 }
 
 function memberRoleNow(userId: string, fallback: Role): Role {
@@ -69,6 +71,7 @@ async function submitInvite(): Promise<void> {
   await store.invite(address, inviteRole.value)
   if (store.error === '') {
     inviteEmail.value = ''
+    inviteRole.value = INVITE_DEFAULT_ROLE
     notice.value = UI.members.inviteCreated
   }
 }
@@ -106,7 +109,7 @@ onMounted(() => {
           {{ UI.members.heading }}
         </h1>
         <RouterLink
-          class="link"
+          class="button-link"
           to="/"
         >
           {{ UI.members.home }}
@@ -304,6 +307,7 @@ onMounted(() => {
               </p>
             </div>
             <button
+              v-if="showControls(i)"
               type="button"
               class="secondary"
               :aria-label="UI.members.revokeLabel(i.email)"

@@ -28,7 +28,7 @@ vi.mock('../lib/supabase', () => ({
   supabase: { auth: h.auth, rpc: h.rpc, from: h.from },
 }))
 
-import { assignableRoles, useMembers } from './members'
+import { assignableRoles, canShowControls, useMembers } from './members'
 import { useSession } from './session'
 
 const MEMBER_HONG = { user_id: 'u2', email: 'hong@example.com', display_name: null, role: 'counselor', created_at: '2026-11-01T00:00:00Z' }
@@ -304,5 +304,41 @@ describe('useMembers', () => {
 
     expect(h.rpc).toHaveBeenCalledWith('invite_revoke', { p_invitation: 'i1' })
     expect(h.log).toEqual(['invite_revoke', 'member_list', 'invitations'])
+  })
+})
+
+describe('canShowControls 행 컨트롤 노출 행렬', () => {
+  const ME = 'me'
+  const OWNER_ACTOR = { role: 'owner', canManageMembers: true } as const
+  const ADMIN_ACTOR = { role: 'admin', canManageMembers: true } as const
+  const COUNSELOR_WITH_PERM = { role: 'counselor', canManageMembers: true } as const
+  const STAFF_NO_PERM = { role: 'staff', canManageMembers: false } as const
+
+  it('권한이 없거나 로그인하지 않았으면 아무 행에도 컨트롤을 주지 않는다', () => {
+    expect(canShowControls(null, { role: 'staff', userId: 'u2' }, ME)).toBe(false)
+    expect(canShowControls(STAFF_NO_PERM, { role: 'staff', userId: 'u2' }, ME)).toBe(false)
+    expect(canShowControls(COUNSELOR_WITH_PERM, { role: 'staff', userId: 'u2' }, ME)).toBe(false)
+  })
+
+  it('사장은 본인 행을 뺀 모든 구성원 행에 컨트롤을 준다', () => {
+    for (const role of ['owner', 'admin', 'counselor', 'staff'] as const) {
+      expect(canShowControls(OWNER_ACTOR, { role, userId: 'u2' }, ME)).toBe(true)
+      expect(canShowControls(OWNER_ACTOR, { role, userId: ME }, ME)).toBe(false)
+    }
+  })
+
+  it('관리자는 영업팀·시공팀 구성원 행에만 컨트롤을 준다', () => {
+    expect(canShowControls(ADMIN_ACTOR, { role: 'counselor', userId: 'u2' }, ME)).toBe(true)
+    expect(canShowControls(ADMIN_ACTOR, { role: 'staff', userId: 'u2' }, ME)).toBe(true)
+    expect(canShowControls(ADMIN_ACTOR, { role: 'admin', userId: 'u2' }, ME)).toBe(false)
+    expect(canShowControls(ADMIN_ACTOR, { role: 'owner', userId: 'u2' }, ME)).toBe(false)
+    expect(canShowControls(ADMIN_ACTOR, { role: 'staff', userId: ME }, ME)).toBe(false)
+  })
+
+  it('초대 행(사용자 없음)도 역할 규칙만 따른다', () => {
+    expect(canShowControls(OWNER_ACTOR, { role: 'owner' }, ME)).toBe(true)
+    expect(canShowControls(ADMIN_ACTOR, { role: 'staff' }, ME)).toBe(true)
+    expect(canShowControls(ADMIN_ACTOR, { role: 'owner' }, ME)).toBe(false)
+    expect(canShowControls(ADMIN_ACTOR, { role: 'admin' }, ME)).toBe(false)
   })
 })

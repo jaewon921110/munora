@@ -46,6 +46,23 @@ export function assignableRoles(actor: Role): Role[] {
   }
 }
 
+export interface ControlActor {
+  role: Role
+  canManageMembers: boolean
+}
+
+// 행의 변경 컨트롤을 그릴지 정한다. 본인 행과 고를 수 없는 역할의 행은 제외한다. 중지 여부는 보지 않는다(화면이 끈다).
+// 초대 행처럼 사용자 id가 없는 대상은 userId를 생략한다.
+export function canShowControls(
+  actor: ControlActor | null,
+  target: { role: Role; userId?: string },
+  actorUserId: string | undefined,
+): boolean {
+  if (actor === null || !actor.canManageMembers) return false
+  if (target.userId !== undefined && target.userId === actorUserId) return false
+  return assignableRoles(actor.role).includes(target.role)
+}
+
 async function callRpc(name: string, args: Record<string, unknown>): Promise<unknown> {
   const { data, error } = await supabase.rpc(name, args)
   if (error) throw error
@@ -137,9 +154,8 @@ export const useMembers = defineStore('members', () => {
 
   function canEdit(role: Role, userId?: string): boolean {
     const me = session.membership
-    if (me === null || me.suspended || !me.canManageMembers) return false
-    if (userId !== undefined && userId === session.user?.id) return false
-    return assignableRoles(me.role).includes(role)
+    if (me === null || me.suspended) return false
+    return canShowControls(me, { role, userId }, session.user?.id)
   }
 
   function setRole(userId: string, role: Role): Promise<void> {
