@@ -113,6 +113,14 @@ body {
   background: #fff;
 }
 
+/* 비활성 입력·선택도 버튼과 같은 비활성 모양을 쓴다 */
+.field input:disabled,
+.field select:disabled,
+.row-actions select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .button-link {
   box-sizing: border-box;
   display: flex;

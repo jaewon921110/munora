@@ -28,7 +28,7 @@ vi.mock('../lib/supabase', () => ({
   supabase: { auth: h.auth, rpc: h.rpc, from: h.from },
 }))
 
-import { assignableRoles, canShowControls, useMembers } from './members'
+import { assignableRoles, canShowControls, manageableRoles, useMembers } from './members'
 import { useSession } from './session'
 
 const MEMBER_HONG = { user_id: 'u2', email: 'hong@example.com', display_name: null, role: 'counselor', created_at: '2026-11-01T00:00:00Z' }
@@ -304,6 +304,119 @@ describe('useMembers', () => {
 
     expect(h.rpc).toHaveBeenCalledWith('invite_revoke', { p_invitation: 'i1' })
     expect(h.log).toEqual(['invite_revoke', 'member_list', 'invitations'])
+  })
+})
+
+describe('manageableRoles 초대 폼 노출 규칙', () => {
+  it('members 권한이 있는 사장·관리자만 고를 역할이 있다', () => {
+    expect(manageableRoles({ role: 'owner', canManageMembers: true })).toEqual(['owner', 'admin', 'counselor', 'staff'])
+    expect(manageableRoles({ role: 'admin', canManageMembers: true })).toEqual(['counselor', 'staff'])
+  })
+
+  it('members 권한만 받은 영업팀·시공팀과 권한 없는 사람은 고를 역할이 없다(초대 폼을 그리지 않는다)', () => {
+    expect(manageableRoles({ role: 'counselor', canManageMembers: true })).toEqual([])
+    expect(manageableRoles({ role: 'staff', canManageMembers: true })).toEqual([])
+    expect(manageableRoles({ role: 'admin', canManageMembers: false })).toEqual([])
+    expect(manageableRoles(null)).toEqual([])
+  })
+})
+
+describe('초대 링크·업체 전환 (구성원 목록 재설정)', () => {
+  async function issueLink(members: ReturnType<typeof useMembers>): Promise<void> {
+    h.rpc.mockImplementation(async (name: string) => {
+      h.log.push(name)
+      if (name === 'invite_create') return { data: 'TOKEN123', error: null }
+      return { data: name === 'member_list' ? [MEMBER_HONG, MEMBER_LEE] : [], error: null }
+    })
+    await members.invite('new@example.com', 'staff')
+    expect(members.inviteLink).toBe('https://app.test/invite/TOKEN123')
+  }
+
+  it('구성원 제거가 성공하면 초대 링크를 지운다', async () => {
+    vi.stubGlobal('location', { origin: 'https://app.test' })
+    await signedInAs(OWNER)
+    const members = useMembers()
+    await members.load()
+    await issueLink(members)
+
+    await members.remove('u2')
+
+    expect(members.inviteLink).toBe('')
+  })
+
+  it('구성원 제거가 실패하면 초대 링크를 남긴다', async () => {
+    vi.stubGlobal('location', { origin: 'https://app.test' })
+    await signedInAs(OWNER)
+    const members = useMembers()
+    await issueLink(members)
+    h.rpc.mockImplementation(async (name: string) => ({
+      data: name === 'member_list' ? [MEMBER_HONG] : null,
+      error: name === 'member_remove' ? { message: 'forbidden', code: '' } : null,
+    }))
+
+    await members.remove('u2')
+
+    expect(members.error).toBe(ERROR_MESSAGES.forbidden)
+    expect(members.inviteLink).toBe('https://app.test/invite/TOKEN123')
+  })
+
+  it('초대 취소가 성공하면 초대 링크를 지운다', async () => {
+    vi.stubGlobal('location', { origin: 'https://app.test' })
+    await signedInAs(OWNER)
+    const members = useMembers()
+    await issueLink(members)
+
+    await members.revoke('i1')
+
+    expect(members.inviteLink).toBe('')
+  })
+
+  it('clearInviteLink는 링크만 지운다(목록은 그대로)', async () => {
+    vi.stubGlobal('location', { origin: 'https://app.test' })
+    await signedInAs(OWNER)
+    const members = useMembers()
+    await members.load()
+    await issueLink(members)
+
+    members.clearInviteLink()
+
+    expect(members.inviteLink).toBe('')
+    expect(members.members).toHaveLength(2)
+  })
+
+  it('업체가 바뀌면(같은 사용자) 이전 업체의 구성원·초대·링크를 비운다', async () => {
+    vi.stubGlobal('location', { origin: 'https://app.test' })
+    const session = await signedInAs(OWNER)
+    const members = useMembers()
+    await members.load()
+    await issueLink(members)
+    expect(members.members).toHaveLength(2)
+
+    h.maybeSingle.mockResolvedValue({ data: { ...OWNER, tenant_id: 't2', tenants: { name: '다른 업체', status: 'active' } }, error: null })
+    await session.refresh()
+
+    expect(session.membership?.tenantId).toBe('t2')
+    expect(members.members).toEqual([])
+    expect(members.invites).toEqual([])
+    expect(members.inviteLink).toBe('')
+  })
+
+  it('같은 업체 안의 일시적 null(재조회에서 행을 못 읽음)은 목록과 링크를 지우지 않는다', async () => {
+    vi.stubGlobal('location', { origin: 'https://app.test' })
+    const session = await signedInAs(OWNER)
+    const members = useMembers()
+    await members.load()
+    await issueLink(members)
+
+    h.maybeSingle.mockResolvedValue({ data: null, error: null })
+    await session.refresh()
+    expect(session.membership).toBeNull()
+
+    h.maybeSingle.mockResolvedValue({ data: OWNER, error: null })
+    await session.refresh()
+
+    expect(members.members).toHaveLength(2)
+    expect(members.inviteLink).toBe('https://app.test/invite/TOKEN123')
   })
 })
 

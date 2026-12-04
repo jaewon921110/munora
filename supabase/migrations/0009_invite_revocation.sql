@@ -11,7 +11,9 @@ as $$
 declare
   v_count integer;
 begin
-  -- 업체 행을 먼저 잠근다: 모든 경로가 업체 -> 초대 순서로 잠근다(invite_accept와 같은 순서)
+  -- 업체 행을 먼저 잠근다: 구성원 RPC와 초대 수락은 업체 -> 초대 순서로 잠근다.
+  -- 단, auth.users 삭제의 연쇄 삭제는 memberships 행을 먼저 잠그고 나서 이 트리거가 업체 잠금을 잡는다.
+  -- 그래서 같은 사용자를 건드리는 구성원 RPC와 교착될 수 있다. Postgres가 한쪽을 중단시키며, 재시도가 해결책이다.
   perform 1 from public.tenants t where t.id = old.tenant_id for update;
 
   update public.invitations i set expires_at = now()
@@ -149,9 +151,11 @@ declare
 begin
   v_tenant := private.require_members();
 
+  -- 잠금을 기다린 뒤 만료를 본다. 구성원 제거가 먼저 커밋됐으면 만료 시각은 제거 시점이고,
+  -- now()는 이 트랜잭션 시작 시각이라 그보다 앞서 거짓으로 통과한다. 그래서 clock_timestamp()다.
   select i.* into v_inv from public.invitations i
     where i.tenant_id = v_tenant and i.id = p_invitation
-      and i.accepted_at is null and i.expires_at > now()
+      and i.accepted_at is null and i.expires_at > clock_timestamp()
     for update;
   if not found then
     raise exception 'invalid invite';

@@ -63,6 +63,12 @@ export function canShowControls(
   return assignableRoles(actor.role).includes(target.role)
 }
 
+// 초대 폼을 그릴지 정하는 규칙. members 권한이 없으면 역할을 하나도 고를 수 없다(목록만 본다).
+export function manageableRoles(actor: ControlActor | null): Role[] {
+  if (actor === null || !actor.canManageMembers) return []
+  return assignableRoles(actor.role)
+}
+
 async function callRpc(name: string, args: Record<string, unknown>): Promise<unknown> {
   const { data, error } = await supabase.rpc(name, args)
   if (error) throw error
@@ -77,19 +83,38 @@ export const useMembers = defineStore('members', () => {
   const busy = ref(false)
   const error = ref('')
   const inviteLink = ref('')
-  // 사용자가 바뀔 때마다 올라간다. 바뀌기 전에 시작한 조회·처리는 결과를 쓰지 못한다.
+  // 사용자나 업체가 바뀔 때마다 올라간다. 바뀌기 전에 시작한 조회·처리는 결과를 쓰지 못한다.
   let epoch = 0
+  // 마지막으로 본 업체. 스토어가 세션 뒤에 만들어져도 바뀜을 잡도록 시작할 때 현재 값을 적어 둔다.
+  let tenantSeen: string | null = session.membership?.tenantId ?? null
+
+  function reset(): void {
+    epoch += 1
+    members.value = []
+    invites.value = []
+    loading.value = false
+    busy.value = false
+    error.value = ''
+    inviteLink.value = ''
+  }
 
   watch(
     () => session.user?.id,
     () => {
-      epoch += 1
-      members.value = []
-      invites.value = []
-      loading.value = false
-      busy.value = false
-      error.value = ''
-      inviteLink.value = ''
+      tenantSeen = null
+      reset()
+    },
+    { flush: 'sync' },
+  )
+
+  // 같은 사용자가 업체 A에서 B로 옮겨 가도 이전 업체 목록이 남지 않게 한다.
+  // 일시적인 null(재조회 실패·행 없음)은 업체 변경이 아니므로 무시한다.
+  watch(
+    () => session.membership?.tenantId,
+    (tenant) => {
+      if (tenant === undefined) return
+      if (tenantSeen !== null && tenant !== tenantSeen) reset()
+      tenantSeen = tenant
     },
     { flush: 'sync' },
   )
@@ -164,9 +189,11 @@ export const useMembers = defineStore('members', () => {
     })
   }
 
+  // 제거하면 대기 초대도 모두 취소되므로, 성공한 뒤 지금 보이는 초대 링크도 지운다.
   function remove(userId: string): Promise<void> {
     return run(async () => {
       await callRpc('member_remove', { p_user: userId })
+      inviteLink.value = ''
     })
   }
 
@@ -182,7 +209,13 @@ export const useMembers = defineStore('members', () => {
   function revoke(id: string): Promise<void> {
     return run(async () => {
       await callRpc('invite_revoke', { p_invitation: id })
+      inviteLink.value = ''
     })
+  }
+
+  // 화면을 떠날 때 부른다. 평문 링크는 이 화면에서만 보여 준다.
+  function clearInviteLink(): void {
+    inviteLink.value = ''
   }
 
   return {
@@ -198,5 +231,6 @@ export const useMembers = defineStore('members', () => {
     remove,
     invite,
     revoke,
+    clearInviteLink,
   }
 })

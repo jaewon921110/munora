@@ -305,6 +305,30 @@ select throws_ok(
   'P0001', 'invalid invite', '만료 시각이 이미 지난(잠금 뒤 검사) 초대는 수락할 수 없다'
 );
 
+-- 8-5c. 잠금 대기 뒤 만료 검사(취소): 구성원 제거가 대기 초대를 만료시킨 뒤 취소가 들어오면 invalid invite.
+-- 취소 트랜잭션의 now()는 트랜잭션 시작 시각이라 제거가 찍은 만료 시각보다 앞선다.
+-- 그래서 now()로 비교하면 취소가 성공하고 잘못된 감사 기록이 남는다. clock_timestamp()로 비교해야 거부된다.
+select tests.as_user(current_setting('t.rv_owner')::uuid);
+select set_config('t.rv_tok_race', public.invite_create('rv-race@rev.test', 'staff'), true);
+select tests.as_service();
+select set_config('t.rv_id_race', (select id::text from public.invitations
+  where token_hash = encode(extensions.digest(current_setting('t.rv_tok_race'), 'sha256'), 'hex')), true);
+update public.invitations set expires_at = clock_timestamp()
+  where id = current_setting('t.rv_id_race')::uuid;
+select tests.as_user(current_setting('t.rv_admin')::uuid);
+select throws_ok(
+  $$select public.invite_revoke(current_setting('t.rv_id_race')::uuid)$$,
+  'P0001', 'invalid invite', '방금 만료된(제거가 만료시킨) 초대는 취소할 수 없다'
+);
+select tests.as_service();
+select is(
+  (select count(*) from public.audit_log
+    where tenant_id = current_setting('t.rv')::uuid and action = 'invite.revoke'
+      and entity_id = current_setting('t.rv_id_race')),
+  0::bigint,
+  '거부된 취소는 invite.revoke 감사 기록을 남기지 않는다'
+);
+
 -- 8-6. 중지 업체: 사장은 취소할 수 없고(forbidden), 목록은 볼 수 있다(lives_ok)
 select tests.as_service();
 update public.tenants set status = 'suspended' where id = current_setting('t.rvsus')::uuid;

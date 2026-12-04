@@ -89,6 +89,8 @@ export const UI = {
     removed: '구성원을 제거했습니다.',
     inviteCreated: '초대를 만들었습니다. 링크는 지금만 볼 수 있습니다.',
     revoked: '초대를 취소했습니다.',
+    roleApply: '변경',
+    roleApplyLabel: (name: string) => `${name} 역할 변경`,
     roleSelectLabel: (name: string) => `${name} 역할`,
     removeLabel: (name: string) => `${name} 제거`,
     revokeLabel: (email: string) => `${email} 초대 취소`,

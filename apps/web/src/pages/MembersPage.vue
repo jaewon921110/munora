@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Role } from '@munora/schema'
 import { ROLE_LABELS, UI } from '../messages'
-import { assignableRoles, canShowControls, useMembers, type Member, type PendingInvite } from '../stores/members'
+import { canShowControls, manageableRoles, useMembers, type Member, type PendingInvite } from '../stores/members'
 import { useSession } from '../stores/session'
 
 type Tab = 'members' | 'invites'
@@ -13,22 +13,38 @@ const store = useMembers()
 const tab = ref<Tab>('members')
 const notice = ref('')
 const inviteEmail = ref('')
+const heading = ref<HTMLElement | null>(null)
+// 역할 select에서 골랐지만 아직 확인·적용하지 않은 값(구성원 userId -> 역할)
+const staged = ref<Record<string, Role>>({})
 
 const suspended = computed(() => session.membership?.suspended === true)
-// 변경 컨트롤을 그릴 역할 목록. 중지 여부는 여기서 보지 않는다. 중지되면 컨트롤만 비활성화한다.
-const actorRoles = computed<Role[]>(() => {
-  const me = session.membership
-  if (me === null || !me.canManageMembers) return []
-  return assignableRoles(me.role)
-})
+// 변경 컨트롤을 그릴 역할 목록. 고를 역할이 없으면 초대 폼을 그리지 않는다. 중지 여부는 여기서 보지 않는다.
+const actorRoles = computed<Role[]>(() => manageableRoles(session.membership))
 // 초대 역할의 기본값은 가장 낮은 권한(시공팀)이다. 초대를 만들 수 있는 사람은 모두 시공팀을 고를 수 있다.
 const INVITE_DEFAULT_ROLE: Role = 'staff'
 const inviteRole = ref<Role>(INVITE_DEFAULT_ROLE)
 // 초대 폼·링크 복사 등 변경을 막을 때 쓴다. 중지 업체나 처리 중이면 모두 끈다.
 const changesOff = computed(() => store.busy || suspended.value)
 
+// 탭을 바꾸면 이전 탭의 성공 안내와 아직 적용하지 않은 역할 선택을 버린다.
+watch(tab, () => {
+  notice.value = ''
+  staged.value = {}
+})
+
 function nameOf(m: Member): string {
   return m.displayName ?? m.email
+}
+
+// 포커스를 되돌릴 요소의 id. 행 안의 조작 요소마다 고유하다.
+function roleId(m: Member): string {
+  return `member-role-${m.userId}`
+}
+function removeId(m: Member): string {
+  return `member-remove-${m.userId}`
+}
+function revokeId(i: PendingInvite): string {
+  return `invite-revoke-${i.id}`
 }
 
 // 본인 행과 고를 수 없는 역할의 행에는 변경 컨트롤을 그리지 않는다.
@@ -36,58 +52,103 @@ function showControls(target: { role: Role; userId?: string }): boolean {
   return canShowControls(session.membership, target, session.user?.id)
 }
 
-function memberRoleNow(userId: string, fallback: Role): Role {
-  return store.members.find((x) => x.userId === userId)?.role ?? fallback
+function stagedRole(m: Member): Role {
+  return staged.value[m.userId] ?? m.role
 }
 
-// 처리 뒤 안내를 정한다. 실패 안내는 스토어의 error가 이미 보여 준다.
-async function settle(action: Promise<void>, done: string): Promise<void> {
-  await action
-  notice.value = store.error === '' ? done : ''
+function unstage(userId: string): void {
+  staged.value = Object.fromEntries(Object.entries(staged.value).filter(([id]) => id !== userId))
 }
 
-async function changeRole(m: Member, event: Event): Promise<void> {
-  const select = event.target as HTMLSelectElement
-  const next = select.value as Role
-  if (next === m.role) return
+// 역할 select는 값만 기억한다. 방향키를 누를 때마다 확인 창이 뜨지 않도록 확인은 변경 버튼에서 한다.
+function stageRole(m: Member, event: Event): void {
+  const next = (event.target as HTMLSelectElement).value as Role
+  if (next === m.role) {
+    unstage(m.userId)
+  } else {
+    staged.value = { ...staged.value, [m.userId]: next }
+  }
+}
+
+// 같은 안내를 다시 내도 읽히도록, 먼저 지우고 DOM이 바뀐 뒤에 적는다.
+async function clearNotice(): Promise<void> {
+  notice.value = ''
+  await nextTick()
+}
+
+// 처리 중에는 요소가 비활성화돼 포커스가 body로 떨어진다. 다시 그려진 뒤 지정한 요소로 옮기고, 없으면 제목으로 간다.
+async function focusAfter(id: string | null): Promise<void> {
+  await nextTick()
+  const el = id === null ? null : document.getElementById(id)
+  if (el !== null) el.focus()
+  else heading.value?.focus()
+}
+
+// 처리 뒤 안내와 포커스를 정한다. 실패 안내는 스토어의 error가 이미 보여 준다.
+async function settle(act: () => Promise<void>, done: string, onSuccess: string | null, onFailure: string): Promise<void> {
+  await clearNotice()
+  await act()
+  const ok = store.error === ''
+  notice.value = ok ? done : ''
+  await focusAfter(ok ? onSuccess : onFailure)
+}
+
+async function applyRole(m: Member): Promise<void> {
+  const next = staged.value[m.userId]
+  if (next === undefined) return
   if (!window.confirm(UI.members.confirmRole(nameOf(m), ROLE_LABELS[next]))) {
-    select.value = m.role
+    unstage(m.userId)
+    await focusAfter(roleId(m))
     return
   }
-  await settle(store.setRole(m.userId, next), UI.members.roleChanged)
-  // 실패하면 목록의 역할로 되돌린다. 성공하면 새 역할이 그대로 남는다.
-  select.value = memberRoleNow(m.userId, m.role)
+  await settle(
+    async () => {
+      await store.setRole(m.userId, next)
+      unstage(m.userId)
+    },
+    UI.members.roleChanged,
+    roleId(m),
+    roleId(m),
+  )
 }
 
 async function removeMember(m: Member): Promise<void> {
   if (!window.confirm(UI.members.confirmRemove(nameOf(m)))) return
-  await settle(store.remove(m.userId), UI.members.removed)
+  await settle(() => store.remove(m.userId), UI.members.removed, null, removeId(m))
 }
 
 async function submitInvite(): Promise<void> {
   const address = inviteEmail.value.trim()
   if (address === '' || changesOff.value) return
-  notice.value = ''
-  await store.invite(address, inviteRole.value)
-  if (store.error === '') {
-    inviteEmail.value = ''
-    inviteRole.value = INVITE_DEFAULT_ROLE
-    notice.value = UI.members.inviteCreated
-  }
+  await settle(
+    async () => {
+      await store.invite(address, inviteRole.value)
+      if (store.error === '') {
+        inviteEmail.value = ''
+        inviteRole.value = INVITE_DEFAULT_ROLE
+      }
+    },
+    UI.members.inviteCreated,
+    'invite-link',
+    'invite-email',
+  )
 }
 
 async function revokeInvite(i: PendingInvite): Promise<void> {
   if (!window.confirm(UI.members.confirmRevoke(i.email))) return
-  await settle(store.revoke(i.id), UI.members.revoked)
+  await settle(() => store.revoke(i.id), UI.members.revoked, null, revokeId(i))
 }
 
 async function copyLink(): Promise<void> {
+  await clearNotice()
+  let text: string
   try {
     await navigator.clipboard.writeText(store.inviteLink)
-    notice.value = UI.members.copied
+    text = UI.members.copied
   } catch {
-    notice.value = UI.members.copyFailed
+    text = UI.members.copyFailed
   }
+  notice.value = text
 }
 
 // 링크를 포커스 받으면 전체를 선택해, 복사 버튼이 실패해도 직접 복사할 수 있게 한다.
@@ -99,13 +160,21 @@ function selectAll(event: FocusEvent): void {
 onMounted(() => {
   void store.load()
 })
+
+// 평문 초대 링크는 이 화면을 떠나면 남기지 않는다.
+onUnmounted(() => {
+  store.clearInviteLink()
+})
 </script>
 
 <template>
   <main class="screen">
     <section class="card">
       <div class="row">
-        <h1 tabindex="-1">
+        <h1
+          ref="heading"
+          tabindex="-1"
+        >
           {{ UI.members.heading }}
         </h1>
         <RouterLink
@@ -148,6 +217,9 @@ onMounted(() => {
         <p v-if="store.loading">
           {{ UI.members.loading }}
         </p>
+        <p v-if="store.busy">
+          {{ UI.common.processing }}
+        </p>
         <p v-if="notice">
           {{ notice }}
         </p>
@@ -188,10 +260,11 @@ onMounted(() => {
               class="row-actions"
             >
               <select
-                :value="m.role"
+                :id="roleId(m)"
+                :value="stagedRole(m)"
                 :aria-label="UI.members.roleSelectLabel(nameOf(m))"
                 :disabled="changesOff || !store.canEdit(m.role, m.userId)"
-                @change="changeRole(m, $event)"
+                @change="stageRole(m, $event)"
               >
                 <option
                   v-for="r in actorRoles"
@@ -202,6 +275,17 @@ onMounted(() => {
                 </option>
               </select>
               <button
+                v-if="stagedRole(m) !== m.role"
+                type="button"
+                class="secondary"
+                :aria-label="UI.members.roleApplyLabel(nameOf(m))"
+                :disabled="changesOff || !store.canEdit(m.role, m.userId)"
+                @click="applyRole(m)"
+              >
+                {{ UI.members.roleApply }}
+              </button>
+              <button
+                :id="removeId(m)"
                 type="button"
                 class="secondary"
                 :aria-label="UI.members.removeLabel(nameOf(m))"
@@ -226,6 +310,7 @@ onMounted(() => {
 
       <template v-else>
         <form
+          v-if="actorRoles.length > 0"
           class="invite-form"
           @submit.prevent="submitInvite"
         >
@@ -308,6 +393,7 @@ onMounted(() => {
             </div>
             <button
               v-if="showControls(i)"
+              :id="revokeId(i)"
               type="button"
               class="secondary"
               :aria-label="UI.members.revokeLabel(i.email)"
