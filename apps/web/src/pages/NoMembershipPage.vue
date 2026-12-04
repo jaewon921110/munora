@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { errorText } from '../messages'
+import { UI, errorText } from '../messages'
 import { useSession } from '../stores/session'
 
 const session = useSession()
@@ -47,7 +47,7 @@ async function logout() {
     >
     <section class="card">
       <h1 tabindex="-1">
-        소속 업체가 없습니다
+        {{ UI.noMembership.heading }}
       </h1>
       <template v-if="session.loadError">
         <p
@@ -63,11 +63,11 @@ async function logout() {
           :aria-busy="busy"
           @click="retry"
         >
-          다시 시도
+          {{ UI.noMembership.retry }}
         </button>
       </template>
       <template v-else>
-        <p>관리자에게 초대 링크를 요청하세요.</p>
+        <p>{{ UI.noMembership.askInvite }}</p>
       </template>
       <p
         v-if="error"
@@ -82,7 +82,7 @@ async function logout() {
         :disabled="busy"
         @click="logout"
       >
-        로그아웃
+        {{ UI.common.logout }}
       </button>
     </section>
   </main>

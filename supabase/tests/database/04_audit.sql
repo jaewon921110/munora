@@ -210,5 +210,12 @@ select is(
   '추가 전용 시험 뒤에도 업체 A 기록 8건이 그대로다'
 );
 
+-- 5. 색인: 업체별 최신순 조회용 복합 색인
+select ok(
+  exists (select 1 from pg_indexes where schemaname = 'public' and tablename = 'audit_log'
+          and indexname = 'audit_log_tenant_at_idx' and indexdef like '%(tenant_id, at DESC)%'),
+  'audit_log (tenant_id, at desc) 색인이 있다'
+);
+
 select * from finish();
 rollback;

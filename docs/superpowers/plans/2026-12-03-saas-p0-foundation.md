@@ -62,12 +62,12 @@ doorflow/
 - Create: `apps/web/package.json`, `apps/web/tsconfig.json`, `apps/web/vite.config.ts`, `apps/web/index.html`, `apps/web/src/main.ts`, `apps/web/src/App.vue`
 
 **Interfaces:**
-- Produces: 루트 스크립트 `pnpm lint`, `pnpm typecheck`, `pnpm test`(전 워크스페이스 Vitest), `pnpm -F web dev`, `pnpm -F web build`. 패키지 이름 `@munora/schema`, `@munora/web`.
+- Produces: 루트 스크립트 `pnpm lint`, `pnpm typecheck`, `pnpm test`(전 워크스페이스 Vitest), `pnpm -F web dev`, `pnpm -F @munora/web build`. 패키지 이름 `@munora/schema`, `@munora/web`.
 
 - [ ] **Step 1: 준비 확인** — `node -v`(22 이상), `docker --version`을 확인하고 `npm i -g pnpm`(또는 `corepack enable`)로 pnpm을 설치한다. 기본 경로의 새 폴더에서 `git init -b main`.
 - [ ] **Step 2: 실패하는 시험** — `packages/schema/src/index.test.ts`: `import { ROLES } from './index'` 후 `expect(ROLES).toEqual(['owner','admin','counselor','staff'])`. `pnpm test`가 모듈 없음으로 실패하는지 확인.
 - [ ] **Step 3: 구현** — 워크스페이스 설정과 두 패키지를 만들고, `packages/schema/src/roles.ts`에 `export const ROLES = ['owner','admin','counselor','staff'] as const; export type Role = typeof ROLES[number];`를 두고 `index.ts`에서 내보낸다. `apps/web`은 Vue 3 + Vite 최소 화면(`App.vue`가 "MUNORA" 텍스트 표시). ESLint는 `typescript-eslint`, `eslint-plugin-vue`, `vue/no-v-html: error`. `.env.example`에 `VITE_SUPABASE_URL=`, `VITE_SUPABASE_ANON_KEY=`(빈 값).
-- [ ] **Step 4: 통과 확인** — `pnpm install && pnpm lint && pnpm typecheck && pnpm test`가 모두 성공하고, `pnpm -F web build`가 `apps/web/dist`를 만든다.
+- [ ] **Step 4: 통과 확인** — `pnpm install && pnpm lint && pnpm typecheck && pnpm test`가 모두 성공하고, `pnpm -F @munora/web build`가 `apps/web/dist`를 만든다.
 - [ ] **Step 5: 커밋** — `git add -A && git commit -m "chore: pnpm 워크스페이스·schema·web 뼈대"`
 
 ---
@@ -213,7 +213,7 @@ doorflow/
 - [ ] **Step 1: 실패하는 시험** — `session.test.ts`(supabase 클라이언트를 `vi.mock`): `init()`이 세션·멤버십을 채움, 멤버십 없으면 `membership === null`, `acceptInvite('t')`가 `rpc('invite_accept', { p_token: 't' })`를 호출하고 성공 후 멤버십을 다시 불러옴, 오류 `'invalid invite'`는 `ERROR_MESSAGES`의 문구로 던져짐, `signOut()`이 상태를 비움. `router.test.ts`: 비로그인 `/` → `/login`, 로그인+멤버십 없음 `/` → `/no-membership`, 로그인+멤버십 있음 `/` 통과.
 - [ ] **Step 2: 실패 확인** — `pnpm test` FAIL.
 - [ ] **Step 3: 구현** — 위 인터페이스대로. 페이지는 폼 라벨·오류 문구를 `messages.ts`에서 가져오고, 비밀번호 입력은 `type="password"`, 제출 중 버튼 비활성화, 오류는 `role="alert"`로 표시, 키보드로 모두 조작 가능. 초대 수락 페이지는 로그인 안 된 경우 같은 화면에서 가입/로그인 후 `acceptInvite` 호출.
-- [ ] **Step 4: 통과 확인** — `pnpm lint && pnpm typecheck && pnpm test`와 `pnpm -F web build` 성공. 로컬 Supabase를 켠 뒤 `pnpm -F web dev`에서 Task 7의 링크로 초대 수락 → 홈에 업체 이름과 역할이 보이는 것을 직접 확인(Claude 쪽 브라우저 도구 사용 가능).
+- [ ] **Step 4: 통과 확인** — `pnpm lint && pnpm typecheck && pnpm test`와 `pnpm -F @munora/web build` 성공. 로컬 Supabase를 켠 뒤 `pnpm -F web dev`에서 Task 7의 링크로 초대 수락 → 홈에 업체 이름과 역할이 보이는 것을 직접 확인(Claude 쪽 브라우저 도구 사용 가능).
 - [ ] **Step 5: 커밋** — `git commit -m "feat(web): 로그인·초대 수락·세션 스토어와 라우트 가드"`
 
 ---
@@ -225,7 +225,7 @@ doorflow/
 - Modify: `package.json`(`verify` 스크립트가 lint·typecheck·test·check:keys를 한 번에)
 
 **Interfaces:**
-- Produces: GitHub Actions 작업 2개 — `web`(pnpm install, `pnpm verify`, `pnpm -F web build`)와 `db`(`supabase/setup-cli` + `supabase start` + `supabase db reset` + `pnpm db:test`). 병합 조건: 두 작업 통과.
+- Produces: GitHub Actions 작업 2개 — `web`(pnpm install, `pnpm verify`, `pnpm -F @munora/web build`)와 `db`(`supabase/setup-cli` + `supabase start` + `supabase db reset` + `pnpm db:test`). 병합 조건: 두 작업 통과.
 - Produces: `docs/environments.md` — 로컬·스테이징·운영 3환경 표(프로젝트 이름, 반영 방법, 승인 규칙), 스테이징·운영에 마이그레이션 반영 절차(`supabase link` → `supabase db push --dry-run` 결과를 사용자에게 보여 주고 승인 후 `supabase db push`).
 - `_headers`: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Content-Security-Policy`(기본 `default-src 'self'`, `connect-src 'self' https://*.supabase.co wss://*.supabase.co`, `img-src 'self' data: blob: https://*.supabase.co`, `style-src 'self' 'unsafe-inline'`).
 
@@ -246,7 +246,7 @@ doorflow/
 - Consumes: Task 9의 CI, 마이그레이션 4개, 웹 빌드.
 - Produces: 스테이징에서 동작하는 로그인·초대 가입. 완료 보고서(통과한 시험 수, 스테이징 URL).
 
-- [ ] **Step 1: 사용자 작업** — 사용자에게 안내: Supabase 스테이징 프로젝트 생성, Cloudflare Pages 프로젝트 생성(Git 연동, 빌드 `pnpm -F web build`, 출력 `apps/web/dist`, 환경 변수 `VITE_SUPABASE_URL`·`VITE_SUPABASE_ANON_KEY`). 비밀번호·키는 사용자가 직접 입력하고 저에게 전달하지 않는다(공개 URL과 anon 키만 필요).
+- [ ] **Step 1: 사용자 작업** — 사용자에게 안내: Supabase 스테이징 프로젝트 생성, Cloudflare Pages 프로젝트 생성(Git 연동, 빌드 `pnpm -F @munora/web build`, 출력 `apps/web/dist`, 환경 변수 `VITE_SUPABASE_URL`·`VITE_SUPABASE_ANON_KEY`). 비밀번호·키는 사용자가 직접 입력하고 저에게 전달하지 않는다(공개 URL과 anon 키만 필요).
 - [ ] **Step 2: 승인 요청** — `supabase link` 후 `supabase db push --dry-run` 출력을 보여 주고, 승인을 받은 뒤 `supabase db push`(스테이징).
 - [ ] **Step 3: 플랫폼 운영자 등록** — 사용자가 스테이징에서 본인 계정을 가입한 뒤, 승인 하에 그 사용자 id를 `platform_admins`에 넣는 SQL 한 줄을 사용자가 SQL 에디터에서 실행(저는 로그인하지 않는다).
 - [ ] **Step 4: 종단 확인** — 사용자의 로그인된 브라우저에서 `tenant:create`로 만든 링크로 가입 → 홈에 업체 이름·역할 표시 → 같은 링크 재사용이 거부되는 것을 확인.

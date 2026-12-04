@@ -46,8 +46,11 @@ select throws_ok(
 select tests.as_anon();
 select throws_ok(
   $$select public.tenant_create('익명 업체', 'anon-co', 'y@inv.test')$$,
-  'P0001', 'forbidden', '익명은 업체를 만들 수 없다'
+  '42501', null, '익명은 tenant_create를 실행할 수 없다(anon 실행 권한 회수)'
 );
+select ok(not has_function_privilege('anon', 'public.tenant_create(text,text,text)', 'EXECUTE'), 'anon은 tenant_create 실행 권한이 없다');
+select ok(has_function_privilege('authenticated', 'public.tenant_create(text,text,text)', 'EXECUTE'), 'authenticated는 tenant_create 실행 권한을 유지한다');
+select ok(has_function_privilege('service_role', 'public.tenant_create(text,text,text)', 'EXECUTE'), 'service_role은 tenant_create 실행 권한을 유지한다');
 
 select tests.as_user(current_setting('t.platform')::uuid);
 select set_config(
@@ -388,6 +391,14 @@ select ok(
        or a.detail::text like '%' || encode(extensions.digest(t.tok, 'sha256'), 'hex') || '%'
   ),
   '감사 기록 어디에도 토큰과 토큰 해시가 없다'
+);
+
+-- 6. 색인: 수락자 조회용 부분 색인 (accepted_by가 null이 아닌 행만)
+select ok(
+  exists (select 1 from pg_indexes where schemaname = 'public' and tablename = 'invitations'
+          and indexname = 'invitations_accepted_by_idx' and indexdef like '%(accepted_by)%'
+          and indexdef like '%WHERE (accepted_by IS NOT NULL)%'),
+  'invitations (accepted_by) 부분 색인(accepted_by is not null)이 있다'
 );
 
 select * from finish();

@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 import { createRouter, type RouterHistory, type RouteRecordRaw } from 'vue-router'
 import { useSession } from './stores/session'
+import { UI } from './messages'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -14,25 +15,25 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     name: 'home',
     component: () => import('./pages/HomePage.vue'),
-    meta: { title: '홈 | MUNORA', requiresAuth: true },
+    meta: { title: UI.titles.home, requiresAuth: true },
   },
   {
     path: '/login',
     name: 'login',
     component: () => import('./pages/LoginPage.vue'),
-    meta: { title: '로그인 | MUNORA' },
+    meta: { title: UI.titles.login },
   },
   {
     path: '/invite/:token',
     name: 'invite',
     component: () => import('./pages/InviteAcceptPage.vue'),
-    meta: { title: '초대 수락 | MUNORA' },
+    meta: { title: UI.titles.invite },
   },
   {
     path: '/no-membership',
     name: 'no-membership',
     component: () => import('./pages/NoMembershipPage.vue'),
-    meta: { title: '소속 없음 | MUNORA', requiresAuth: true },
+    meta: { title: UI.titles.noMembership, requiresAuth: true },
   },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]

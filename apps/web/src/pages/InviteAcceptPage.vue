@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { errorText } from '../messages'
+import { UI, errorText } from '../messages'
 import { useSession } from '../stores/session'
 
 type Mode = 'signup' | 'signin'
@@ -21,8 +21,8 @@ const error = ref('')
 const notice = ref('')
 
 const submitLabel = computed(() => {
-  if (busy.value) return '처리 중…'
-  return mode.value === 'signup' ? '가입하고 참여' : '로그인하고 참여'
+  if (busy.value) return UI.common.processing
+  return mode.value === 'signup' ? UI.invite.submitSignup : UI.invite.submitSignin
 })
 
 function setMode(next: Mode) {
@@ -48,7 +48,7 @@ async function submitCredentials() {
     if (mode.value === 'signup') {
       await session.signUp(address, password.value)
       if (session.user === null) {
-        notice.value = '확인 메일을 보냈습니다. 이메일을 확인한 뒤 이 초대 링크를 다시 열어 주세요.'
+        notice.value = UI.invite.confirmMailNotice
         return
       }
     } else {
@@ -99,14 +99,14 @@ async function useOtherAccount() {
     >
     <section class="card">
       <h1 tabindex="-1">
-        초대 수락
+        {{ UI.invite.heading }}
       </h1>
       <p class="hint">
-        초대받은 이메일로 진행하세요. 초대 링크는 한 번만 쓸 수 있습니다.
+        {{ UI.invite.hint }}
       </p>
 
       <template v-if="session.user">
-        <p>{{ session.user.email }} 계정으로 로그인했습니다.</p>
+        <p>{{ session.user.email }}{{ UI.invite.signedInSuffix }}</p>
         <button
           type="button"
           class="primary"
@@ -114,7 +114,7 @@ async function useOtherAccount() {
           :aria-busy="busy"
           @click="acceptSignedIn"
         >
-          {{ busy ? '처리 중…' : '초대 수락' }}
+          {{ busy ? UI.common.processing : UI.invite.accept }}
         </button>
         <button
           type="button"
@@ -122,7 +122,7 @@ async function useOtherAccount() {
           :disabled="busy"
           @click="useOtherAccount"
         >
-          다른 계정 사용
+          {{ UI.invite.useOtherAccount }}
         </button>
       </template>
 
@@ -133,25 +133,25 @@ async function useOtherAccount() {
         <div
           class="segmented"
           role="group"
-          aria-label="계정 선택"
+          :aria-label="UI.invite.accountGroup"
         >
           <button
             type="button"
             :aria-pressed="mode === 'signup'"
             @click="setMode('signup')"
           >
-            새로 가입
+            {{ UI.invite.signup }}
           </button>
           <button
             type="button"
             :aria-pressed="mode === 'signin'"
             @click="setMode('signin')"
           >
-            기존 계정
+            {{ UI.invite.signin }}
           </button>
         </div>
         <div class="field">
-          <label for="invite-email">이메일</label>
+          <label for="invite-email">{{ UI.common.email }}</label>
           <input
             id="invite-email"
             v-model="email"
@@ -163,7 +163,7 @@ async function useOtherAccount() {
           >
         </div>
         <div class="field">
-          <label for="invite-password">비밀번호</label>
+          <label for="invite-password">{{ UI.common.password }}</label>
           <input
             id="invite-password"
             v-model="password"
@@ -175,7 +175,7 @@ async function useOtherAccount() {
           <span
             v-if="mode === 'signup'"
             class="field-hint"
-          >6자 이상</span>
+          >{{ UI.invite.minPasswordHint }}</span>
         </div>
         <button
           type="submit"

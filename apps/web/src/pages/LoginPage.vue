@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { errorText } from '../messages'
+import { UI, errorText } from '../messages'
 import { useSession } from '../stores/session'
 
 const session = useSession()
@@ -37,11 +37,11 @@ async function submit() {
     >
     <section class="card">
       <h1 tabindex="-1">
-        로그인
+        {{ UI.login.heading }}
       </h1>
       <form @submit.prevent="submit">
         <div class="field">
-          <label for="login-email">이메일</label>
+          <label for="login-email">{{ UI.common.email }}</label>
           <input
             id="login-email"
             v-model="email"
@@ -53,7 +53,7 @@ async function submit() {
           >
         </div>
         <div class="field">
-          <label for="login-password">비밀번호</label>
+          <label for="login-password">{{ UI.common.password }}</label>
           <input
             id="login-password"
             v-model="password"
@@ -74,7 +74,7 @@ async function submit() {
           :disabled="busy"
           :aria-busy="busy"
         >
-          {{ busy ? '처리 중…' : '로그인' }}
+          {{ busy ? UI.common.processing : UI.login.submit }}
         </button>
       </form>
     </section>

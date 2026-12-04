@@ -1,5 +1,5 @@
 begin;
-select plan(69);
+select plan(70);
 
 -- 0. 시험 데이터: 사용자는 세션(postgres) 역할에서 만든다
 select set_config('t.a', tests.make_user('a@aa.test')::text, true);
@@ -36,6 +36,7 @@ select is((select status from public.tenants where slug = 'tz-co'), 'trial', '�
 
 select throws_ok($$insert into public.tenants (name, slug) values ('', 'empty-name')$$, '23514', null, '이름 빈 문자열은 거부');
 select throws_ok($$insert into public.tenants (name, slug) values (repeat('a', 61), 'long-name')$$, '23514', null, '이름 61자는 거부');
+select throws_ok($$insert into public.tenants (name, slug) values ('   ', 'blank-name')$$, '23514', null, '공백만 있는 이름은 거부');
 select throws_ok($$insert into public.tenants (name, slug) values ('x', 'AA')$$, '23514', null, '대문자 slug는 거부');
 select throws_ok($$insert into public.tenants (name, slug) values ('x', 'a b')$$, '23514', null, '공백 slug는 거부');
 select throws_ok($$insert into public.tenants (name, slug) values ('x', 'admin')$$, '23514', null, '예약어 admin은 거부');
@@ -205,6 +206,7 @@ select is((select count(*) from public.profiles), 1::bigint, '멤버십 없는 �
 -- 6. 멤버십 삭제 직후 같은 세션에서 업체가 보이지 않는다 (Review Focus 3)
 select tests.as_service();
 select is((select display_name from public.profiles where id = current_setting('t.a2')::uuid), null::text, 'A가 A2 프로필을 바꾸지 못했다');
+insert into public.memberships (tenant_id, user_id, role) values (current_setting('t.aa')::uuid, current_setting('t.c')::uuid, 'owner');
 delete from public.memberships where user_id = current_setting('t.a')::uuid;
 select tests.as_user(current_setting('t.a')::uuid);
 select is((select count(*) from public.tenants), 0::bigint, '멤버십 삭제 직후 같은 세션에서 tenants 0건');

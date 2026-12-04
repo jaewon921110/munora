@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ROLE_LABELS, errorText } from '../messages'
+import { ROLE_LABELS, UI, errorText } from '../messages'
 import { useSession } from '../stores/session'
 
 const session = useSession()
@@ -28,7 +28,7 @@ async function logout() {
         {{ session.membership?.tenantName ?? '' }}
       </h1>
       <p v-if="session.membership">
-        내 역할: {{ ROLE_LABELS[session.membership.role] }}
+        {{ UI.home.myRolePrefix }}{{ ROLE_LABELS[session.membership.role] }}
       </p>
       <p
         role="alert"
@@ -43,7 +43,7 @@ async function logout() {
         :aria-busy="busy"
         @click="logout"
       >
-        로그아웃
+        {{ UI.common.logout }}
       </button>
     </section>
   </main>

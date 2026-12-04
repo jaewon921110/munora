@@ -42,3 +42,45 @@ export function messageFor(error: unknown): string {
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : DEFAULT_ERROR
 }
+
+// 화면 문구 (페이지 마크업은 .vue에 두고, 글자만 여기서 가져간다). 문구를 바꿀 때는 이 객체만 고친다.
+export const UI = {
+  titles: {
+    home: '홈 | MUNORA',
+    login: '로그인 | MUNORA',
+    invite: '초대 수락 | MUNORA',
+    noMembership: '소속 없음 | MUNORA',
+  },
+  common: {
+    email: '이메일',
+    password: '비밀번호',
+    processing: '처리 중…',
+    logout: '로그아웃',
+  },
+  home: {
+    myRolePrefix: '내 역할: ',
+  },
+  login: {
+    heading: '로그인',
+    submit: '로그인',
+  },
+  noMembership: {
+    heading: '소속 업체가 없습니다',
+    retry: '다시 시도',
+    askInvite: '관리자에게 초대 링크를 요청하세요.',
+  },
+  invite: {
+    heading: '초대 수락',
+    hint: '초대받은 이메일로 진행하세요. 초대 링크는 한 번만 쓸 수 있습니다.',
+    signedInSuffix: ' 계정으로 로그인했습니다.',
+    accept: '초대 수락',
+    useOtherAccount: '다른 계정 사용',
+    accountGroup: '계정 선택',
+    signup: '새로 가입',
+    signin: '기존 계정',
+    minPasswordHint: '6자 이상',
+    submitSignup: '가입하고 참여',
+    submitSignin: '로그인하고 참여',
+    confirmMailNotice: '확인 메일을 보냈습니다. 이메일을 확인한 뒤 이 초대 링크를 다시 열어 주세요.',
+  },
+} as const

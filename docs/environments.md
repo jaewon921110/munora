@@ -32,11 +32,14 @@
 
 `pnpm db:reset`과 `pnpm db:test`는 로컬 전용이다. 원격에 대해 실행하지 않는다.
 
+- `supabase db push --include-seed`는 스테이징·운영에 절대 쓰지 않는다. 시드(`supabase/seed/`)에는 시험 도우미와 시험 데이터가 있어 원격에 들어가면 안 된다. 원격에는 `--include-seed` 없이 마이그레이션만 반영한다.
+
 ## 4. 스테이징을 열기 전에 정할 인증 설정
 
 로컬 `supabase/config.toml`은 개발 편의를 위해 이메일 확인을 끈 상태다. 스테이징을 열기 전에 다음을 정한다.
 
-- 이메일 확인(`enable_confirmations`): 스테이징에서는 켤지 결정한다. 켜면 가입 후 확인 메일 경로가 필요하다.
+- 이메일 확인(Auth 설정 "Confirm email"): 스테이징과 운영에서 반드시 켠다. 실제 초대를 하나라도 수락받기 전에 켜져 있어야 한다. `invite_accept`는 `auth.users.email_confirmed_at`을 믿으므로, 이 설정이 꺼져 있으면 확인되지 않은 이메일로도 초대가 수락된다. 켜면 가입 후 확인 메일 경로가 필요하다.
+- 확인 메일을 누른 뒤 원래 초대 링크로 돌아가는 리다이렉트는 아직 설계되지 않았다.
 - 초대 링크 리다이렉트: 초대 링크로 가입한 뒤 돌아오는 경로는 아직 설계되지 않았다. 설계 전에는 스테이징에서 초대 가입 흐름을 완전하게 보장하지 않는다.
 - Site URL과 추가 리다이렉트 URL: 로컬은 `http://localhost:5173`이다. 스테이징은 Pages의 실제 주소로 바꾼다.
 
@@ -55,3 +58,11 @@
 - Node는 CI에서 `22`(현재 22 라인의 최신)를 쓴다. 로컬은 Node 22가 필요하고(`package.json` engines `>=22`), 22.22 이상을 권장한다. 22.17에서도 설치는 되지만 일부 babel 패키지가 엔진 경고를 낸다.
 - 의존성 설치 스크립트는 `pnpm-workspace.yaml`의 `allowBuilds`에서 `esbuild: false`로 막았다. 그래서 `pnpm install --frozen-lockfile`이 `ERR_PNPM_IGNORED_BUILDS` 없이 끝난다.
 - 병합 조건: `web`과 `db` 두 작업이 모두 통과해야 한다.
+
+## 7. Cloudflare Pages 배포 설정
+
+- 프로젝트 루트: 저장소 루트(pnpm 워크스페이스이므로 루트에서 설치한다)
+- 빌드 명령: `pnpm -F @munora/web build`
+- 빌드 출력 디렉터리: `apps/web/dist`
+- 환경 변수: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (2절)
+- 스테이징 배포 뒤 확인: 주소창에 `/invite/<토큰>`, `/login`, `/no-membership`을 직접 열고 새로고침했을 때 모두 `index.html`(앱 화면)이 돌아오는지 본다. 404가 나오면 배포를 운영으로 넘기지 말고 SPA 대체 경로 설정을 추가한 뒤 다시 확인한다.
