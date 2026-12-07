@@ -5,8 +5,10 @@
 | 환경 | Supabase 프로젝트 이름 | 반영 방법 | 승인 규칙 |
 |---|---|---|---|
 | 로컬 | `munora` (`supabase/config.toml`의 `project_id`) | `pnpm db:start` 후 `pnpm db:reset`으로 마이그레이션·시드 적용 | 승인 없이 자유롭게 반영 |
-| 스테이징 | 사용자가 만든 프로젝트 이름을 여기에 기록(키·비밀번호 제외) | `supabase link` 후 `supabase db push` (아래 3절) | DB 변경 때마다 사용자의 새 승인 필요 |
-| 운영 | 사용자가 만든 프로젝트 이름을 여기에 기록(키·비밀번호 제외) | 스테이징 검증 후 같은 절차 | DB 변경·배포 때마다 사용자의 새 승인 필요 |
+| 스테이징 | `munora` (ref `umlmcipmxacnjrxnlgvo`) | `supabase link` 후 `supabase db push --remote` (아래 3절) | DB 변경 때마다 사용자의 새 승인 필요 |
+| 운영 | 아직 없음. 스테이징 프로젝트 `munora`를 나중에 운영으로 전환한다(2026-12-07 결정) | 스테이징 검증 후 같은 절차 | DB 변경·배포 때마다 사용자의 새 승인 필요 |
+
+- `munora`를 운영으로 전환하기 전에 스테이징에서 만든 시험 계정·업체·초대·감사 기록을 정리하고, 이 표를 고친다. 전환 뒤에는 별도의 스테이징이 없으므로 스키마 변경은 로컬과 CI에서 검증한다.
 
 - 스키마는 마이그레이션 파일(`supabase/migrations/`)로만 바꾼다. SQL 에디터에 직접 붙여넣지 않는다.
 - 병합, 배포, 스테이징 DB 반영, 운영 DB 반영은 각각 사용자의 매번 새 승인이 필요하다. 이전 승인은 다음 작업에 이어지지 않는다.
@@ -25,10 +27,16 @@
 ## 3. 스테이징·운영 마이그레이션 반영 절차
 
 1. 대상 프로젝트를 연결한다: `pnpm exec supabase link --project-ref <프로젝트 ref>`. DB 비밀번호는 CLI 프롬프트에 직접 입력하거나, 운영자의 셸에서만 `SUPABASE_DB_PASSWORD` 환경 변수로 넘긴다. 어떤 파일(`.env` 포함)에도 쓰지 않는다.
-2. 드라이런으로 변경 내용을 확인한다: `pnpm exec supabase db push --dry-run`
+2. 드라이런으로 변경 내용을 확인한다: `pnpm exec supabase db push --remote --dry-run`. Supabase CLI 3.x는 `--remote`가 없으면 연결된 프로젝트가 아니라 로컬 DB를 대상으로 한다. 출력 첫 줄 `Target:`에 연결한 프로젝트가 나오는지 확인한다.
 3. 드라이런 출력을 사용자에게 보여 주고 이번 반영에 대한 승인을 받는다.
-4. 승인 후에만 반영한다: `pnpm exec supabase db push`
+4. 승인 후에만 반영한다: `pnpm exec supabase db push --remote`
 5. 반영 뒤 사용자 확인 결과를 기록한다.
+
+반영 기록:
+
+| 날짜 | 대상 | 마이그레이션 | 확인 |
+|---|---|---|---|
+| 2026-12-07 | 스테이징 `munora` | `0001`~`0009` (처음 반영, 시드 없음) | `supabase migration list --remote`에서 로컬과 원격 9개 일치 |
 
 `pnpm db:reset`과 `pnpm db:test`는 로컬 전용이다. 원격에 대해 실행하지 않는다.
 
