@@ -21,6 +21,12 @@ export const ERROR_MESSAGES: Record<string, string> = {
   weak_password: '비밀번호는 6자 이상이어야 합니다.',
 }
 
+// 인증 링크 오류(주소 해시의 error_code)별 안내. 원문 설명은 쓰지 않는다.
+export const AUTH_REDIRECT_MESSAGES: Record<string, string> = {
+  otp_expired: '확인 링크가 만료됐거나 이미 사용됐습니다. 이미 확인했다면 로그인해 주세요.',
+}
+export const AUTH_REDIRECT_DEFAULT = '인증 링크를 처리하지 못했습니다. 다시 로그인해 주세요.'
+
 export const ROLE_LABELS: Record<Role, string> = {
   owner: '사장',
   admin: '관리자',

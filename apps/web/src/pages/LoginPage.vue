@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { takeAuthRedirectMessage } from '../lib/authRedirect'
 import { UI, errorText } from '../messages'
 import { useSession } from '../stores/session'
 
@@ -10,7 +11,8 @@ const router = useRouter()
 const email = ref('')
 const password = ref('')
 const busy = ref(false)
-const error = ref('')
+// 확인 메일 링크가 실패해 돌아왔으면 그 안내를 처음 한 번 보인다.
+const error = ref(takeAuthRedirectMessage())
 
 async function submit() {
   if (busy.value) return
