@@ -19,6 +19,15 @@ export const ERROR_MESSAGES: Record<string, string> = {
   user_already_exists: "이미 가입된 이메일입니다. '기존 계정'으로 로그인해 주세요.",
   email_exists: "이미 가입된 이메일입니다. '기존 계정'으로 로그인해 주세요.",
   weak_password: '비밀번호는 6자 이상이어야 합니다.',
+  // 가격 설정 (DB 제약·트리거가 올리는 원문 메시지 또는 SQLSTATE 코드)
+  'percent over 100': '비율 항목(판매가·원가)은 100을 넘을 수 없습니다.',
+  'percent promos over 100': '정률 할인을 모두 더하면 100%를 넘습니다.',
+  'required group empty': '필수 옵션 그룹에 이 상품에서 고를 수 있는 옵션이 없습니다.',
+  'condition option missing': '조건에 쓴 옵션이 숨겨졌거나 지워졌습니다.',
+  '23514': '입력값이 허용 범위를 벗어났습니다.',
+  '23503': '연결된 항목이 없어졌습니다. 새로고침해 주세요.',
+  '23505': '이미 있는 항목입니다.',
+  '42501': '이 작업을 할 권한이 없습니다.',
 }
 
 // 인증 링크 오류(주소 해시의 error_code)별 안내. 원문 설명은 쓰지 않는다.
@@ -61,6 +70,7 @@ export const UI = {
     invite: '초대 수락 | MUNORA',
     noMembership: '소속 없음 | MUNORA',
     members: '구성원 관리 | MUNORA',
+    pricing: '가격 설정 | MUNORA',
   },
   common: {
     email: '이메일',
@@ -71,6 +81,7 @@ export const UI = {
   home: {
     myRolePrefix: '내 역할: ',
     manageMembers: '구성원 관리',
+    pricing: '가격 설정',
   },
   members: {
     heading: '구성원 관리',

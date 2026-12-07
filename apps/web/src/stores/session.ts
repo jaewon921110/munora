@@ -15,6 +15,8 @@ export interface SessionMembership {
   tenantName: string
   role: Role
   canManageMembers: boolean
+  // 가격 설정은 settings와 cost 권한이 둘 다 있어야 한다(진짜 차단은 서버)
+  canEditPricing: boolean
   suspended: boolean
 }
 
@@ -41,12 +43,15 @@ async function fetchMembership(userId: string): Promise<SessionMembership | null
   const row = data as MembershipRow | null
   if (row === null) return null
   if (!isRole(row.role) || row.tenants === null) throw new Error('invalid membership row')
-  const canManageMembers = effectivePerm({ role: row.role, override: row.perms, set: row.perm_sets?.perms }, 'members')
+  const perms = { role: row.role, override: row.perms, set: row.perm_sets?.perms }
+  const canManageMembers = effectivePerm(perms, 'members')
+  const canEditPricing = effectivePerm(perms, 'settings') && effectivePerm(perms, 'cost')
   return {
     tenantId: row.tenant_id,
     tenantName: row.tenants.name,
     role: row.role,
     canManageMembers,
+    canEditPricing,
     suspended: row.tenants.status === 'suspended',
   }
 }
