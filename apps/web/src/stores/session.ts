@@ -182,6 +182,16 @@ export const useSession = defineStore('session', () => {
     await refresh()
   }
 
+  // 로그인 전에도 부른다. 확인하지 못하면 null(화면은 입력칸을 보이고, 수락 때 서버가 다시 판단한다).
+  async function checkInvite(token: string): Promise<boolean | null> {
+    try {
+      const { data, error } = await supabase.rpc('invite_check', { p_token: token })
+      return !error && typeof data === 'boolean' ? data : null
+    } catch {
+      return null
+    }
+  }
+
   return {
     user,
     membership,
@@ -192,6 +202,7 @@ export const useSession = defineStore('session', () => {
     signUp,
     signOut,
     acceptInvite,
+    checkInvite,
     refresh,
   }
 })

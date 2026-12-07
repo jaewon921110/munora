@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { UI, errorText } from '../messages'
 import { useSession } from '../stores/session'
 
@@ -19,6 +19,12 @@ const password = ref('')
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
+// 열 때 서버에 사용 가능 여부를 묻는다. 확인하지 못하면(null) 입력칸을 보인다.
+const status = ref<'checking' | 'usable' | 'unusable'>('checking')
+
+onMounted(async () => {
+  status.value = (await session.checkInvite(token.value)) === false ? 'unusable' : 'usable'
+})
 
 const submitLabel = computed(() => {
   if (busy.value) return UI.common.processing
@@ -105,7 +111,26 @@ async function useOtherAccount() {
         {{ UI.invite.hint }}
       </p>
 
-      <template v-if="session.user">
+      <p
+        v-if="status === 'checking'"
+        role="status"
+      >
+        {{ UI.invite.checking }}
+      </p>
+
+      <template v-else-if="status === 'unusable'">
+        <p
+          role="alert"
+          class="alert"
+        >
+          {{ UI.invite.unusable }}
+        </p>
+        <RouterLink :to="session.user ? '/' : '/login'">
+          {{ session.user ? UI.invite.toHome : UI.invite.toLogin }}
+        </RouterLink>
+      </template>
+
+      <template v-else-if="session.user">
         <p>{{ session.user.email }}{{ UI.invite.signedInSuffix }}</p>
         <button
           type="button"
@@ -187,18 +212,20 @@ async function useOtherAccount() {
         </button>
       </form>
 
-      <p
-        role="alert"
-        class="alert"
-      >
-        {{ error }}
-      </p>
-      <p
-        role="status"
-        class="notice"
-      >
-        {{ notice }}
-      </p>
+      <template v-if="status === 'usable'">
+        <p
+          role="alert"
+          class="alert"
+        >
+          {{ error }}
+        </p>
+        <p
+          role="status"
+          class="notice"
+        >
+          {{ notice }}
+        </p>
+      </template>
     </section>
   </main>
 </template>

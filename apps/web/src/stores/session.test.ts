@@ -361,3 +361,33 @@ describe('useSession', () => {
     expect(session.membership).toBeNull()
   })
 })
+
+describe('checkInvite', () => {
+  it('RPC가 참이면 true를 돌려주고 토큰을 그대로 넘긴다', async () => {
+    h.rpc.mockResolvedValue({ data: true, error: null })
+    const session = useSession()
+
+    await expect(session.checkInvite('tok')).resolves.toBe(true)
+    expect(h.rpc).toHaveBeenCalledWith('invite_check', { p_token: 'tok' })
+  })
+
+  it('RPC가 거짓이면 false', async () => {
+    h.rpc.mockResolvedValue({ data: false, error: null })
+    await expect(useSession().checkInvite('tok')).resolves.toBe(false)
+  })
+
+  it('RPC 오류면 null', async () => {
+    h.rpc.mockResolvedValue({ data: null, error: { message: 'x' } })
+    await expect(useSession().checkInvite('tok')).resolves.toBeNull()
+  })
+
+  it('호출이 실패하면 null', async () => {
+    h.rpc.mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(useSession().checkInvite('tok')).resolves.toBeNull()
+  })
+
+  it('불리언이 아닌 응답은 null', async () => {
+    h.rpc.mockResolvedValue({ data: 'yes', error: null })
+    await expect(useSession().checkInvite('tok')).resolves.toBeNull()
+  })
+})
