@@ -390,4 +390,16 @@ describe('checkInvite', () => {
     h.rpc.mockResolvedValue({ data: 'yes', error: null })
     await expect(useSession().checkInvite('tok')).resolves.toBeNull()
   })
+
+  it('응답이 오지 않으면 8초 뒤 null', async () => {
+    vi.useFakeTimers()
+    try {
+      h.rpc.mockReturnValue(new Promise(() => {}))
+      const result = useSession().checkInvite('tok')
+      await vi.advanceTimersByTimeAsync(8000)
+      await expect(result).resolves.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

@@ -1,5 +1,6 @@
 import { nextTick } from 'vue'
 import { createRouter, type RouterHistory, type RouteRecordRaw } from 'vue-router'
+import { takeAuthRedirectMessage } from './lib/authRedirect'
 import { useSession } from './stores/session'
 import { UI } from './messages'
 
@@ -72,7 +73,10 @@ export function createAppRouter(history: RouterHistory) {
   })
 
   router.afterEach((to, from, failure) => {
-    if (failure || typeof document === 'undefined') return
+    if (failure) return
+    // 인증 링크 오류 안내는 로그인 화면에서만 보인다. 다른 화면에 도착하면 버려서 나중에 엉뚱하게 뜨지 않게 한다.
+    if (to.name !== 'login') takeAuthRedirectMessage()
+    if (typeof document === 'undefined') return
     document.title = to.meta.title
     // 첫 로드는 포커스를 옮기지 않는다. 화면 제목 h1으로 포커스를 옮겨 스크린 리더가 새 화면을 알게 한다.
     if (from.matched.length === 0) return

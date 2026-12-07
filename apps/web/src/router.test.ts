@@ -1,6 +1,7 @@
 import { createMemoryHistory } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { captureAuthRedirectError, takeAuthRedirectMessage } from './lib/authRedirect'
 import { createAppRouter } from './router'
 
 const h = vi.hoisted(() => ({
@@ -93,5 +94,27 @@ describe('라우트 가드', () => {
   it('없는 경로는 /로 보낸다', async () => {
     const membership = { role: 'staff', tenant_id: 't1', tenants: { name: '샘플 업체' } }
     expect(await visit('/nope/x', SESSION, membership)).toBe('/')
+  })
+})
+
+describe('인증 링크 오류 안내', () => {
+  function capture(): void {
+    vi.stubGlobal('location', { hash: '#error=access_denied&error_code=otp_expired', pathname: '/', search: '' })
+    vi.stubGlobal('history', { state: null, replaceState: vi.fn() })
+    captureAuthRedirectError()
+    vi.unstubAllGlobals()
+  }
+
+  it('로그인 화면이 아닌 곳에 도착하면 안내를 버린다(나중에 엉뚱하게 뜨지 않게)', async () => {
+    capture()
+    const membership = { role: 'owner', tenant_id: 't1', tenants: { name: '샘플 업체' } }
+    expect(await visit('/', SESSION, membership)).toBe('/')
+    expect(takeAuthRedirectMessage()).toBe('')
+  })
+
+  it('로그인 화면으로 가면 안내를 남겨 둔다', async () => {
+    capture()
+    expect(await visit('/', null, null)).toBe('/login')
+    expect(takeAuthRedirectMessage()).not.toBe('')
   })
 })
