@@ -37,6 +37,7 @@
 | 날짜 | 대상 | 마이그레이션 | 확인 |
 |---|---|---|---|
 | 2026-12-07 | 스테이징 `munora` | `0001`~`0009` (처음 반영, 시드 없음) | `supabase migration list --remote`에서 로컬과 원격 9개 일치 |
+| 2026-12-07 | 스테이징 `munora` | `0010` (초대 미리 확인 `invite_check`, 시드 없음) | `supabase migration list --remote`에서 로컬과 원격 10개 일치 |
 
 `pnpm db:reset`과 `pnpm db:test`는 로컬 전용이다. 원격에 대해 실행하지 않는다.
 
