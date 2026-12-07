@@ -211,7 +211,15 @@ body {
 
 .alert {
   color: #b42318;
+  background: #fef3f2;
+  border: 1px solid #b42318;
+  border-radius: 8px;
+  padding: 10px 12px;
   font-weight: 600;
+}
+
+.alert:empty {
+  display: none;
 }
 
 .notice {
