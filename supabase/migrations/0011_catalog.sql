@@ -1,6 +1,7 @@
 -- 0011: 카탈로그 편집용 표(상품·옵션 그룹·옵션·연결·끈 옵션·자동 항목·프로모션·출장 지역·업체 설정)
 -- 0001 머리말의 "쓰기는 RPC로만"과 달리 이 표들은 RLS 아래 직접 쓴다(스펙 §4 표 단위 편집).
---   읽기: 같은 업체 + settings 권한(원가가 들어 있다). 다른 구성원은 0012의 price_list_current()로 읽는다.
+--   읽기: 같은 업체 + settings와 cost 권한 둘 다(판매가·원가를 같은 표에서 편집한다, 스펙 §3-6 B안).
+--         settings만 있는 사람도 원가는 못 본다. 다른 구성원은 0012의 price_list_current()로 읽는다.
 --   쓰기: 읽기 조건 + 업체가 중지 상태가 아님(private.can_edit_pricing). tenant_id·id는 고칠 수 없다.
 -- 엔진 문서 형식(@munora/pricing schema.ts)과 맞추는 검사는 CHECK로, 문서 단위 검사는 0012 적용 함수가 한다.
 
@@ -45,12 +46,19 @@ as $$
     false)
 $$;
 
--- 편집 가능: settings 권한이 있고 현재 업체가 중지 상태가 아니다
+-- 카탈로그 읽기: settings와 cost 권한이 모두 있다
+create function private.can_read_pricing() returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce(private.has_perm('settings') and private.has_perm('cost'), false)
+$$;
+
+-- 편집 가능: 카탈로그를 읽을 수 있고 현재 업체가 중지 상태가 아니다
 create function private.can_edit_pricing() returns boolean
 language sql stable security definer set search_path = ''
 as $$
   select coalesce(
-    private.has_perm('settings')
+    private.can_read_pricing()
     and exists (
       select 1 from public.tenants t
       where t.id = private.current_tenant() and t.status <> 'suspended'
@@ -232,7 +240,7 @@ begin
     execute format('grant update (%s) on public.%I to authenticated', v_cols, v_t);
 
     execute format($p$create policy %I on public.%I for select to authenticated
-      using (tenant_id = (select private.current_tenant()) and (select private.has_perm('settings')))$p$,
+      using (tenant_id = (select private.current_tenant()) and (select private.can_read_pricing()))$p$,
       v_t || '_select', v_t);
     execute format($p$create policy %I on public.%I for insert to authenticated
       with check (tenant_id = (select private.current_tenant()) and (select private.can_edit_pricing()))$p$,
@@ -251,5 +259,5 @@ end;
 $$;
 
 -- 함수 권한: CHECK와 RLS 정책이 호출자 권한으로 부르므로 authenticated에만 연다
-revoke all on function private.valid_when(jsonb, boolean), private.can_edit_pricing() from public, anon, authenticated;
-grant execute on function private.valid_when(jsonb, boolean), private.can_edit_pricing() to authenticated;
+revoke all on function private.valid_when(jsonb, boolean), private.can_read_pricing(), private.can_edit_pricing() from public, anon, authenticated;
+grant execute on function private.valid_when(jsonb, boolean), private.can_read_pricing(), private.can_edit_pricing() to authenticated;

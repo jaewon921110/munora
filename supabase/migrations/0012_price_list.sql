@@ -32,7 +32,7 @@ create trigger price_list_versions_no_truncate
   before truncate on public.price_list_versions
   for each statement execute function private.price_list_versions_block();
 
--- 원가가 들어 있으므로 settings 권한자만 읽는다. 다른 구성원은 price_list_current()로 읽는다.
+-- 원가가 들어 있으므로 카탈로그와 같이 settings와 cost 권한이 모두 있어야 읽는다. 다른 구성원은 price_list_current()로 읽는다.
 alter table public.price_list_versions enable row level security;
 revoke all on public.price_list_versions from public, anon, authenticated;
 grant select on public.price_list_versions to authenticated;
@@ -40,7 +40,7 @@ create policy price_list_versions_select on public.price_list_versions
   for select to authenticated
   using (
     tenant_id = (select private.current_tenant())
-    and (select private.has_perm('settings'))
+    and (select private.can_read_pricing())
   );
 
 -- 업체의 보이는 행으로 엔진 문서를 만든다.

@@ -6,6 +6,7 @@ select no_plan();
 select set_config('t.owner', tests.make_user('cat-owner@cat.test')::text, true);
 select set_config('t.staff', tests.make_user('cat-staff@cat.test')::text, true);
 select set_config('t.other_owner', tests.make_user('cat-other@cat.test')::text, true);
+select set_config('t.priceonly', tests.make_user('cat-priceonly@cat.test')::text, true);
 insert into public.tenants (name, slug) values ('카탈로그 업체', 'cat-co'), ('다른 업체', 'cat-other');
 select set_config('t.co', (select id::text from public.tenants where slug = 'cat-co'), true);
 select set_config('t.other', (select id::text from public.tenants where slug = 'cat-other'), true);
@@ -13,6 +14,9 @@ insert into public.memberships (tenant_id, user_id, role) values
   (current_setting('t.co')::uuid, current_setting('t.owner')::uuid, 'owner'),
   (current_setting('t.co')::uuid, current_setting('t.staff')::uuid, 'staff'),
   (current_setting('t.other')::uuid, current_setting('t.other_owner')::uuid, 'owner');
+-- settings는 있고 cost는 없는 사람(사장이 member_set_perms로 줄 수 있는 조합)
+insert into public.memberships (tenant_id, user_id, role, perms) values
+  (current_setting('t.co')::uuid, current_setting('t.priceonly')::uuid, 'staff', '{"settings": true, "cost": false}');
 with g as (
   insert into public.option_groups (tenant_id, name, select_mode, required, unit)
   values (current_setting('t.other')::uuid, 'og', 'single', false, 'fixed') returning id
@@ -41,6 +45,14 @@ select tests.as_user(current_setting('t.staff')::uuid);
 select is((select count(*) from public.products), 0::bigint, '영업팀은 카탈로그를 읽지 못한다(원가 포함)');
 select is((select count(*) from public.options), 0::bigint, '영업팀은 옵션을 읽지 못한다');
 select throws_ok($$insert into public.products (name, price, leaves, auto) values ('x', 0, 1, false)$$, '42501', null, '영업팀은 상품을 넣지 못한다');
+
+-- 2-1. settings만 있고 cost가 없으면: 원가가 든 표를 읽지도 쓰지도 못한다
+select tests.as_user(current_setting('t.priceonly')::uuid);
+select is((select count(*) from public.products), 0::bigint, 'cost 없는 설정 권한자는 상품(원가)을 읽지 못한다');
+select is((select count(*) from public.options), 0::bigint, 'cost 없는 설정 권한자는 옵션(원가)을 읽지 못한다');
+select is((select count(*) from public.auto_items), 0::bigint, 'cost 없는 설정 권한자는 자동 항목(원가)을 읽지 못한다');
+select throws_ok($$insert into public.products (name, price, cost, leaves, auto) values ('x', 0, 1, 1, false)$$, '42501', null, 'cost 없는 설정 권한자는 원가를 넣지 못한다');
+with u as (update public.products set cost = 1 returning 1) select is(count(*), 0::bigint, 'cost 없는 설정 권한자는 원가를 고치지 못한다') from u;
 
 -- 3. 제약
 select tests.as_user(current_setting('t.owner')::uuid);

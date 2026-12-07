@@ -6,11 +6,14 @@ select no_plan();
 select set_config('t.owner', tests.make_user('read-owner@read.test')::text, true);
 select set_config('t.staff', tests.make_user('read-staff@read.test')::text, true);
 select set_config('t.outsider', tests.make_user('read-outsider@read.test')::text, true);
+select set_config('t.priceonly', tests.make_user('read-priceonly@read.test')::text, true);
 insert into public.tenants (name, slug) values ('읽기 업체', 'read-co');
 select set_config('t.co', (select id::text from public.tenants where slug = 'read-co'), true);
 insert into public.memberships (tenant_id, user_id, role) values
   (current_setting('t.co')::uuid, current_setting('t.owner')::uuid, 'owner'),
   (current_setting('t.co')::uuid, current_setting('t.staff')::uuid, 'staff');
+insert into public.memberships (tenant_id, user_id, role, perms) values
+  (current_setting('t.co')::uuid, current_setting('t.priceonly')::uuid, 'staff', '{"settings": true, "cost": false}');
 insert into public.products (tenant_id, name, price, cost, leaves, auto) values (current_setting('t.co')::uuid, 'P', 1000, 900, 1, false);
 insert into public.option_groups (tenant_id, name, select_mode, required, unit) values (current_setting('t.co')::uuid, 'G', 'single', true, 'fixed');
 insert into public.options (tenant_id, group_id, name, price, cost, sort_order)
@@ -58,6 +61,13 @@ select ok(not exists (
   select 1 from jsonb_array_elements(public.price_list_current() -> 'doc' -> 'autoItems') e where e ? 'cost'
 ), 'cost 권한 없으면 상품·옵션·자동 항목 어디에도 원가 키가 없다');
 select is(jsonb_array_length(public.price_list_current() -> 'doc' -> 'options'), 2, '원가만 빠지고 요소는 그대로');
+
+-- 2-1. settings만 있고 cost가 없으면: 버전 표(원가 포함)는 못 읽고, price_list_current는 원가 없이 읽는다
+select tests.as_user(current_setting('t.priceonly')::uuid);
+select is((select count(*) from public.price_list_versions), 0::bigint, 'cost 없는 설정 권한자는 버전 표를 읽지 못한다');
+select ok(not exists (
+  select 1 from jsonb_array_elements(public.price_list_current() -> 'doc' -> 'products') e where e ? 'cost'
+), 'cost 없는 설정 권한자의 현재 버전에도 원가 키가 없다');
 
 -- 3. 업체 밖 사람과 중지 업체
 select tests.as_user(current_setting('t.outsider')::uuid);
