@@ -82,7 +82,7 @@ function matches(w: When, sel: Selection, product: Product, ctx: Context, subtot
 }
 
 // 선택 → 항목 줄. 비율 줄은 다른 항목이 모두 정해진 뒤 채운다.
-function lineItems(doc: PriceList, sel: Selection, ctx: Context): LineItem[] {
+function lineItems(doc: PriceList, sel: Selection, ctx: Context): { product: Product; lines: LineItem[] } {
   const product = doc.products.find((p) => p.id === sel.productId)
   if (!product) throw new PricingError('unknown_product', sel.productId)
   const estimatePct = doc.settings.costEstimatePct
@@ -152,15 +152,39 @@ function lineItems(doc: PriceList, sel: Selection, ctx: Context): LineItem[] {
     line.amount = Math.round((base * rule.price) / 100)
     line.cost = Math.round((base * costPct) / 100)
   }
-  return lines
+  return { product, lines }
 }
 
 export function price(doc: PriceList, sel: Selection, ctx: Context): Quote {
   checkInput(sel, ctx)
-  const items = lineItems(doc, sel, ctx)
+  const { product, lines: items } = lineItems(doc, sel, ctx)
   const subtotal = items.reduce((s, i) => s + i.amount, 0)
   const cost = items.reduce((s, i) => s + i.cost, 0)
   const estimated = items.filter((i) => i.amount > 0 && i.costEstimated).length
   const warnings: Warning[] = estimated > 0 ? [{ code: 'cost_estimated', count: estimated }] : []
-  return { items, subtotal, promos: [], promoTotal: 0, discount: 0, supply: subtotal, vat: 0, total: subtotal, cost, warnings }
+
+  // 프로모션: 정률·최소 금액 모두 할인 전 소계 기준(기존 앱 jungmun-mvp.html:1358-1360)
+  const promos: LineItem[] = []
+  for (const p of doc.promos) {
+    if (!matches(p.when, sel, product, ctx, subtotal)) continue
+    const off = p.kind === 'percent' ? Math.round((subtotal * p.value) / 100) : p.value
+    if (off > 0) promos.push({ kind: 'promo', refId: p.id, name: p.name, quantity: 1, amount: -off, cost: 0, costEstimated: false })
+  }
+  const promoTotal = promos.reduce((s, p) => s + p.amount, 0)
+
+  let afterPromo = subtotal + promoTotal
+  if (afterPromo < 0) {
+    afterPromo = 0
+    warnings.push({ code: 'discount_exceeds_amount' })
+  }
+  const { maxDiscountPct, vatRatePct, discountWarnPct } = doc.settings
+  const rate = Math.min(maxDiscountPct, Math.max(0, sel.discountPct))
+  const discount = Math.round((afterPromo * rate) / 100)
+  const supply = afterPromo - discount
+  const vat = Math.round((supply * vatRatePct) / 100)
+
+  if (subtotal > 0 && ((-promoTotal + discount) / subtotal) * 100 > discountWarnPct) {
+    warnings.push({ code: 'discount_over_threshold' })
+  }
+  return { items, subtotal, promos, promoTotal, discount, supply, vat, total: supply + vat, cost, warnings }
 }

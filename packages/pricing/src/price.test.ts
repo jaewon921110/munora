@@ -138,3 +138,57 @@ describe('price: 선택 오류', () => {
     expect(codeOf(() => price(doc(), s, c))).toBe('invalid_input')
   })
 })
+
+describe('price: 프로모션·할인·부가세', () => {
+  const always = { match: 'all', conds: [{ type: 'always' }] } as PriceList['promos'][number]['when']
+  // 소계 1,550,000: 상품 1,000,000 + 직접 입력 550,000
+  const big = sel({}, { custom: [{ name: '추가', qty: 1, price: 550_000, cost: 0 }] })
+
+  it('정액 프로모션: 자동문 + 옵션 조건', () => {
+    const d = doc()
+    d.products.push({ ...d.products[0], id: 't6', auto: true })
+    d.options.push({ id: 'e8', groupId: 'extra', name: '댐퍼', price: 80_000, cost: 40_000 })
+    d.promos.push({ id: 'p1', name: '패키지', kind: 'amount', value: 50_000,
+      when: { match: 'all', conds: [{ type: 'product_flag', flag: 'auto' }, { type: 'option', optionId: 'e8' }] } })
+    const q = price(d, { ...sel({ extra: ['e8'] }), productId: 't6' }, ctx())
+    expect(q.promos).toEqual([expect.objectContaining({ kind: 'promo', refId: 'p1', amount: -50_000, cost: 0 })])
+    expect(q.promoTotal).toBe(-50_000)
+    expect(price(d, { ...sel(), productId: 't6' }, ctx()).promos).toEqual([])
+  })
+
+  it('정률 프로모션: 할인 전 소계 기준', () => {
+    const d = doc()
+    d.promos.push({ id: 'p4', name: '5%', kind: 'percent', value: 5, when: always })
+    expect(price(d, big, ctx()).promoTotal).toBe(-77_500)
+  })
+
+  it('상담자 할인율: 상한으로 자르고 음수는 0', () => {
+    expect(price(doc(), { ...big, discountPct: 10 }, ctx()).discount).toBe(155_000)
+    expect(price(doc(), { ...big, discountPct: 99 }, ctx()).discount).toBe(775_000)
+    expect(price(doc(), { ...big, discountPct: -5 }, ctx()).discount).toBe(0)
+  })
+
+  it('부가세 10%, 표시 방식은 금액을 바꾸지 않는다', () => {
+    const q = price(doc(), big, ctx())
+    expect([q.supply, q.vat, q.total]).toEqual([1_550_000, 155_000, 1_705_000])
+    const d = doc()
+    d.settings.vatDisplay = 'inclusive'
+    const r = price(d, big, ctx())
+    expect([r.supply, r.vat, r.total]).toEqual([1_550_000, 155_000, 1_705_000])
+  })
+
+  it('할인이 금액보다 크면 공급가 0에서 멈추고 경고', () => {
+    const d = doc()
+    d.products[0].price = 100_000
+    d.promos.push({ id: 'p', name: '큰 할인', kind: 'amount', value: 150_000, when: always })
+    const q = price(d, sel(), ctx())
+    expect([q.supply, q.vat, q.total]).toEqual([0, 0, 0])
+    expect(q.warnings).toContainEqual({ code: 'discount_exceeds_amount' })
+  })
+
+  it('할인 합계 경고: 할인 전 소계의 20% 초과만', () => {
+    const over = (pct: number) => price(doc(), { ...sel(), discountPct: pct }, ctx()).warnings.some((w) => w.code === 'discount_over_threshold')
+    expect(over(21)).toBe(true)
+    expect(over(20)).toBe(false)
+  })
+})
