@@ -40,3 +40,61 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   null,
   $i$insert into public.audit_log (tenant_id, action, entity) values (%1$L, 'iso.test', 'iso')$i$
 );
+
+-- 카탈로그(0011). 자식 표의 prepare_sql은 부모 행을 %1$L 업체에 같은 uuid로 만들고 그 uuid를 돌려준다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values
+(
+  'products',
+  null,
+  $i$insert into public.products (tenant_id, name, price, leaves, auto) values (%1$L, 'iso', 0, 1, false)$i$
+),
+(
+  'option_groups',
+  null,
+  $i$insert into public.option_groups (tenant_id, name, select_mode, required, unit) values (%1$L, 'iso', 'single', false, 'fixed')$i$
+),
+(
+  'options',
+  $p$with u as (select gen_random_uuid() as id),
+  g as (insert into public.option_groups (id, tenant_id, name, select_mode, required, unit) select id, %1$L, 'iso', 'single', false, 'fixed' from u)
+select id from u$p$,
+  $i$insert into public.options (tenant_id, group_id, name, price) values (%1$L, %2$L, 'iso', 0)$i$
+),
+(
+  'product_option_groups',
+  $p$with u as (select gen_random_uuid() as id),
+  p as (insert into public.products (id, tenant_id, name, price, leaves, auto) select id, %1$L, 'iso', 0, 1, false from u),
+  g as (insert into public.option_groups (id, tenant_id, name, select_mode, required, unit) select id, %1$L, 'iso', 'single', false, 'fixed' from u)
+select id from u$p$,
+  $i$insert into public.product_option_groups (tenant_id, product_id, group_id) values (%1$L, %2$L, %2$L)$i$
+),
+(
+  'product_disabled_options',
+  $p$with u as (select gen_random_uuid() as id),
+  p as (insert into public.products (id, tenant_id, name, price, leaves, auto) select id, %1$L, 'iso', 0, 1, false from u),
+  g as (insert into public.option_groups (id, tenant_id, name, select_mode, required, unit) select id, %1$L, 'iso', 'single', false, 'fixed' from u),
+  o as (insert into public.options (id, tenant_id, group_id, name, price) select id, %1$L, id, 'iso', 0 from u)
+select id from u$p$,
+  $i$insert into public.product_disabled_options (tenant_id, product_id, option_id) values (%1$L, %2$L, %2$L)$i$
+),
+(
+  'auto_items',
+  null,
+  $i$insert into public.auto_items (tenant_id, name, price, unit, "when") values (%1$L, 'iso', 0, 'fixed', '{"match":"all","conds":[]}')$i$
+),
+(
+  'promo_rules',
+  null,
+  $i$insert into public.promo_rules (tenant_id, name, kind, amount_won, "when") values (%1$L, 'iso', 'amount', 0, '{"match":"all","conds":[]}')$i$
+),
+(
+  'service_areas',
+  null,
+  $i$insert into public.service_areas (tenant_id, name, fee) values (%1$L, 'iso', 0)$i$
+),
+(
+  -- 업체당 1행. probe는 A·B에 한 번씩만 성공 삽입한다.
+  'pricing_settings',
+  null,
+  $i$insert into public.pricing_settings (tenant_id) values (%1$L)$i$
+);
