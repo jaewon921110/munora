@@ -227,3 +227,77 @@ revoke all on function private.price_list_versions_block(), private.price_doc(uu
   public.price_list_publish()
 from public, anon, authenticated;
 grant execute on function public.price_list_publish() to authenticated;
+
+-- 적용하지 않은 변경 수: 지금 만들 문서와 최신 버전 문서(없으면 빈 문서)를 비교한다.
+--   여섯 배열마다 id 기준으로 한쪽에만 있거나 내용이 다른 요소 수. 요소는 같고 순서만 다르면 그 배열은 1건.
+--   settings가 다르면 1건. settings 권한자만 부른다(중지 업체도 읽기는 된다).
+create function public.price_list_pending() returns integer
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_tenant uuid := private.current_tenant();
+  v_cur jsonb;
+  v_last jsonb;
+begin
+  if v_tenant is null or private.has_perm('settings') is not true then
+    raise exception 'forbidden';
+  end if;
+  v_cur := private.price_doc(v_tenant);
+  select v.doc into v_last from public.price_list_versions v
+  where v.tenant_id = v_tenant order by v.seq desc limit 1;
+  v_last := coalesce(v_last, '{}'::jsonb);
+
+  return (
+    select coalesce(sum(case
+      when d.n > 0 then d.n
+      when coalesce(v_cur -> k.key, '[]'::jsonb) is distinct from coalesce(v_last -> k.key, '[]'::jsonb) then 1
+      else 0 end), 0)::integer
+    from unnest(array['products', 'groups', 'options', 'autoItems', 'promos', 'areas']) k (key)
+    cross join lateral (
+      select count(*) as n
+      from (select e.v ->> 'id' as id, e.v from jsonb_array_elements(coalesce(v_cur -> k.key, '[]'::jsonb)) e (v)) a
+      full join (select e.v ->> 'id' as id, e.v from jsonb_array_elements(coalesce(v_last -> k.key, '[]'::jsonb)) e (v)) b
+        on a.id = b.id
+      where a.v is distinct from b.v
+    ) d
+  ) + case when (v_cur -> 'settings') is distinct from (v_last -> 'settings') then 1 else 0 end;
+end;
+$$;
+
+-- 현재(최신) 버전: 업체 구성원 누구나 읽는다. 버전이 없으면 null.
+-- cost 권한이 없으면 products·options·autoItems 요소에서 cost 키를 뺀다.
+create function public.price_list_current() returns jsonb
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_tenant uuid := private.current_tenant();
+  v_id uuid;
+  v_seq integer;
+  v_doc jsonb;
+  v_key text;
+begin
+  if v_tenant is null then
+    raise exception 'forbidden';
+  end if;
+  select v.id, v.seq, v.doc into v_id, v_seq, v_doc from public.price_list_versions v
+  where v.tenant_id = v_tenant order by v.seq desc limit 1;
+  if v_id is null then
+    return null;
+  end if;
+
+  if private.has_perm('cost') is not true then
+    foreach v_key in array array['products', 'options', 'autoItems'] loop
+      if jsonb_typeof(v_doc -> v_key) = 'array' then
+        v_doc := jsonb_set(v_doc, array[v_key], coalesce(
+          (select jsonb_agg(e.v - 'cost' order by e.i)
+           from jsonb_array_elements(v_doc -> v_key) with ordinality e (v, i)),
+          '[]'::jsonb));
+      end if;
+    end loop;
+  end if;
+  return jsonb_build_object('id', v_id, 'seq', v_seq, 'doc', v_doc);
+end;
+$$;
+
+revoke all on function public.price_list_pending(), public.price_list_current() from public, anon, authenticated;
+grant execute on function public.price_list_pending(), public.price_list_current() to authenticated;
