@@ -98,3 +98,10 @@ select id from u$p$,
   null,
   $i$insert into public.pricing_settings (tenant_id) values (%1$L)$i$
 );
+
+-- price_list_versions(0012): 추가 전용. 순번은 업체마다 다음 값을 쓴다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'price_list_versions',
+  null,
+  $i$insert into public.price_list_versions (tenant_id, seq, doc) values (%1$L, (select coalesce(max(seq), 0) + 1 from public.price_list_versions where tenant_id = %1$L), '{}'::jsonb)$i$
+);
