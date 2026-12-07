@@ -7,7 +7,7 @@
 | 계획 | 파일 | 상태 | 선행 조건 |
 |---|---|---|---|
 | 0 기반 | `2026-12-03-saas-p0-foundation.md` | **작성됨** | 없음 |
-| 1 카탈로그·가격 엔진 | `…-saas-p1-catalog-pricing.md` | 미작성 | 0 완료 + 업체 견적서 샘플 확보 |
+| 1 카탈로그·가격 엔진 | p1a 엔진 · p1b DB · p1c 설정 화면 (설계 `specs/2026-12-07-catalog-pricing-design.md`) | 설계 승인, p1a 작성 중 | 0 완료. 견적서 샘플은 사용자 결정으로 뒤로(㎡당·구간표만 샘플 뒤) |
 | 2 상담→견적→서명·3D | `…-saas-p2-consult-quote-sign.md` | 미작성 | 1 완료 |
 | 3 일정·대시보드 | `…-saas-p3-schedule-dashboard.md` | 미작성 | 2 완료 |
 | 4 정산·거래처 | `…-saas-p4-finance.md` | 미작성 | 2 완료(3과 병행 가능) |
