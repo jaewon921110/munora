@@ -125,7 +125,8 @@ as $$
   )
 $$;
 
--- require_members(0008)와 같은 순서: 업체 없음 → 업체 행 잠금 → 중지거나 settings 없음 → forbidden.
+-- require_members(0008)와 같은 순서: 업체 없음 → 업체 행 잠금 → 중지거나 카탈로그 읽기 권한(settings+cost) 없음 → forbidden.
+-- 카탈로그를 볼 수 없는 사람이 남의 편집을 적용하지 않도록 표(0011)와 같은 권한을 요구한다.
 -- 업체 행 잠금이 같은 업체의 동시 적용을 한 줄로 세운다(순번 경쟁은 unique (tenant_id, seq)가 마지막으로 막는다).
 create function private.require_settings() returns uuid
 language plpgsql security definer set search_path = ''
@@ -138,7 +139,7 @@ begin
     raise exception 'forbidden';
   end if;
   select t.status into v_status from public.tenants t where t.id = v_tenant for update;
-  if v_status = 'suspended' or private.has_perm('settings') is not true then
+  if v_status = 'suspended' or private.can_read_pricing() is not true then
     raise exception 'forbidden';
   end if;
   return v_tenant;
@@ -230,7 +231,7 @@ grant execute on function public.price_list_publish() to authenticated;
 
 -- 적용하지 않은 변경 수: 지금 만들 문서와 최신 버전 문서(없으면 빈 문서)를 비교한다.
 --   여섯 배열마다 id 기준으로 한쪽에만 있거나 내용이 다른 요소 수. 요소는 같고 순서만 다르면 그 배열은 1건.
---   settings가 다르면 1건. settings 권한자만 부른다(중지 업체도 읽기는 된다).
+--   settings가 다르면 1건. 카탈로그 읽기 권한(settings+cost)이 있어야 부른다(중지 업체도 읽기는 된다).
 create function public.price_list_pending() returns integer
 language plpgsql stable security definer set search_path = ''
 as $$
@@ -239,7 +240,7 @@ declare
   v_cur jsonb;
   v_last jsonb;
 begin
-  if v_tenant is null or private.has_perm('settings') is not true then
+  if v_tenant is null or private.can_read_pricing() is not true then
     raise exception 'forbidden';
   end if;
   v_cur := private.price_doc(v_tenant);

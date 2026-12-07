@@ -68,6 +68,8 @@ select is((select count(*) from public.price_list_versions), 0::bigint, 'cost �
 select ok(not exists (
   select 1 from jsonb_array_elements(public.price_list_current() -> 'doc' -> 'products') e where e ? 'cost'
 ), 'cost 없는 설정 권한자의 현재 버전에도 원가 키가 없다');
+select throws_ok($$select public.price_list_pending()$$, 'P0001', 'forbidden', 'cost 없는 설정 권한자는 변경 수를 못 본다');
+select throws_ok($$select public.price_list_publish()$$, 'P0001', 'forbidden', 'cost 없는 설정 권한자는 적용하지 못한다');
 
 -- 3. 업체 밖 사람과 중지 업체
 select tests.as_user(current_setting('t.outsider')::uuid);
