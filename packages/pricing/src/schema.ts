@@ -72,6 +72,20 @@ export function parsePriceList(input: unknown): PriceList {
     if (UNSUPPORTED_UNITS.includes(rule.unit)) throw new PricingError('unsupported_rule', `${rule.id}: ${rule.unit}`)
   }
 
+  const unique = (kind: string, ids: string[]) => {
+    const seen = new Set<string>()
+    for (const i of ids) {
+      if (seen.has(i)) fail(`${kind}: duplicate id ${i}`)
+      seen.add(i)
+    }
+  }
+  unique('products', doc.products.map((p) => p.id))
+  unique('groups', doc.groups.map((g) => g.id))
+  unique('options', doc.options.map((o) => o.id))
+  unique('autoItems', doc.autoItems.map((a) => a.id))
+  unique('promos', doc.promos.map((p) => p.id))
+  unique('areas', doc.areas.map((a) => a.id))
+
   const groupIds = new Set(doc.groups.map((g) => g.id))
   const optionIds = new Set(doc.options.map((o) => o.id))
   const groupUnit = new Map(doc.groups.map((g) => [g.id, g.unit]))
@@ -81,11 +95,22 @@ export function parsePriceList(input: unknown): PriceList {
   }
   for (const o of doc.options) {
     if (!groupIds.has(o.groupId)) fail(`option ${o.id}: unknown group ${o.groupId}`)
-    if (groupUnit.get(o.groupId) === 'percent' && o.price > 100) fail(`option ${o.id}: percent over 100`)
+  }
+  // 비율 규칙은 금액·원가 모두 % 값이다.
+  const percentRules = [...doc.options.filter((o) => groupUnit.get(o.groupId) === 'percent'), ...doc.autoItems.filter((a) => a.unit === 'percent')]
+  for (const r of percentRules) {
+    if (r.price > 100 || (r.cost ?? 0) > 100) fail(`${r.id}: percent over 100`)
   }
   for (const p of doc.products) {
+    unique(`product ${p.id} groupIds`, p.groupIds)
     for (const g of p.groupIds) if (!groupIds.has(g)) fail(`product ${p.id}: unknown group ${g}`)
     for (const o of p.disabledOptionIds) if (!optionIds.has(o)) fail(`product ${p.id}: unknown option ${o}`)
+    // 필수 그룹은 이 상품에서 고를 수 있는 옵션이 하나는 있어야 한다.
+    for (const g of doc.groups) {
+      if (!g.required || !p.groupIds.includes(g.id)) continue
+      const usable = doc.options.some((o) => o.groupId === g.id && !p.disabledOptionIds.includes(o.id))
+      if (!usable) fail(`product ${p.id}: required group ${g.id} has no usable option`)
+    }
   }
 
   const checkWhen = (owner: string, w: When, allowSubtotal: boolean) => {

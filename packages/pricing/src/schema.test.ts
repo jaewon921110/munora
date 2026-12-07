@@ -50,6 +50,12 @@ describe('parsePriceList', () => {
       d.promos.push({ id: 'b', name: 'b', kind: 'percent', value: 50, when: always })
     }],
     ['version 2', (d) => { (d as { version: number }).version = 2 }],
+    ['옵션 id 중복', (d) => { d.options.push({ ...d.options[0] }) }],
+    ['그룹 id 중복', (d) => { d.groups.push({ ...d.groups[0] }) }],
+    ['상품 id 중복', (d) => { d.products.push({ ...d.products[0] }) }],
+    ['지역 id 중복', (d) => { d.areas.push({ ...d.areas[0] }) }],
+    ['상품 groupIds 중복', (d) => { d.products[0].groupIds = ['color', 'color'] }],
+    ['필수 그룹의 옵션을 상품에서 모두 끔', (d) => { d.products[0].disabledOptionIds = ['c1'] }],
   ])('거부: %s → invalid_doc', (_name, mutate) => {
     const d = valid()
     mutate(d)
@@ -60,6 +66,13 @@ describe('parsePriceList', () => {
     const d = valid()
     d.groups[0].unit = 'percent'
     d.options[0].price = 101
+    expect(codeOf(d)).toBe('invalid_doc')
+  })
+
+  it('비율 단위 옵션의 원가도 0~100(%)', () => {
+    const d = valid()
+    d.groups[0].unit = 'percent'
+    d.options[0] = { ...d.options[0], price: 10, cost: 30_000 }
     expect(codeOf(d)).toBe('invalid_doc')
   })
 

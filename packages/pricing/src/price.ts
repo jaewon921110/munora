@@ -1,5 +1,5 @@
 import { PricingError } from './errors'
-import type { PriceList, QtyBasis, RuleUnit, When } from './schema'
+import { parsePriceList, type PriceList, type QtyBasis, type RuleUnit, type When } from './schema'
 
 export interface Selection {
   productId: string
@@ -64,7 +64,6 @@ function checkInput(sel: Selection, ctx: Context): void {
 
 function quantityOf(rule: Rule, product: Product, ctx: Context): number {
   if (rule.unit === 'per_qty') return ctx.qty[rule.qtyBasis ?? 'leaves'] ?? product.leaves
-  if (rule.unit === 'per_length') return ctx.widthMm / 1000
   return 1
 }
 
@@ -94,6 +93,11 @@ function lineItems(doc: PriceList, sel: Selection, ctx: Context): { product: Pro
     const line: LineItem = { kind, refId, name, quantity: 1, amount: 0, cost: 0, costEstimated: rule.cost === undefined }
     if (rule.unit === 'percent') {
       percent.push({ line, rule })
+    } else if (rule.unit === 'per_length') {
+      // 정수 곱을 먼저 하고 한 번만 나눈다(500 × 1.001 같은 소수 오차 방지).
+      line.quantity = ctx.widthMm / 1000
+      line.amount = Math.round((rule.price * ctx.widthMm) / 1000)
+      line.cost = Math.round((costPrice * ctx.widthMm) / 1000)
     } else {
       const q = quantityOf(rule, product, ctx)
       line.quantity = q
@@ -107,6 +111,7 @@ function lineItems(doc: PriceList, sel: Selection, ctx: Context): { product: Pro
 
   const linked = new Set(product.groupIds)
   for (const [groupId, ids] of Object.entries(sel.options)) {
+    if (new Set(ids).size !== ids.length) invalid(`options.${groupId}: duplicate`)
     for (const optionId of ids) {
       const option = doc.options.find((o) => o.id === optionId)
       if (!option) throw new PricingError('unknown_option', optionId)
@@ -155,7 +160,8 @@ function lineItems(doc: PriceList, sel: Selection, ctx: Context): { product: Pro
   return { product, lines }
 }
 
-export function price(doc: PriceList, sel: Selection, ctx: Context): Quote {
+export function price(input: PriceList, sel: Selection, ctx: Context): Quote {
+  const doc = parsePriceList(input) // 저장된 문서도 믿지 않는다
   checkInput(sel, ctx)
   const { product, lines: items } = lineItems(doc, sel, ctx)
   const subtotal = items.reduce((s, i) => s + i.amount, 0)
@@ -186,5 +192,8 @@ export function price(doc: PriceList, sel: Selection, ctx: Context): Quote {
   if (subtotal > 0 && ((-promoTotal + discount) / subtotal) * 100 > discountWarnPct) {
     warnings.push({ code: 'discount_over_threshold' })
   }
-  return { items, subtotal, promos, promoTotal, discount, supply, vat, total: supply + vat, cost, warnings }
+  const total = supply + vat
+  const money = [subtotal, cost, total, ...items.flatMap((i) => [i.amount, i.cost])]
+  if (!money.every(Number.isSafeInteger)) invalid('amount over safe integer')
+  return { items, subtotal, promos, promoTotal, discount, supply, vat, total, cost, warnings }
 }

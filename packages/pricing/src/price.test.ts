@@ -192,3 +192,28 @@ describe('price: 프로모션·할인·부가세', () => {
     expect(over(20)).toBe(false)
   })
 })
+
+describe('price: 최종 리뷰 수정', () => {
+  it('복수 선택에 같은 옵션을 두 번 넣으면 invalid_input', () => {
+    expect(codeOf(() => price(doc(), sel({ glass: ['g1', 'g1'] }), ctx()))).toBe('invalid_input')
+  })
+
+  it('길이당: 정수로 곱한 뒤 한 번 반올림(500원 × 1001mm = 501)', () => {
+    const d = doc()
+    const rail = d.options.find((o) => o.id === 'e4')
+    if (rail) Object.assign(rail, { price: 500, cost: 300 })
+    const q = price(d, sel({ rail: ['e4'] }), ctx({ widthMm: 1001 }))
+    expect(q.items.find((i) => i.refId === 'e4')).toMatchObject({ amount: 501, cost: 300 })
+  })
+
+  it('금액이 안전한 정수를 넘으면 invalid_input', () => {
+    const big = sel({}, { custom: [{ name: '큰 금액', qty: 2, price: 9e15 }] })
+    expect(codeOf(() => price(doc(), big, ctx()))).toBe('invalid_input')
+  })
+
+  it('검증하지 않은 문서도 price가 검사한다', () => {
+    const d = doc()
+    d.products[0].groupIds = ['color', 'color']
+    expect(codeOf(() => price(d, sel(), ctx()))).toBe('invalid_doc')
+  })
+})
