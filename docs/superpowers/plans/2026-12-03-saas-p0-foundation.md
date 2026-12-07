@@ -246,8 +246,8 @@ doorflow/
 - Consumes: Task 9의 CI, 마이그레이션 4개, 웹 빌드.
 - Produces: 스테이징에서 동작하는 로그인·초대 가입. 완료 보고서(통과한 시험 수, 스테이징 URL).
 
-- [ ] **Step 1: 사용자 작업** — 사용자에게 안내: Supabase 스테이징 프로젝트 생성, Cloudflare Pages 프로젝트 생성(Git 연동, 빌드 `pnpm -F @munora/web build`, 출력 `apps/web/dist`, 환경 변수 `VITE_SUPABASE_URL`·`VITE_SUPABASE_ANON_KEY`). 비밀번호·키는 사용자가 직접 입력하고 저에게 전달하지 않는다(공개 URL과 anon 키만 필요).
-- [ ] **Step 2: 승인 요청** — `supabase link` 후 `supabase db push --dry-run` 출력을 보여 주고, 승인을 받은 뒤 `supabase db push`(스테이징).
-- [ ] **Step 3: 플랫폼 운영자 등록** — 사용자가 스테이징에서 본인 계정을 가입한 뒤, 승인 하에 그 사용자 id를 `platform_admins`에 넣는 SQL 한 줄을 사용자가 SQL 에디터에서 실행(저는 로그인하지 않는다).
-- [ ] **Step 4: 종단 확인** — 사용자의 로그인된 브라우저에서 `tenant:create`로 만든 링크로 가입 → 홈에 업체 이름·역할 표시 → 같은 링크 재사용이 거부되는 것을 확인.
-- [ ] **Step 5: 완료 기준 점검** — 격리 시험 자동 통과(CI 초록), 스테이징 배포 확인, 독립 리뷰(코드·보안) 결과 반영 후 병합. 병합·운영 반영은 사용자 승인 뒤.
+- [x] **Step 1: 사용자 작업** — 사용자에게 안내: Supabase 스테이징 프로젝트 생성, Cloudflare Pages 프로젝트 생성(Git 연동, 빌드 `pnpm -F @munora/web build`, 출력 `apps/web/dist`, 환경 변수 `VITE_SUPABASE_URL`·`VITE_SUPABASE_ANON_KEY`). 비밀번호·키는 사용자가 직접 입력하고 저에게 전달하지 않는다(공개 URL과 anon 키만 필요).
+- [x] **Step 2: 승인 요청** — `supabase link` 후 `supabase db push --dry-run` 출력을 보여 주고, 승인을 받은 뒤 `supabase db push`(스테이징).
+- [x] **Step 3: 플랫폼 운영자 등록** — 사용자가 스테이징에서 본인 계정을 가입한 뒤, 승인 하에 그 사용자 id를 `platform_admins`에 넣는 SQL 한 줄을 사용자가 SQL 에디터에서 실행(저는 로그인하지 않는다).
+- [x] **Step 4: 종단 확인** — 사용자의 로그인된 브라우저에서 `tenant:create`로 만든 링크로 가입 → 홈에 업체 이름·역할 표시 → 같은 링크 재사용이 거부되는 것을 확인.
+- [x] **Step 5: 완료 기준 점검** — 격리 시험 자동 통과(CI 초록), 스테이징 배포 확인, 독립 리뷰(코드·보안) 결과 반영 후 병합. 병합·운영 반영은 사용자 승인 뒤.
