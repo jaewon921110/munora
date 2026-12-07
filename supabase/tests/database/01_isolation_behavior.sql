@@ -59,7 +59,7 @@ begin
     perform tests.as_service();
     select f.prepare_sql, f.insert_sql into v_prep, v_ins from tests.fixtures f where f.table_name = v_name;
 
-    if v_prep is null then v_uid := null; else execute v_prep into v_uid; end if;
+    if v_prep is null then v_uid := null; else execute format(v_prep, p_a) into v_uid; end if;
     execute format('select count(*) from public.%I where tenant_id = %L', v_name, p_a) into v_before;
     execute format(v_ins, p_a, v_uid);
     execute format('select count(*) from public.%I where tenant_id = %L', v_name, p_a) into v_base_a;
@@ -68,11 +68,11 @@ begin
     return next;
 
     -- service 역할: B 소유 행(사용자 B가 자기 업체 행을 볼 수 있는지 확인하는 용도)
-    if v_prep is null then v_uid := null; else execute v_prep into v_uid; end if;
+    if v_prep is null then v_uid := null; else execute format(v_prep, p_b) into v_uid; end if;
     execute format(v_ins, p_b, v_uid);
 
     -- service 역할: 공격에 쓸 사용자 id 준비
-    if v_prep is null then v_uid := null; else execute v_prep into v_uid; end if;
+    if v_prep is null then v_uid := null; else execute format(v_prep, p_a) into v_uid; end if;
 
     -- 사용자 B(authenticated)로 전환
     perform tests.as_user(p_ub);
