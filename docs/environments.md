@@ -5,7 +5,7 @@
 | 환경 | Supabase 프로젝트 이름 | 반영 방법 | 승인 규칙 |
 |---|---|---|---|
 | 로컬 | `munora` (`supabase/config.toml`의 `project_id`) | `pnpm db:start` 후 `pnpm db:reset`으로 마이그레이션·시드 적용 | 승인 없이 자유롭게 반영 |
-| 스테이징 | `munora` (ref `umlmcipmxacnjrxnlgvo`) | `supabase link` 후 `supabase db push --remote` (아래 3절) | DB 변경 때마다 사용자의 새 승인 필요 |
+| 스테이징 | `munora` (ref `umlmcipmxacnjrxnlgvo`), 웹 `https://munora-eei.pages.dev` (Pages 프로젝트 `munora`) | `supabase link` 후 `supabase db push --remote` (아래 3절) | DB 변경 때마다 사용자의 새 승인 필요 |
 | 운영 | 아직 없음. 스테이징 프로젝트 `munora`를 나중에 운영으로 전환한다(2026-12-07 결정) | 스테이징 검증 후 같은 절차 | DB 변경·배포 때마다 사용자의 새 승인 필요 |
 
 - `munora`를 운영으로 전환하기 전에 스테이징에서 만든 시험 계정·업체·초대·감사 기록을 정리하고, 이 표를 고친다. 전환 뒤에는 별도의 스테이징이 없으므로 스키마 변경은 로컬과 CI에서 검증한다.
@@ -72,5 +72,6 @@
 - 프로젝트 루트: 저장소 루트(pnpm 워크스페이스이므로 루트에서 설치한다)
 - 빌드 명령: `pnpm -F @munora/web build`
 - 빌드 출력 디렉터리: `apps/web/dist`
-- 환경 변수: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (2절)
+- 환경 변수: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (2절), 빌드 도구 버전 `NODE_VERSION=22`, `PNPM_VERSION=12.25.1`. Pages 기본값은 Node 18·pnpm 10이라 반드시 넣는다. `PNPM_VERSION`은 `package.json`의 `packageManager`와 맞춘다.
+- Supabase Auth URL 설정: Site URL은 Pages 주소, Redirect URLs에 `<Pages 주소>/**`.
 - 스테이징 배포 뒤 확인: 주소창에 `/invite/<토큰>`, `/login`, `/no-membership`을 직접 열고 새로고침했을 때 모두 `index.html`(앱 화면)이 돌아오는지 본다. 404가 나오면 배포를 운영으로 넘기지 말고 SPA 대체 경로 설정을 추가한 뒤 다시 확인한다.
