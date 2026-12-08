@@ -126,3 +126,10 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   $p$select tests.make_consult(%1$L)$p$,
   $i$insert into public.quotes (tenant_id, consult_id, price_list_version_id, input, created_by) values (%1$L, %2$L, tests.ensure_price_version(%1$L), '{"doors":[],"areaId":null,"custom":[],"discountPct":0}', gen_random_uuid())$i$
 );
+
+-- 견적안 원가(0016): 견적안의 입력 직접 입력 길이와 같은 배열. 빈 견적안(직접 입력 0개)으로 넣는다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'quote_costs',
+  $p$select tests.make_quote(%1$L)$p$,
+  $i$insert into public.quote_costs (tenant_id, quote_id, custom) values (%1$L, %2$L, '[]')$i$
+);
