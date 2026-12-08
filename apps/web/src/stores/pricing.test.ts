@@ -171,7 +171,7 @@ describe('usePricing', () => {
 
     expect(store.products[0].price).toBe(1_000_000)
     expect(store.status['products:p1']).toBe('error')
-    expect(store.announce).toBe('입력값이 허용 범위를 벗어났습니다.')
+    expect(store.alertText).toBe('입력값이 허용 범위를 벗어났습니다.')
   })
 
   it('적용은 진행 중인 저장이 끝난 뒤에 부른다', async () => {
@@ -377,6 +377,68 @@ describe('usePricing', () => {
 
     vi.advanceTimersByTime(100)
     expect(store.announce).toBe('저장했습니다.')
+  })
+
+  it('실패 알림은 alertText로 가고 뒤이은 성공이 지우지 않는다', async () => {
+    const store = await setup({ products: [P1] })
+    h.exec.mockResolvedValueOnce({ data: null, error: { code: '23514' } })
+    await expect(store.update('products', 'p1', { price: 1 })).resolves.toBe(false)
+    expect(store.alertText).toBe('입력값이 허용 범위를 벗어났습니다.')
+
+    vi.useFakeTimers()
+    await expect(store.update('products', 'p1', { price: 2 })).resolves.toBe(true)
+    store.say('저장했습니다.')
+    vi.advanceTimersByTime(100)
+
+    expect(store.announce).toBe('저장했습니다.')
+    expect(store.alertText).toBe('입력값이 허용 범위를 벗어났습니다.')
+    vi.useRealTimers()
+  })
+
+  it('같은 실패가 두 번이면 alertText를 비웠다가 다시 적는다', async () => {
+    const store = await setup({ products: [P1] })
+    const message = '입력값이 허용 범위를 벗어났습니다.'
+    h.exec.mockResolvedValueOnce({ data: null, error: { code: '23514' } })
+    await store.update('products', 'p1', { price: 1 })
+    expect(store.alertText).toBe(message)
+
+    h.exec.mockResolvedValueOnce({ data: null, error: { code: '23514' } })
+    vi.useFakeTimers()
+    await expect(store.update('products', 'p1', { price: 1 })).resolves.toBe(false)
+    expect(store.alertText).toBe('')
+
+    vi.advanceTimersByTime(100)
+    expect(store.alertText).toBe(message)
+    vi.useRealTimers()
+  })
+
+  it('쓰기가 성공하면 적용 실패 알림이 사라진다', async () => {
+    const store = await setup({ products: [P1], option_groups: [G1] })
+    h.rpcResult.price_list_publish = { data: null, error: { message: 'required group empty', details: 'p1 g1' } }
+    await expect(store.publish()).resolves.toBe(false)
+    expect(store.publishError).not.toBe('')
+
+    h.exec.mockResolvedValueOnce({ data: null, error: { code: '23514' } })
+    await store.update('products', 'p1', { price: 1 })
+    expect(store.publishError).not.toBe('')
+
+    await expect(store.update('products', 'p1', { price: 2 })).resolves.toBe(true)
+    expect(store.publishError).toBe('')
+  })
+
+  it('설정 행이 이미 있으면 insert 23505 뒤 update하고 다시 읽는다', async () => {
+    const store = await setup({})
+    expect(store.settings).toBeNull()
+    h.exec
+      .mockResolvedValueOnce({ data: null, error: { code: '23505' } })
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: { ...SETTINGS_ROW, max_discount_pct: 40 }, error: null })
+
+    await expect(store.saveSettings({ max_discount_pct: 40 })).resolves.toBe(true)
+
+    expect(h.update).toHaveBeenCalledWith({ max_discount_pct: 40 })
+    expect(store.settings?.max_discount_pct).toBe(40)
+    expect(store.alertText).toBe('')
   })
 
   it('사용자가 바뀌면 비운다', async () => {

@@ -121,6 +121,12 @@ onMounted(() => {
     >
       {{ statusText }}
     </div>
+    <div
+      role="alert"
+      class="sr-only"
+    >
+      {{ store.alertText }}
+    </div>
 
     <div
       class="catalog-tabs"
