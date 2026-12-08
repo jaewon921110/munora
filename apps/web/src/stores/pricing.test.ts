@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   update: vi.fn(),
   insert: vi.fn(),
   eq: vi.fn(),
+  order: vi.fn(),
   // 모든 표 읽기·쓰기의 마지막 단계. 테스트가 결과를 바꿔 끼울 수 있다.
   exec: vi.fn(),
   listeners: new Set<AuthListener>(),
@@ -81,7 +82,10 @@ function builder(table: string, op: string, args: unknown[]) {
       h.eq(col, val)
       return c
     },
-    order: () => c,
+    order: (col: string) => {
+      h.order(col)
+      return c
+    },
     select: () => c,
     single: () => h.exec(table, op, args, 'single'),
     maybeSingle: () => h.exec(table, op, args, 'maybeSingle'),
@@ -175,10 +179,17 @@ describe('usePricing', () => {
     h.exec.mockReturnValueOnce(later({ data: null, error: null }, 20))
 
     const saving = store.update('options', 'o1', { price: 10 })
+    // 줄에 선 저장도 대기 중에 '저장 중'이고, 적용 버튼은 바로 잠긴다
+    expect(store.status['options:o1']).toBe('saving')
     const publishing = store.publish()
-    await Promise.all([saving, publishing])
+    expect(store.publishing).toBe(true)
+    expect(await store.publish()).toBe(false)
+    await publishing
+    await saving
 
     expect(h.log.indexOf('update:options')).toBeLessThan(h.log.indexOf('rpc:price_list_publish'))
+    expect(h.log.filter((line) => line === 'rpc:price_list_publish')).toHaveLength(1)
+    expect(store.publishing).toBe(false)
   })
 
   it('적용 실패는 항목 이름이 붙은 문구', async () => {
@@ -316,6 +327,8 @@ describe('usePricing', () => {
     expect(store.pending).toBe(4)
     expect(store.published).toEqual(doc)
     expect(store.products).toHaveLength(1)
+    // 표 여섯 개는 sort_order, id 순으로 읽는다
+    expect(h.order.mock.calls.slice(0, 2)).toEqual([['sort_order'], ['id']])
   })
 
   it('사용자가 바뀌면 비운다', async () => {

@@ -265,9 +265,10 @@ export const usePricing = defineStore('pricing', () => {
   function queued(key: string | null, action: () => Promise<boolean>): Promise<boolean> {
     if (readonly.value) return Promise.resolve(false)
     const mine = epoch
+    // 대기 중에도 '저장 중'으로 보이도록 줄에 넣을 때 표시한다
+    if (key !== null) status.value[key] = 'saving'
     return enqueue(async () => {
       if (mine !== epoch) return false
-      if (key !== null) status.value[key] = 'saving'
       let changed: boolean
       try {
         changed = await action()
@@ -468,12 +469,16 @@ export const usePricing = defineStore('pricing', () => {
 
   // 대기열이 빈 뒤 적용한다. 적용도 대기열에 있으므로 쓰기와 겹치지 않는다.
   function publish(): Promise<boolean> {
-    if (readonly.value) return Promise.resolve(false)
+    // 적용 중에 또 누르면 두 번째 요청을 만들지 않는다
+    if (readonly.value || publishing.value) return Promise.resolve(false)
     const mine = epoch
     publishError.value = ''
+    publishing.value = true
     return enqueue(async () => {
-      if (mine !== epoch || readonly.value) return false
-      publishing.value = true
+      if (mine !== epoch || readonly.value) {
+        if (mine === epoch) publishing.value = false
+        return false
+      }
       try {
         const { error } = await supabase.rpc('price_list_publish')
         if (error) {
