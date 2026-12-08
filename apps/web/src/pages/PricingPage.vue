@@ -24,8 +24,16 @@ const barText = computed(() => {
 // 낭독 줄은 한 곳뿐이다. 불러오는 중이면 그 문구, 아니면 스토어가 정한 결과 문구.
 const statusText = computed(() => (store.loading ? UI.pricing.loading : store.announce))
 
-// 0건이거나 읽기 전용이면 끈다. 번호를 모르는 경우(null)는 켜 둔다.
-const publishOff = computed(() => store.readonly || store.pending === 0)
+// 0건이거나 읽기 전용이거나 적용 중이면 끈다. 번호를 모르는 경우(null)는 켜 둔다.
+const publishOff = computed(() => store.readonly || store.pending === 0 || store.publishing)
+
+// 같은 문구를 다시 알리려면 먼저 비우고, DOM이 갱신된 뒤에 다시 적는다.
+function announce(text: string): void {
+  store.announce = ''
+  void nextTick().then(() => {
+    store.announce = text
+  })
+}
 
 async function publish(): Promise<void> {
   if (publishOff.value) return
@@ -34,7 +42,7 @@ async function publish(): Promise<void> {
   if (!window.confirm(question)) return
   const ok = await store.publish()
   if (!ok) return
-  store.announce = store.publishedSeq === null ? UI.pricing.publishedNoSeq : UI.pricing.published(store.publishedSeq)
+  announce(store.publishedSeq === null ? UI.pricing.publishedNoSeq : UI.pricing.published(store.publishedSeq))
 }
 
 // 탭 목록: 로빙 tabindex, 화살표·Home·End로 옮긴다(자동 활성화).
@@ -433,6 +441,11 @@ html {
   display: grid;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.narrow-check.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
 }
 
 .narrow-field {

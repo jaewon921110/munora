@@ -79,9 +79,17 @@ function statusClass(id: string): string {
   return store.status[`products:${id}`] === 'error' ? 'save-state error' : 'save-state'
 }
 
-// 저장 성공은 화면 전체 상태 줄에 한 번만 알린다. 실패는 스토어가 알린다.
+// 같은 문구를 다시 알리려면 먼저 비우고, DOM이 갱신된 뒤에 다시 적는다(낭독 줄은 바뀔 때만 읽는다).
+function announce(text: string): void {
+  store.announce = ''
+  void nextTick().then(() => {
+    store.announce = text
+  })
+}
+
+// 저장 성공은 화면 전체 상태 줄에 알린다. 실패는 스토어가 알린다.
 function done(ok: boolean): boolean {
-  if (ok) store.announce = UI.pricing.saveDone
+  if (ok) announce(UI.pricing.saveDone)
   return ok
 }
 
@@ -128,7 +136,7 @@ async function move(p: ProductRow, dir: -1 | 1): Promise<void> {
   // 같은 버튼에 포커스를 되돌린다(행이 옮겨져도 버튼은 같다)
   await nextTick()
   if (ok) document.getElementById(`product-${dir < 0 ? 'up' : 'down'}-${p.id}`)?.focus()
-  if (ok) store.announce = UI.pricing.saveDone
+  if (ok) announce(UI.pricing.saveDone)
 }
 
 function atEnd(idx: number, dir: -1 | 1): boolean {
@@ -162,7 +170,7 @@ async function removeProduct(p: ProductRow): Promise<void> {
   const next = store.products[idx] ?? store.products[idx - 1]
   if (next !== undefined) document.getElementById(`product-name-${next.id}`)?.focus()
   else document.getElementById('product-add')?.focus()
-  store.announce = UI.pricing.saveDone
+  announce(UI.pricing.saveDone)
 }
 
 function toggleOpen(id: string): void {
@@ -382,8 +390,12 @@ function expandId(id: string): string {
                     :id="`err-${p.id}-leaves`"
                     class="field-error"
                   >{{ errors[`${p.id}-leaves`] }}</span>
+                  <span
+                    v-if="isChanged(p.id, 'leaves')"
+                    class="sr-only"
+                  >{{ UI.pricing.changedSr }}</span>
                 </td>
-                <td>
+                <td :class="{ changed: isChanged(p.id, 'auto') }">
                   <input
                     type="checkbox"
                     :checked="p.auto"
@@ -391,8 +403,12 @@ function expandId(id: string): string {
                     :disabled="store.readonly"
                     @change="setFlag(p, 'auto', $event)"
                   >
+                  <span
+                    v-if="isChanged(p.id, 'auto')"
+                    class="sr-only"
+                  >{{ UI.pricing.changedSr }}</span>
                 </td>
-                <td>
+                <td :class="{ changed: isChanged(p.id, 'hidden') }">
                   <input
                     type="checkbox"
                     :checked="p.hidden"
@@ -400,6 +416,10 @@ function expandId(id: string): string {
                     :disabled="store.readonly"
                     @change="setFlag(p, 'hidden', $event)"
                   >
+                  <span
+                    v-if="isChanged(p.id, 'hidden')"
+                    class="sr-only"
+                  >{{ UI.pricing.changedSr }}</span>
                 </td>
                 <td>
                   <span
@@ -463,8 +483,19 @@ function expandId(id: string): string {
                       allow-empty
                       :changed="isChanged(p.id, 'cost')"
                       :disabled="store.readonly"
+                      :aria-describedby="p.cost === null ? `cost-hint-${p.id}` : undefined"
                       @commit="(v) => saveField(p.id, { cost: v })"
                     />
+                    <span
+                      v-if="p.cost === null"
+                      class="estimate"
+                      aria-hidden="true"
+                    >{{ UI.pricing.estimate }}</span>
+                    <span
+                      v-if="p.cost === null"
+                      :id="`cost-hint-${p.id}`"
+                      class="sr-only"
+                    >{{ UI.pricing.estimateHint }}</span>
                   </div>
                   <div class="narrow-field">
                     <span class="field-name">{{ UI.pricing.colLeaves }}</span>
@@ -476,11 +507,24 @@ function expandId(id: string): string {
                       :value="p.leaves"
                       :aria-label="`${p.name} ${UI.pricing.colLeaves}`"
                       :aria-invalid="errors[`${p.id}-leaves`] ? 'true' : undefined"
+                      :aria-describedby="errors[`${p.id}-leaves`] ? `err-${p.id}-leaves` : undefined"
                       :disabled="store.readonly"
                       @change="onLeaves(p, $event)"
                     >
+                    <span
+                      v-if="errors[`${p.id}-leaves`]"
+                      :id="`err-${p.id}-leaves`"
+                      class="field-error"
+                    >{{ errors[`${p.id}-leaves`] }}</span>
+                    <span
+                      v-if="isChanged(p.id, 'leaves')"
+                      class="sr-only"
+                    >{{ UI.pricing.changedSr }}</span>
                   </div>
-                  <label class="narrow-check">
+                  <label
+                    class="narrow-check"
+                    :class="{ changed: isChanged(p.id, 'auto') }"
+                  >
                     <input
                       type="checkbox"
                       :checked="p.auto"
@@ -488,8 +532,15 @@ function expandId(id: string): string {
                       @change="setFlag(p, 'auto', $event)"
                     >
                     {{ UI.pricing.colAuto }}
+                    <span
+                      v-if="isChanged(p.id, 'auto')"
+                      class="sr-only"
+                    >{{ UI.pricing.changedSr }}</span>
                   </label>
-                  <label class="narrow-check">
+                  <label
+                    class="narrow-check"
+                    :class="{ changed: isChanged(p.id, 'hidden') }"
+                  >
                     <input
                       type="checkbox"
                       :checked="p.hidden"
@@ -497,6 +548,10 @@ function expandId(id: string): string {
                       @change="setFlag(p, 'hidden', $event)"
                     >
                     {{ UI.pricing.colHidden }}
+                    <span
+                      v-if="isChanged(p.id, 'hidden')"
+                      class="sr-only"
+                    >{{ UI.pricing.changedSr }}</span>
                   </label>
                   <span :class="statusClass(p.id)">{{ statusOf(p.id) }}</span>
                   <button
