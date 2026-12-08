@@ -93,9 +93,10 @@ create policy quote_signature_costs_select on public.quote_signature_costs
     )
   );
 
--- 표 권한: 읽기만 연다
-revoke all on public.quote_signatures, public.quote_signature_costs from public, anon, authenticated;
-grant select on public.quote_signatures, public.quote_signature_costs to authenticated;
+-- 표 권한: 읽기만 연다. service_role도 직접 쓰지 못한다(쓰기는 quote_sign_commit만, 정의자 권한으로).
+-- service_role은 Edge Function이 서명본을 읽도록 select만 받는다.
+revoke all on public.quote_signatures, public.quote_signature_costs from public, anon, authenticated, service_role;
+grant select on public.quote_signatures, public.quote_signature_costs to authenticated, service_role;
 
 -- 감사 기록을 명시한 사용자로 남긴다. 서명 함수 안에서만 부르므로 API 역할에는 열지 않는다.
 create function private.audit_as(p_actor uuid, p_tenant uuid, p_action text, p_entity text, p_entity_id text, p_detail jsonb)
@@ -165,7 +166,7 @@ begin
   end if;
 
   -- 6. 초안이어야 하고 버전이 맞아야 한다(서명 뒤 두 번째 서명은 여기서 막힌다)
-  if v_quote.status <> 'draft' or v_quote.version <> p_quote_version then
+  if v_quote.status <> 'draft' or v_quote.version is distinct from p_quote_version then
     raise exception 'conflict';
   end if;
 

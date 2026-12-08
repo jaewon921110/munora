@@ -2,6 +2,7 @@
 -- 아래 price-doc 구간의 JSON은 packages/pricing/src/db-doc.test.ts가 읽어 엔진(parsePriceList·price)으로도 검사한다.
 begin;
 select no_plan();
+set local client_min_messages = warning;
 
 -- 0. 시험 데이터 (세션 postgres 역할, 고정 id)
 select set_config('t.owner', tests.make_user('pl-owner@pl.test')::text, true);

@@ -1,6 +1,7 @@
 -- 서명본(추가 전용)과 서버 전용 서명 함수 (0017)
 begin;
 select no_plan();
+set local client_min_messages = warning;
 
 -- 0. 시험 데이터 (세션 postgres 역할). 서명은 상담 구성원 중 sign 권한이 있는 counselor가 한다.
 select set_config('t.owner', tests.make_user('sign-owner@sign.test')::text, true);
@@ -53,7 +54,15 @@ as $$
                                   '<html></html>', '{"name":"아네모네"}'::jsonb)
 $$;
 
--- 1. 실행 권한
+-- 1. 실행 권한과 표 권한
+select ok(not has_table_privilege('service_role', 'public.quote_signatures', 'INSERT'), 'service_role은 서명본을 직접 넣지 못한다');
+select ok(not has_table_privilege('service_role', 'public.quote_signatures', 'UPDATE'), 'service_role은 서명본을 직접 고치지 못한다');
+select ok(not has_table_privilege('service_role', 'public.quote_signatures', 'DELETE'), 'service_role은 서명본을 직접 지우지 못한다');
+select ok(not has_table_privilege('service_role', 'public.quote_signature_costs', 'INSERT'), 'service_role은 서명 원가를 직접 넣지 못한다');
+select ok(not has_table_privilege('service_role', 'public.quote_signature_costs', 'UPDATE'), 'service_role은 서명 원가를 직접 고치지 못한다');
+select ok(not has_table_privilege('service_role', 'public.quote_signature_costs', 'DELETE'), 'service_role은 서명 원가를 직접 지우지 못한다');
+select ok(has_table_privilege('service_role', 'public.quote_signatures', 'SELECT'), 'service_role은 서명본을 읽는다(Edge Function)');
+select ok(has_table_privilege('service_role', 'public.quote_signature_costs', 'SELECT'), 'service_role은 서명 원가를 읽는다(Edge Function)');
 select ok(not has_function_privilege('authenticated', 'public.quote_sign_commit(uuid,uuid,integer,text,text,jsonb,jsonb,text,jsonb)', 'execute'), 'authenticated는 서명 함수를 못 부른다');
 select ok(not has_function_privilege('anon', 'public.quote_sign_commit(uuid,uuid,integer,text,text,jsonb,jsonb,text,jsonb)', 'execute'), 'anon도 못 부른다');
 select ok(has_function_privilege('service_role', 'public.quote_sign_commit(uuid,uuid,integer,text,text,jsonb,jsonb,text,jsonb)', 'execute'), 'service_role은 부른다');
@@ -79,6 +88,9 @@ select throws_ok(
 select throws_ok(
   $$select pg_temp.sign(current_setting('t.c1')::uuid, current_setting('t.q')::uuid, 2)$$,
   'P0001', 'conflict', '오래된 version');
+select throws_ok(
+  $$select pg_temp.sign(current_setting('t.c1')::uuid, current_setting('t.q')::uuid, null::integer)$$,
+  'P0001', 'conflict', 'version이 null이면 거부');
 select throws_ok(
   $$select pg_temp.sign(current_setting('t.c1')::uuid, current_setting('t.z')::uuid, 1)$$,
   'P0001', 'invalid_input', '문 없는 견적안');
