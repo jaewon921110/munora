@@ -123,10 +123,9 @@ onMounted(() => {
     </div>
     <div
       role="alert"
-      class="sr-only"
-    >
-      {{ store.alertText }}
-    </div>
+      class="alert"
+      v-text="store.alertText"
+    />
 
     <div
       class="catalog-tabs"
