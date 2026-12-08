@@ -35,23 +35,48 @@ create table public.quote_costs (
   foreign key (tenant_id, quote_id) references public.quotes (tenant_id, id) on delete cascade
 );
 
--- 원가 행 쓰기 전 검사: 견적안이 초안이어야 하고(서명 후 고정), 길이가 직접 입력과 같아야 한다.
--- 견적안이 없으면 외래키가 거부하므로 여기서는 넘긴다. 정의자 권한이라 호출자의 견적안 보기 범위와 무관하다.
+-- 원가 행 쓰기 전 검사: 상담이 종료되지 않았고(판정 5), 견적안이 초안이어야 하며(서명 후 고정),
+-- 길이가 직접 입력과 같아야 한다. 정의자 권한이라 RLS보다 먼저 돈다. 그래서 API 호출자는
+-- 원가 권한과 상담 쓰기 범위가 없으면 상태를 알려주지 않고 그냥 넘긴다(RLS가 42501로 거부).
+-- auth.uid()가 null인 경로(서비스·시험)와 재견적의 복사(정의자 호출)는 검사를 그대로 한다.
+-- 재견적 복사: 호출자가 원가 권한이 없어도 복사는 성공한다(정의자 호출이고 원본 행은 이미 검사를 통과했다).
 create function private.quote_costs_guard() returns trigger
 language plpgsql security definer set search_path = ''
 as $$
 declare
   v_status text;
   v_input jsonb;
+  v_consult uuid;
+  v_cstatus text;
+  v_deleted timestamptz;
 begin
-  select q.status, q.input into v_status, v_input
+  select q.status, q.input, q.consult_id into v_status, v_input, v_consult
   from public.quotes q
   where q.tenant_id = new.tenant_id and q.id = new.quote_id;
+  if not found then
+    new.updated_at := now();
+    return new;  -- 견적안이 없으면 외래키가 거부한다
+  end if;
 
-  if v_status is not null and v_status <> 'draft' then
+  if auth.uid() is not null and not (
+    coalesce(private.has_perm('cost'), false)
+    and private.my_consult_writable(new.tenant_id, v_consult)
+  ) then
+    new.updated_at := now();
+    return new;  -- RLS WITH CHECK가 42501로 거부한다(상태를 드러내지 않는다)
+  end if;
+
+  select c.status, c.deleted_at into v_cstatus, v_deleted
+  from public.consults c
+  where c.tenant_id = new.tenant_id and c.id = v_consult;
+  if v_cstatus = 'closed' or v_deleted is not null then
+    raise exception 'consult_closed';
+  end if;
+
+  if v_status <> 'draft' then
     raise exception 'quote_signed';
   end if;
-  if v_status is not null and jsonb_typeof(new.custom) = 'array'
+  if jsonb_typeof(new.custom) = 'array'
      and jsonb_array_length(new.custom) <> jsonb_array_length(v_input -> 'custom') then
     raise exception 'invalid_input';
   end if;
@@ -188,7 +213,8 @@ $$;
 
 -- 함수 권한: 재견적만 authenticated에 열고, 원가 모양 검사는 CHECK가 부르므로 authenticated에 연다.
 -- 트리거 함수는 아무에게도 열지 않는다(트리거 실행에는 EXECUTE가 필요 없다).
-revoke all on function private.valid_quote_costs(jsonb), private.quote_costs_guard(), private.quotes_custom_changed(),
-  public.quote_requote(uuid) from public, anon, authenticated;
+revoke all on function private.valid_quote_costs(jsonb), private.quote_costs_guard(), private.quotes_custom_changed()
+  from public, anon, authenticated;
+revoke all on function public.quote_requote(uuid) from public, anon, authenticated, service_role;
 grant execute on function private.valid_quote_costs(jsonb) to authenticated;
 grant execute on function public.quote_requote(uuid) to authenticated;
