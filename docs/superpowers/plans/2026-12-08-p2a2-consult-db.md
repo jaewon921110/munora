@@ -515,4 +515,7 @@ git commit -m "feat(db): 상담 종료·재개·삭제 RPC"
 
 - p2a-3: 서명 Edge Function은 서버 키로 `quotes`·`quote_costs`·`price_list_versions`(원가 포함)·`tenant_profiles`를 읽고, `quote_costs.custom`을 순서대로 `input.custom[i].cost`에 넣어 `priceQuote`를 계산한다(길이가 다르면 원가 없이). 사용자 권한·보기 범위는 사용자 JWT로 먼저 확인한 뒤 `quote_sign_commit`이 다시 확인한다. 오류 코드 → HTTP: `forbidden` 403, `not_found` 404, `conflict`·`consult_closed` 409, `invalid_input`·23514 400.
 - p2a-4: 견적안·상담 수정은 `.eq('version', v)`로 보내고 0행이면 "다른 사람이 먼저 고쳤습니다". 직접 입력을 고친 뒤 원가 권한자는 `quote_costs`를 다시 저장한다. 고정 가격표 버전은 `price_list_version_for_quote`, 최신은 `price_list_current`.
-- 스테이징 반영(0014~0018)은 사용자 승인 뒤.
+- 견적서 HTML(doc_html)에는 원가가 절대 들어가면 안 된다(서명본은 view_all 구성원도 읽는다). Edge 시험으로 확인.
+- quote_costs 행이 없거나 길이가 input.custom과 다르면 서명을 거부할지(원가 없이 서명할지) p2a-3에서 정하고, 거부라면 오류 코드 'costs_missing'을 쓴다. quote_sign_commit이 quote_costs를 직접 읽어 p_costs와 맞출지도 p2a-3에서 판단(최종 리뷰 I3).
+- 원가 권한 없는 구성원에게는 가격표 문서의 costEstimatePct가 0으로 온다(추정 원가 0). 원가 권한 없는 화면은 원가·마진을 표시하지 않는다.
+- 스테이징 반영(0014~0019)은 사용자 승인 뒤.
