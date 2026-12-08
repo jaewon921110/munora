@@ -108,6 +108,8 @@ export const usePricing = defineStore('pricing', () => {
   const disabled = ref<{ product_id: string; option_id: string }[]>([])
   const settings = ref<SettingsRow | null>(null)
   const published = ref<PriceList | null>(null)
+  // 적용된 가격표의 번호(seq). 없거나 다시 읽지 못하면 null이다.
+  const publishedSeq = ref<number | null>(null)
   const pending = ref<number | null>(null)
   const loading = ref(false)
   const publishing = ref(false)
@@ -144,6 +146,7 @@ export const usePricing = defineStore('pricing', () => {
     disabled.value = []
     settings.value = null
     published.value = null
+    publishedSeq.value = null
     pending.value = null
     loading.value = false
     publishing.value = false
@@ -234,10 +237,10 @@ export const usePricing = defineStore('pricing', () => {
     return unwrap(res) as SettingsRow | null
   }
 
-  async function readPublishedDoc(): Promise<{ doc: PriceList | null; pending: number }> {
+  async function readPublishedDoc(): Promise<{ doc: PriceList | null; seq: number | null; pending: number }> {
     const [cur, pend] = await Promise.all([supabase.rpc('price_list_current'), supabase.rpc('price_list_pending')])
-    const current = unwrap(cur) as { doc: PriceList } | null
-    return { doc: current?.doc ?? null, pending: Number(unwrap(pend) ?? 0) }
+    const current = unwrap(cur) as { doc: PriceList; seq: number } | null
+    return { doc: current?.doc ?? null, seq: current?.seq ?? null, pending: Number(unwrap(pend) ?? 0) }
   }
 
   async function readPending(mine: number): Promise<void> {
@@ -270,6 +273,7 @@ export const usePricing = defineStore('pricing', () => {
     disabled.value = pdo
     settings.value = st
     published.value = pub.doc
+    publishedSeq.value = pub.seq
     pending.value = pub.pending
   }
 
@@ -531,15 +535,19 @@ export const usePricing = defineStore('pricing', () => {
       } finally {
         if (mine === epoch) publishing.value = false
       }
-      // 적용은 끝났다. 뒤따른 읽기가 실패해도 성공으로 두고 변경 수만 모름(null)으로 한다.
+      // 적용은 끝났다. 뒤따른 읽기가 실패해도 성공으로 두고 번호와 변경 수만 모름(null)으로 한다.
       try {
         const next = await readPublishedDoc()
         if (mine === epoch) {
           published.value = next.doc
+          publishedSeq.value = next.seq
           pending.value = next.pending
         }
       } catch {
-        if (mine === epoch) pending.value = null
+        if (mine === epoch) {
+          publishedSeq.value = null
+          pending.value = null
+        }
       }
       return true
     })
@@ -556,6 +564,7 @@ export const usePricing = defineStore('pricing', () => {
     disabled,
     settings,
     published,
+    publishedSeq,
     pending,
     loading,
     publishing,

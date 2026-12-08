@@ -348,6 +348,25 @@ describe('usePricing', () => {
     expect(h.order.mock.calls.slice(0, 2)).toEqual([['sort_order'], ['id']])
   })
 
+  it('적용 번호는 불러올 때와 적용 뒤에 현재 seq로 맞춘다', async () => {
+    h.rpcResult.price_list_current = { data: { id: 'v1', seq: 3, doc: { version: 1 } }, error: null }
+    const store = await setup({ products: [P1] })
+    expect(store.publishedSeq).toBe(3)
+
+    h.rpcResult.price_list_current = { data: { id: 'v2', seq: 4, doc: { version: 1 } }, error: null }
+    await expect(store.publish()).resolves.toBe(true)
+    expect(store.publishedSeq).toBe(4)
+  })
+
+  it('적용 번호가 없거나 다시 읽지 못하면 null', async () => {
+    const store = await setup({ products: [P1] })
+    expect(store.publishedSeq).toBeNull()
+
+    h.rpcResult.price_list_current = { data: null, error: { message: 'boom' } }
+    await expect(store.publish()).resolves.toBe(true)
+    expect(store.publishedSeq).toBeNull()
+  })
+
   it('사용자가 바뀌면 비운다', async () => {
     const store = await setup({ products: [P1], pricing_settings: [SETTINGS_ROW] })
     h.auth.signOut.mockResolvedValue({ error: null })
