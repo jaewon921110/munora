@@ -20,6 +20,9 @@ const PCT_FIELDS: { key: PctField; label: string }[] = [
 
 const current = computed<SettingsRow>(() => store.settings ?? DEFAULT_SETTINGS)
 const changed = computed(() => changedSettings(store.settings, store.published))
+// 설정 행을 못 읽었으면 기본값을 저장된 값처럼 보이지 않도록 모든 칸을 잠근다. 이유는 PricingPage의 읽기 실패 안내에 있다.
+const unknown = computed(() => store.settings === null && store.loadError !== '')
+const locked = computed(() => store.readonly || unknown.value)
 
 // 저장이 실패하면 칸을 다시 그려 저장된 값으로 되돌린다(MoneyInput은 안의 글자를 스스로 되돌리지 않는다)
 const rev = ref<Record<string, number>>({})
@@ -83,7 +86,7 @@ async function onVat(event: Event): Promise<void> {
         :label="f.label"
         unit="pct"
         :changed="changed.has(f.key)"
-        :disabled="store.readonly"
+        :disabled="locked"
         :aria-invalid="errors[f.key] ? 'true' : undefined"
         :aria-describedby="errors[f.key] ? `err-${f.key}` : undefined"
         @commit="(v) => onPct(f.key, v)"
@@ -106,7 +109,7 @@ async function onVat(event: Event): Promise<void> {
           class="settings-select"
           :class="{ changed: changed.has('vat_display') }"
           :value="current.vat_display"
-          :disabled="store.readonly"
+          :disabled="locked"
           @change="onVat"
         >
           <option value="exclusive">

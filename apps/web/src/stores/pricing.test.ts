@@ -387,13 +387,41 @@ describe('usePricing', () => {
     expect(store.alertText).toBe('입력값이 허용 범위를 벗어났습니다.')
 
     vi.useFakeTimers()
-    await expect(store.update('products', 'p1', { price: 2 })).resolves.toBe(true)
+    await expect(store.update('products', 'p2', { price: 2 })).resolves.toBe(true)
     store.say('저장했습니다.')
     vi.advanceTimersByTime(100)
 
     expect(store.announce).toBe('저장했습니다.')
     expect(store.alertText).toBe('입력값이 허용 범위를 벗어났습니다.')
     vi.useRealTimers()
+  })
+
+  it('같은 칸의 실패 알림은 그 칸이 다시 성공하면 지운다', async () => {
+    const store = await setup({ products: [P1] })
+    h.exec.mockResolvedValueOnce({ data: null, error: { code: '23514' } })
+    await expect(store.update('products', 'p1', { price: 1 })).resolves.toBe(false)
+    expect(store.alertText).toBe('입력값이 허용 범위를 벗어났습니다.')
+
+    await expect(store.update('products', 'p1', { price: 2 })).resolves.toBe(true)
+    expect(store.alertText).toBe('')
+  })
+
+  it('다른 칸의 성공은 실패 알림을 지우지 않는다', async () => {
+    const store = await setup({ products: [P1] })
+    h.exec.mockResolvedValueOnce({ data: null, error: { code: '23514' } })
+    await expect(store.update('products', 'p1', { price: 1 })).resolves.toBe(false)
+
+    await expect(store.update('products', 'p2', { price: 2 })).resolves.toBe(true)
+    expect(store.alertText).toBe('입력값이 허용 범위를 벗어났습니다.')
+  })
+
+  it('키 없는 쓰기(설정 저장)의 성공은 실패 알림을 지우지 않는다', async () => {
+    const store = await setup({ products: [P1], pricing_settings: [SETTINGS_ROW] })
+    h.exec.mockResolvedValueOnce({ data: null, error: { code: '23514' } })
+    await expect(store.update('products', 'p1', { price: 1 })).resolves.toBe(false)
+
+    await expect(store.saveSettings({ max_discount_pct: 40 })).resolves.toBe(true)
+    expect(store.alertText).toBe('입력값이 허용 범위를 벗어났습니다.')
   })
 
   it('같은 실패가 두 번이면 alertText를 비웠다가 다시 적는다', async () => {

@@ -73,7 +73,7 @@ function save(patch: Record<string, unknown>): Promise<boolean> {
   return store.update(props.kind, props.row.id, patch).then(done)
 }
 
-// 정액·정률을 바꾸면 값도 0으로 둔다. 단위가 바뀌면 값의 뜻이 바뀌므로 0으로 둔다(p1c 판정 3을 p1d에서 바꿈, 자동 항목 percent 경계 처리와 같음).
+// 단위가 바뀌면 값의 뜻이 바뀌므로 0으로 둔다.
 async function onKind(event: Event): Promise<void> {
   const sel = event.target as HTMLSelectElement
   const p = promo.value

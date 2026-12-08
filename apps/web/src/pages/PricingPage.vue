@@ -106,6 +106,12 @@ onMounted(() => {
       >
         {{ store.publishError }}
       </p>
+      <p
+        v-if="store.alertText"
+        class="alert"
+      >
+        {{ store.alertText }}
+      </p>
     </div>
 
     <p
@@ -121,11 +127,6 @@ onMounted(() => {
     >
       {{ statusText }}
     </div>
-    <div
-      role="alert"
-      class="alert"
-      v-text="store.alertText"
-    />
 
     <div
       class="catalog-tabs"

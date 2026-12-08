@@ -118,6 +118,8 @@ export const usePricing = defineStore('pricing', () => {
   const status = ref<Record<string, SaveStatus>>({})
   const announce = ref('')
   const alertText = ref('')
+  // 지금 실패 알림을 낸 쓰기의 상태 키(키 없는 쓰기면 null). 같은 키가 다시 성공하면 알림을 지운다.
+  let alertKey: string | null = null
   // 알림을 다시 알리려고 비운 뒤 적는 예약. 나중 호출이 이긴다.
   let sayTimer: ReturnType<typeof setTimeout> | null = null
   // 실패 알림도 같은 방식이지만 자기 예약을 따로 쓴다. 성공 알림이 실패 알림을 지우지 않게 하려고다.
@@ -134,8 +136,9 @@ export const usePricing = defineStore('pricing', () => {
   }
 
   // 실패 문구는 바로 보인다. 같은 문구가 이미 보이고 있으면 비웠다가 다시 적는다.
-  function tell(text: string): void {
+  function tell(text: string, key: string | null): void {
     cancelTell()
+    alertKey = key
     if (alertText.value !== text) {
       alertText.value = text
       return
@@ -195,6 +198,7 @@ export const usePricing = defineStore('pricing', () => {
     settled.clear()
     cancelSay()
     cancelTell()
+    alertKey = null
     announce.value = ''
     alertText.value = ''
   }
@@ -356,12 +360,18 @@ export const usePricing = defineStore('pricing', () => {
         outcome = changed ? 'saved' : null
       } catch (e) {
         outcome = 'error'
-        if (mine === epoch) tell(messageFor(e))
+        if (mine === epoch) tell(messageFor(e), key)
       }
       if (key !== null) release(key, mine, outcome)
       if (!changed || mine !== epoch) return false
       // 쓰기가 성공했으면 묵은 적용 실패 알림은 더 이상 맞지 않는다
       publishError.value = ''
+      // 같은 칸의 실패 알림도 그 칸이 고쳐졌으니 지운다. 다른 칸의 성공은 건드리지 않는다.
+      if (key !== null && key === alertKey) {
+        cancelTell()
+        alertKey = null
+        alertText.value = ''
+      }
       // 저장은 이미 끝났다. 변경 수를 못 읽으면 모름(null)으로만 둔다.
       try {
         await readPending(mine)
