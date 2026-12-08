@@ -55,7 +55,7 @@ export interface Picked { productId: string; options: Record<string, string[]> }
 export interface PercentLine { line: LineItem; rule: Rule }
 /** 문 하나의 항목 줄. 비율 줄은 fillPercent 전까지 0원이다. */
 export interface Built { product: Product; lines: LineItem[]; percent: PercentLine[] }
-export interface Settled { discount: number; supply: number; vat: number; total: number }
+export interface Settled { rate: number; discount: number; supply: number; vat: number; total: number }
 
 const isCount = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0
 
@@ -201,7 +201,7 @@ export function settle(base: number, discountPct: number, settings: Settings): S
   const discount = Math.round((base * rate) / 100)
   const supply = base - discount
   const vat = Math.round((supply * settings.vatRatePct) / 100)
-  return { discount, supply, vat, total: supply + vat }
+  return { rate, discount, supply, vat, total: supply + vat }
 }
 
 export const sumAmount = (lines: LineItem[]): number => lines.reduce((s, l) => s + l.amount, 0)

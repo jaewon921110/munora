@@ -19,6 +19,7 @@ export interface QuoteResult {
   doors: DoorResult[]
   extras: LineItem[]     // kind 'area'(0 또는 1줄) + 'custom'
   base: number           // Σ net + Σ extras.amount  (상담자 할인 기준)
+  discountRate: number   // 적용된 할인율(%) — 요청값을 0~maxDiscountPct로 자른 값
   discount: number
   supply: number
   vat: number
@@ -53,7 +54,7 @@ export function priceQuote(doc: PriceList, input: QuoteInput): QuoteResult {
   const extras: LineItem[] = [...(area ? [area] : []), ...customLines(quote.custom, estimatePct)]
 
   const base = doors.reduce((s, d) => s + d.net, 0) + sumAmount(extras)
-  const { discount, supply, vat, total } = settle(base, quote.discountPct, priced.settings)
+  const { rate: discountRate, discount, supply, vat, total } = settle(base, quote.discountPct, priced.settings)
   const cost = doors.reduce((s, d) => s + sumCost(d.items), 0) + sumCost(extras)
 
   const lines = [...doors.flatMap((d) => d.items), ...extras]
@@ -72,5 +73,5 @@ export function priceQuote(doc: PriceList, input: QuoteInput): QuoteResult {
     ...doors.flatMap((d) => [d.subtotal, d.promoTotal, d.net, ...d.items.flatMap((i) => [i.amount, i.cost]), ...d.promos.map((p) => p.amount)]),
     ...extras.flatMap((e) => [e.amount, e.cost]),
   ])
-  return { doors, extras, base, discount, supply, vat, total, cost, warnings }
+  return { doors, extras, base, discountRate, discount, supply, vat, total, cost, warnings }
 }

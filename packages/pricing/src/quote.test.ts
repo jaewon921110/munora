@@ -24,6 +24,11 @@ describe('priceQuote: 여러 문 견적', () => {
     expect(q.warnings).toEqual([{ code: 'cost_estimated', count: 2 }])
   })
 
+  it('적용 할인율은 상한으로 자른 값', () => {
+    expect(priceQuote(qdoc(), golden()).discountRate).toBe(5)
+    expect(priceQuote(qdoc(), { ...golden(), discountPct: 80 }).discountRate).toBe(50)
+  })
+
   it('정액 프로모션은 문마다 1회', () => {
     expect(priceQuote(qdoc(), golden()).doors.flatMap((d) => d.promos).filter((p) => p.refId === 'pa')).toHaveLength(2)
   })

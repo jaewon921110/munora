@@ -76,6 +76,13 @@ describe('renderQuoteDoc', () => {
     expect(html).toContain('1,404,000원')
   })
 
+  it('요청 할인율이 상한을 넘으면 적용된 율(상한)을 표시', () => {
+    const input = { ...golden(), discountPct: 80 }
+    const html = renderQuoteDoc(data({ input, result: priceQuote(qdoc(), input) }))
+    expect(html).toContain('할인 (50%)')
+    expect(html).not.toContain('80%')
+  })
+
   it('빈 공급자 칸은 줄을 생략', () => {
     const html = renderQuoteDoc(data({ supplier: { name: '도어플로우', owner: '이대표', bizNo: '', address: '서울 마포구', phone: '02-000-0000', footer: '' } }))
     expect(html).not.toContain('사업자등록번호')

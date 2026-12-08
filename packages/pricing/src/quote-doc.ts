@@ -69,7 +69,7 @@ export function renderQuoteDoc(data: QuoteDocData): string {
 
   const extraRows = result.extras.map(lineRow).join('')
   const discountRow = result.discount > 0
-    ? `<tr><td>할인 (${input.discountPct}%)</td><td></td><td class="num">${won(-result.discount)}</td></tr>`
+    ? `<tr><td>할인 (${result.discountRate}%)</td><td></td><td class="num">${won(-result.discount)}</td></tr>`
     : ''
   const headline = data.vatDisplay === 'inclusive'
     ? `${won(result.total)} (부가세 포함)`
