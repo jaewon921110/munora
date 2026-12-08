@@ -98,7 +98,7 @@ const sameSet = (a: unknown, b: unknown) => {
 }
 
 // jsonb는 키 순서를 바꾸므로 키를 정렬해서 비교한다.
-const canon = (v: unknown) =>
+export const canon = (v: unknown) =>
   JSON.stringify(v, (_, x: unknown) =>
     x && typeof x === 'object' && !Array.isArray(x)
       ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))

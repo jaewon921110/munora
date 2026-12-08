@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import GroupsTab from '../components/pricing/GroupsTab.vue'
 import ProductsTab from '../components/pricing/ProductsTab.vue'
+import RulesTab from '../components/pricing/RulesTab.vue'
 import { UI } from '../messages'
 import { usePricing } from '../stores/pricing'
 import { useSession } from '../stores/session'
@@ -152,6 +153,7 @@ onMounted(() => {
     >
       <ProductsTab v-if="key === 'products'" />
       <GroupsTab v-if="key === 'groups'" />
+      <RulesTab v-if="key === 'rules'" />
     </div>
   </main>
 </template>
@@ -242,9 +244,102 @@ html {
 }
 
 .products-tab .add,
-.groups-tab .add {
+.groups-tab .add,
+.rules-tab .add {
   width: auto;
   margin-top: 16px;
+}
+
+/* 프로모션 탭: 구역 제목, 표 안의 선택 칸, 조건 편집기 */
+.section-title {
+  margin: 16px 0 8px;
+  font-size: 1.125rem;
+}
+
+.rules-section + .rules-section {
+  margin-top: 24px;
+}
+
+.catalog-table select,
+.cond-editor select,
+.cond-editor input[type="text"] {
+  box-sizing: border-box;
+  min-width: 120px;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+  color: #101c2e;
+}
+
+.catalog-table select.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.rule-pair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.cond-wrap {
+  padding: 4px 0;
+  border-radius: 10px;
+}
+
+.cond-wrap.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.cond-editor {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.cond-editor legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.cond-editor input[type="text"] {
+  width: 12em;
+}
+
+.cond-editor input[aria-invalid="true"],
+.cond-editor select[aria-invalid="true"] {
+  border-color: #b42318;
+}
+
+.cond-match label,
+.cond-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.cond-hint {
+  margin: 4px 0;
+  color: #4a5568;
+}
+
+.cond-editor button {
+  width: auto;
+  min-width: 44px;
+  margin-top: 0;
+}
+
+.cond-editor button.add {
+  margin-top: 8px;
 }
 
 /* 옵션 탭: 그룹 한 덩어리와 그 안의 입력 */
