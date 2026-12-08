@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-07-catalog-pricing-design.md` §3·§7. 근거 목록은 PR #3 본문(https://github.com/jaewon921110/munora/pull/3)의 Rulings·deferred minors와 최종 리뷰 지적이다. 사용자가 2026-12-08 범위를 "미룬 항목 정리"로 골랐다.
 
+> **변경(2026-12-08, 최종 리뷰 뒤 사용자 결정):** "할인 경고 기준 ≤ 상한" 규칙은 뺐다. 엔진의 경고는 프로모션+상담자 할인 합계 기준이고 상한은 상담자 할인만 자르므로 두 값은 서로 독립이다. 아래 Task 1의 `pricing_settings_warn_le_max`와 Task 3의 `settingsError`·`settingsWarnOverMax`는 구현했다가 제거됐다. Review Focus 4도 해당 없다.
+
 ## Global Constraints
 
 - 문구는 `apps/web/src/messages.ts`의 `UI`·`ERROR_MESSAGES`에 둔다. 오류는 `messageFor` 방식이다.
