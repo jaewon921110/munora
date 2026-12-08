@@ -1,0 +1,528 @@
+import type { PriceList, When } from '@munora/pricing'
+import { defineStore } from 'pinia'
+import { computed, ref, watch, type Ref } from 'vue'
+import { DEFAULT_SETTINGS, publishErrorText, type CatalogKind, type SettingsRow } from '../lib/pricing'
+import { supabase } from '../lib/supabase'
+import { messageFor } from '../messages'
+import { useSession } from './session'
+
+export interface ProductRow {
+  id: string
+  name: string
+  price: number
+  cost: number | null
+  leaves: number
+  auto: boolean
+  sort_order: number
+  hidden: boolean
+}
+
+export interface GroupRow {
+  id: string
+  name: string
+  select_mode: 'single' | 'multi'
+  required: boolean
+  unit: 'fixed' | 'per_qty' | 'per_length' | 'percent'
+  qty_basis: string | null
+  sort_order: number
+  hidden: boolean
+}
+
+export interface OptionRow {
+  id: string
+  group_id: string
+  name: string
+  price: number
+  cost: number | null
+  sort_order: number
+  hidden: boolean
+}
+
+export interface AutoItemRow {
+  id: string
+  name: string
+  price: number
+  cost: number | null
+  unit: 'fixed' | 'per_qty' | 'per_length' | 'percent'
+  qty_basis: string | null
+  when: When
+  sort_order: number
+  hidden: boolean
+}
+
+export interface PromoRow {
+  id: string
+  name: string
+  kind: 'amount' | 'percent'
+  amount_won: number | null
+  percent: number | null
+  when: When
+  sort_order: number
+  hidden: boolean
+}
+
+export interface AreaRow {
+  id: string
+  name: string
+  fee: number
+  keywords: string[]
+  sort_order: number
+}
+
+export type SaveStatus = 'saving' | 'saved' | 'error'
+
+// 열 목록은 화면이 쓰는 열만 읽는다(template_key·attrs 제외).
+const COLS: Record<CatalogKind, string> = {
+  products: 'id, name, price, cost, leaves, auto, sort_order, hidden',
+  option_groups: 'id, name, select_mode, required, unit, qty_basis, sort_order, hidden',
+  options: 'id, group_id, name, price, cost, sort_order, hidden',
+  auto_items: 'id, name, price, cost, unit, qty_basis, when, sort_order, hidden',
+  promo_rules: 'id, name, kind, amount_won, percent, when, sort_order, hidden',
+  service_areas: 'id, name, fee, keywords, sort_order',
+}
+
+const SETTINGS_COLS = 'vat_rate_pct, vat_display, max_discount_pct, discount_warn_pct, cost_estimate_pct'
+
+// 순서·추가·삭제가 공통으로 보는 최소 모양
+interface Sortable {
+  id: string
+  sort_order: number
+  group_id?: string
+}
+
+// 응답의 오류를 던지고, 아니면 데이터를 돌려준다.
+function unwrap<T>(res: { data: T | null; error: unknown }): T | null {
+  if (res.error) throw res.error
+  return res.data
+}
+
+export const usePricing = defineStore('pricing', () => {
+  const session = useSession()
+  const products = ref<ProductRow[]>([])
+  const groups = ref<GroupRow[]>([])
+  const options = ref<OptionRow[]>([])
+  const autoItems = ref<AutoItemRow[]>([])
+  const promos = ref<PromoRow[]>([])
+  const areas = ref<AreaRow[]>([])
+  const links = ref<{ product_id: string; group_id: string }[]>([])
+  const disabled = ref<{ product_id: string; option_id: string }[]>([])
+  const settings = ref<SettingsRow | null>(null)
+  const published = ref<PriceList | null>(null)
+  const pending = ref<number | null>(null)
+  const loading = ref(false)
+  const publishing = ref(false)
+  const loadError = ref('')
+  const publishError = ref('')
+  const status = ref<Record<string, SaveStatus>>({})
+  const announce = ref('')
+
+  // 멤버십이 없거나, 가격 권한이 없거나, 중지 업체면 읽기 전용이다. 진짜 차단은 서버다.
+  const readonly = computed(() => {
+    const me = session.membership
+    return me === null || !me.canEditPricing || me.suspended
+  })
+
+  // 쓰기와 적용은 이 사슬 위에서 한 줄로 차례대로 간다.
+  let queue: Promise<void> = Promise.resolve()
+  // 사용자나 업체가 바뀔 때마다 올라간다. 바뀌기 전에 시작한 작업은 로컬 상태를 건드리지 못한다.
+  let epoch = 0
+  // 마지막으로 본 업체. 일시적인 null은 업체 변경이 아니므로 무시한다(members 스토어와 같다).
+  let tenantSeen: string | null = session.membership?.tenantId ?? null
+
+  function reset(): void {
+    epoch += 1
+    products.value = []
+    groups.value = []
+    options.value = []
+    autoItems.value = []
+    promos.value = []
+    areas.value = []
+    links.value = []
+    disabled.value = []
+    settings.value = null
+    published.value = null
+    pending.value = null
+    loading.value = false
+    publishing.value = false
+    loadError.value = ''
+    publishError.value = ''
+    status.value = {}
+    announce.value = ''
+  }
+
+  watch(
+    () => session.user?.id,
+    () => {
+      tenantSeen = null
+      reset()
+    },
+    { flush: 'sync' },
+  )
+
+  watch(
+    () => session.membership?.tenantId,
+    (tenant) => {
+      if (tenant === undefined) return
+      if (tenantSeen !== null && tenant !== tenantSeen) reset()
+      tenantSeen = tenant
+    },
+    { flush: 'sync' },
+  )
+
+  function enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const next = queue.then(task)
+    queue = next.then(() => undefined, () => undefined)
+    return next
+  }
+
+  // 대기열이 빌 때까지 기다린다. 기다리는 동안 새로 들어온 쓰기도 기다린다.
+  async function idle(): Promise<void> {
+    let tail: Promise<void>
+    do {
+      tail = queue
+      await tail
+    } while (tail !== queue)
+  }
+
+  function listOf(kind: CatalogKind): Ref<Sortable[]> {
+    const lists: Record<CatalogKind, unknown> = {
+      products,
+      option_groups: groups,
+      options,
+      auto_items: autoItems,
+      promo_rules: promos,
+      service_areas: areas,
+    }
+    return lists[kind] as Ref<Sortable[]>
+  }
+
+  async function selectRows<T>(table: string, cols: string, sorted: boolean): Promise<T[]> {
+    const res = sorted
+      ? await supabase.from(table).select(cols).order('sort_order').order('id')
+      : await supabase.from(table).select(cols)
+    return (unwrap(res) ?? []) as T[]
+  }
+
+  async function readSettingsRow(): Promise<SettingsRow | null> {
+    const res = await supabase.from('pricing_settings').select(SETTINGS_COLS).maybeSingle()
+    return unwrap(res) as SettingsRow | null
+  }
+
+  async function readPublishedDoc(): Promise<{ doc: PriceList | null; pending: number }> {
+    const [cur, pend] = await Promise.all([supabase.rpc('price_list_current'), supabase.rpc('price_list_pending')])
+    const current = unwrap(cur) as { doc: PriceList } | null
+    return { doc: current?.doc ?? null, pending: Number(unwrap(pend) ?? 0) }
+  }
+
+  async function readPending(mine: number): Promise<void> {
+    const count = unwrap(await supabase.rpc('price_list_pending'))
+    if (mine === epoch) pending.value = Number(count ?? 0)
+  }
+
+  // 표 전부와 적용된 문서·변경 수를 다시 읽는다. 대기열 안에서만 부른다.
+  async function readAll(mine: number): Promise<void> {
+    const [p, g, o, a, r, ar, pog, pdo, st, pub] = await Promise.all([
+      selectRows<ProductRow>('products', COLS.products, true),
+      selectRows<GroupRow>('option_groups', COLS.option_groups, true),
+      selectRows<OptionRow>('options', COLS.options, true),
+      selectRows<AutoItemRow>('auto_items', COLS.auto_items, true),
+      selectRows<PromoRow>('promo_rules', COLS.promo_rules, true),
+      selectRows<AreaRow>('service_areas', COLS.service_areas, true),
+      selectRows<{ product_id: string; group_id: string }>('product_option_groups', 'product_id, group_id', false),
+      selectRows<{ product_id: string; option_id: string }>('product_disabled_options', 'product_id, option_id', false),
+      readSettingsRow(),
+      readPublishedDoc(),
+    ])
+    if (mine !== epoch) return
+    products.value = p
+    groups.value = g
+    options.value = o
+    autoItems.value = a
+    promos.value = r
+    areas.value = ar
+    links.value = pog
+    disabled.value = pdo
+    settings.value = st
+    published.value = pub.doc
+    pending.value = pub.pending
+  }
+
+  async function load(): Promise<void> {
+    const mine = epoch
+    loading.value = true
+    loadError.value = ''
+    try {
+      await enqueue(() => readAll(mine))
+    } catch (e) {
+      if (mine === epoch) loadError.value = messageFor(e)
+    } finally {
+      if (mine === epoch) loading.value = false
+    }
+  }
+
+  // 쓰기 한 건을 대기열에 넣는다. action이 true를 돌려주면 서버가 바꾼 것이므로 변경 수를 다시 읽는다.
+  // 실패하면 로컬은 그대로 두고 상태와 안내 문구만 바꾼다.
+  function queued(key: string | null, action: () => Promise<boolean>): Promise<boolean> {
+    if (readonly.value) return Promise.resolve(false)
+    const mine = epoch
+    return enqueue(async () => {
+      if (mine !== epoch) return false
+      if (key !== null) status.value[key] = 'saving'
+      let changed: boolean
+      try {
+        changed = await action()
+      } catch (e) {
+        if (mine === epoch) {
+          if (key !== null) status.value[key] = 'error'
+          announce.value = messageFor(e)
+        }
+        return false
+      }
+      if (!changed || mine !== epoch) return false
+      if (key !== null) status.value[key] = 'saved'
+      try {
+        await readPending(mine)
+      } catch (e) {
+        if (mine === epoch) loadError.value = messageFor(e)
+      }
+      return true
+    })
+  }
+
+  function update(kind: CatalogKind, id: string, patch: Record<string, unknown>): Promise<boolean> {
+    const mine = epoch
+    return queued(`${kind}:${id}`, async () => {
+      const { error } = await supabase.from(kind).update(patch).eq('id', id)
+      if (error) throw error
+      if (mine === epoch) {
+        const row = listOf(kind).value.find((r) => r.id === id)
+        if (row) Object.assign(row, patch)
+      }
+      return true
+    })
+  }
+
+  // 새 행은 같은 범위(옵션은 같은 그룹, 그 밖은 표 전체)의 최댓값 + 1 순서로 들어간다.
+  function add(kind: CatalogKind, values: Record<string, unknown>): Promise<string | null> {
+    const mine = epoch
+    let created: string | null = null
+    return queued(null, async () => {
+      const list = listOf(kind)
+      const scope = kind === 'options' ? list.value.filter((r) => r.group_id === values.group_id) : list.value
+      const sort_order = Math.max(0, ...scope.map((r) => r.sort_order)) + 1
+      const { data, error } = await supabase.from(kind).insert({ ...values, sort_order }).select(COLS[kind]).single()
+      if (error) throw error
+      const row = data as unknown as Sortable
+      created = row.id
+      if (mine === epoch) {
+        list.value.push(row)
+        status.value[`${kind}:${row.id}`] = 'saved'
+      }
+      return true
+    }).then((ok) => (ok ? created : null))
+  }
+
+  // 로컬에서 딸린 행도 함께 뺀다. DB의 on delete cascade와 같은 범위다.
+  function dropLocal(kind: CatalogKind, id: string): void {
+    const list = listOf(kind)
+    list.value = list.value.filter((r) => r.id !== id)
+    if (kind === 'products') {
+      links.value = links.value.filter((l) => l.product_id !== id)
+      disabled.value = disabled.value.filter((d) => d.product_id !== id)
+    } else if (kind === 'option_groups') {
+      const gone = new Set(options.value.filter((o) => o.group_id === id).map((o) => o.id))
+      options.value = options.value.filter((o) => o.group_id !== id)
+      links.value = links.value.filter((l) => l.group_id !== id)
+      disabled.value = disabled.value.filter((d) => !gone.has(d.option_id))
+    } else if (kind === 'options') {
+      disabled.value = disabled.value.filter((d) => d.option_id !== id)
+    }
+  }
+
+  function remove(kind: CatalogKind, id: string): Promise<boolean> {
+    const mine = epoch
+    return queued(null, async () => {
+      const { error } = await supabase.from(kind).delete().eq('id', id)
+      if (error) throw error
+      if (mine === epoch) dropLocal(kind, id)
+      return true
+    })
+  }
+
+  function setLink(productId: string, groupId: string, on: boolean): Promise<boolean> {
+    const mine = epoch
+    return queued(`products:${productId}`, async () => {
+      if (on) {
+        const { error } = await supabase.from('product_option_groups').insert({ product_id: productId, group_id: groupId })
+        if (error) throw error
+        if (mine === epoch) links.value = [...links.value, { product_id: productId, group_id: groupId }]
+      } else {
+        const { error } = await supabase.from('product_option_groups').delete().eq('product_id', productId).eq('group_id', groupId)
+        if (error) throw error
+        if (mine === epoch) {
+          links.value = links.value.filter((l) => !(l.product_id === productId && l.group_id === groupId))
+        }
+      }
+      return true
+    })
+  }
+
+  function setDisabled(productId: string, optionId: string, off: boolean): Promise<boolean> {
+    const mine = epoch
+    return queued(`products:${productId}`, async () => {
+      if (off) {
+        const { error } = await supabase.from('product_disabled_options').insert({ product_id: productId, option_id: optionId })
+        if (error) throw error
+        if (mine === epoch) disabled.value = [...disabled.value, { product_id: productId, option_id: optionId }]
+      } else {
+        const { error } = await supabase.from('product_disabled_options').delete().eq('product_id', productId).eq('option_id', optionId)
+        if (error) throw error
+        if (mine === epoch) {
+          disabled.value = disabled.value.filter((d) => !(d.product_id === productId && d.option_id === optionId))
+        }
+      }
+      return true
+    })
+  }
+
+  // 순서 옮기기(판정 9). 값이 서로 다르면 두 행의 값을 맞바꾸고, 같으면 먼저 현재 보이는 순서대로 1..n을 매긴다.
+  // 실제로 바뀐 행만 보내며, 보내는 순서는 옮긴 뒤의 보이는 순서다.
+  function move(kind: CatalogKind, id: string, dir: -1 | 1): Promise<boolean> {
+    const mine = epoch
+    return queued(null, async () => {
+      const list = listOf(kind)
+      const row = list.value.find((r) => r.id === id)
+      if (row === undefined) return false
+      const inScope = (r: Sortable) => kind !== 'options' || r.group_id === row.group_id
+      const scope = list.value.filter(inScope)
+      const at = scope.indexOf(row)
+      const to = at + dir
+      if (to < 0 || to >= scope.length) return false
+
+      const distinct = new Set(scope.map((r) => r.sort_order)).size === scope.length
+      const values = new Map<string, number>(scope.map((r, i) => [r.id, distinct ? r.sort_order : i + 1]))
+      const va = values.get(scope[at].id) ?? 0
+      const vb = values.get(scope[to].id) ?? 0
+      values.set(scope[at].id, vb)
+      values.set(scope[to].id, va)
+      const order = [...scope]
+      order[at] = scope[to]
+      order[to] = scope[at]
+
+      const changes = order.filter((r) => values.get(r.id) !== r.sort_order)
+      try {
+        for (const r of changes) {
+          const sort_order = values.get(r.id) ?? 0
+          const { error } = await supabase.from(kind).update({ sort_order }).eq('id', r.id)
+          if (error) throw error
+          r.sort_order = sort_order
+        }
+      } catch (e) {
+        // 일부만 보냈을 수 있으므로 서버 기준으로 다시 맞춘다
+        if (mine === epoch) await readAll(mine).catch(() => undefined)
+        throw e
+      }
+
+      if (mine === epoch) {
+        const copy = [...list.value]
+        const slots = copy.flatMap((r, i) => (inScope(r) ? [i] : []))
+        slots.forEach((slot, k) => {
+          copy[slot] = order[k]
+        })
+        list.value = copy
+      }
+      return true
+    })
+  }
+
+  function saveSettings(patch: Partial<SettingsRow>): Promise<boolean> {
+    const mine = epoch
+    return queued(null, async () => {
+      const tenantId = session.membership?.tenantId
+      if (!tenantId) return false
+      if (settings.value === null) {
+        // 행이 없을 때만 insert한다. tenant_id는 DB 기본값이 채운다.
+        const { error } = await supabase.from('pricing_settings').insert({ ...patch })
+        if (error) throw error
+        if (mine === epoch) settings.value = { ...DEFAULT_SETTINGS, ...patch }
+      } else {
+        const { error } = await supabase.from('pricing_settings').update(patch).eq('tenant_id', tenantId)
+        if (error) throw error
+        if (mine === epoch && settings.value !== null) settings.value = { ...settings.value, ...patch }
+      }
+      return true
+    })
+  }
+
+  function nameOf(id: string): string | undefined {
+    return [...products.value, ...groups.value, ...options.value, ...autoItems.value, ...promos.value].find((r) => r.id === id)?.name
+  }
+
+  // 이 옵션을 조건으로 쓰는 자동 항목·프로모션 이름
+  function usersOf(optionId: string): string {
+    return [...autoItems.value, ...promos.value]
+      .filter((r) => r.when.conds.some((c) => c.type === 'option' && c.optionId === optionId))
+      .map((r) => r.name)
+      .join(', ')
+  }
+
+  // 대기열이 빈 뒤 적용한다. 적용도 대기열에 있으므로 쓰기와 겹치지 않는다.
+  function publish(): Promise<boolean> {
+    if (readonly.value) return Promise.resolve(false)
+    const mine = epoch
+    publishError.value = ''
+    return enqueue(async () => {
+      if (mine !== epoch || readonly.value) return false
+      publishing.value = true
+      try {
+        const { error } = await supabase.rpc('price_list_publish')
+        if (error) {
+          publishError.value = publishErrorText(error, nameOf, usersOf)
+          return false
+        }
+        const next = await readPublishedDoc()
+        if (mine === epoch) {
+          published.value = next.doc
+          pending.value = next.pending
+        }
+        return true
+      } catch (e) {
+        if (mine === epoch) publishError.value = messageFor(e)
+        return false
+      } finally {
+        if (mine === epoch) publishing.value = false
+      }
+    })
+  }
+
+  return {
+    products,
+    groups,
+    options,
+    autoItems,
+    promos,
+    areas,
+    links,
+    disabled,
+    settings,
+    published,
+    pending,
+    loading,
+    publishing,
+    loadError,
+    publishError,
+    status,
+    announce,
+    readonly,
+    load,
+    update,
+    add,
+    remove,
+    setLink,
+    setDisabled,
+    move,
+    saveSettings,
+    publish,
+    idle,
+  }
+})
