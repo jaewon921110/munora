@@ -96,3 +96,22 @@ revoke all on function tests.make_user(text) from public, anon, authenticated, s
 grant execute on function tests.as_user(uuid) to anon, authenticated, service_role;
 grant execute on function tests.as_anon() to anon, authenticated, service_role;
 grant execute on function tests.as_service() to anon, authenticated, service_role;
+
+-- 상담 한 건(open)을 세션(postgres) 역할에서 만든다. 작성자는 p_created_by로 직접 준다(auth.uid()가 null이므로).
+create or replace function tests.make_consult(p_tenant uuid, p_created_by uuid default gen_random_uuid())
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+begin
+  insert into public.consults (tenant_id, customer_name, created_by)
+  values (p_tenant, 'iso', p_created_by)
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+
+revoke all on function tests.make_consult(uuid, uuid) from public, anon, authenticated, service_role;

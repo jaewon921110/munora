@@ -105,3 +105,17 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   null,
   $i$insert into public.price_list_versions (tenant_id, seq, doc) values (%1$L, (select coalesce(max(seq), 0) + 1 from public.price_list_versions where tenant_id = %1$L), '{}'::jsonb)$i$
 );
+
+-- 업체 정보(0014): 업체당 1행
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'tenant_profiles',
+  null,
+  $i$insert into public.tenant_profiles (tenant_id, name) values (%1$L, 'iso')$i$
+);
+
+-- 상담(0014): 작성자는 내부 uuid 하나다(service 역할에서는 auth.uid()가 null)
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'consults',
+  null,
+  $i$insert into public.consults (tenant_id, customer_name, created_by) values (%1$L, 'iso', gen_random_uuid())$i$
+);
