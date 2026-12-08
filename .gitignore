@@ -8,3 +8,4 @@ supabase/.temp/
 
 # local tooling
 .omc/
+.env.*.local
