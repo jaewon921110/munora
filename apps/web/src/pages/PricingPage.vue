@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
+import GroupsTab from '../components/pricing/GroupsTab.vue'
 import ProductsTab from '../components/pricing/ProductsTab.vue'
 import { UI } from '../messages'
 import { usePricing } from '../stores/pricing'
@@ -150,6 +151,7 @@ onMounted(() => {
       :hidden="tab !== key"
     >
       <ProductsTab v-if="key === 'products'" />
+      <GroupsTab v-if="key === 'groups'" />
     </div>
   </main>
 </template>
@@ -239,9 +241,135 @@ html {
   display: none;
 }
 
-.products-tab .add {
+.products-tab .add,
+.groups-tab .add {
   width: auto;
   margin-top: 16px;
+}
+
+/* 옵션 탭: 그룹 한 덩어리와 그 안의 입력 */
+.group-card {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+}
+
+.group-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.group-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 10px;
+}
+
+.group-field input[type="text"],
+.group-field select {
+  box-sizing: border-box;
+  min-width: 120px;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+  color: #101c2e;
+}
+
+.group-field input[aria-invalid="true"] {
+  border-color: #b42318;
+}
+
+.group-field.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.group-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border-radius: 10px;
+}
+
+.group-check input {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+}
+
+.group-check.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.group-actions button {
+  width: auto;
+  min-width: 44px;
+  margin-top: 0;
+}
+
+.linked {
+  margin: 12px 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  padding: 6px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: #fafbfc;
+}
+
+.check-cell {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 10px;
+}
+
+.check-cell input {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+}
+
+.check-cell.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.cost-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.group-card .add {
+  width: auto;
+  margin-top: 8px;
 }
 
 .table-wrap {
