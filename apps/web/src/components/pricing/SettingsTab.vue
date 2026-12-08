@@ -6,7 +6,8 @@ import { usePricing } from '../../stores/pricing'
 import MoneyInput from './MoneyInput.vue'
 
 // 설정 탭: 업체 설정 다섯 칸을 라벨 있는 입력으로 둔다. 칸마다 바로 저장하고, 실패하면 저장된 값으로 되돌린다.
-// 행이 없으면 기본값을 보인다. 교차 규칙(예: 경고 기준과 상한)은 서버가 판단하고, 거절은 스토어가 알린다.
+// 행이 없으면 기본값을 보인다. 할인 경고 기준과 상한은 서로 독립이다. 경고는 프로모션과 상담자 할인을 합한 총 할인으로 판단하고,
+// 상한은 상담자 할인만 제한한다. 값의 범위 CHECK는 서버가 최종 판단하며, 거절은 스토어가 알린다.
 const store = usePricing()
 
 type PctField = 'vat_rate_pct' | 'max_discount_pct' | 'discount_warn_pct' | 'cost_estimate_pct'
@@ -19,6 +20,9 @@ const PCT_FIELDS: { key: PctField; label: string }[] = [
 
 const current = computed<SettingsRow>(() => store.settings ?? DEFAULT_SETTINGS)
 const changed = computed(() => changedSettings(store.settings, store.published))
+// 설정 행을 못 읽었으면 기본값을 저장된 값처럼 보이지 않도록 모든 칸을 잠근다. 이유는 PricingPage의 읽기 실패 안내에 있다.
+const unknown = computed(() => store.settings === null && store.loadError !== '')
+const locked = computed(() => store.readonly || unknown.value)
 
 // 저장이 실패하면 칸을 다시 그려 저장된 값으로 되돌린다(MoneyInput은 안의 글자를 스스로 되돌리지 않는다)
 const rev = ref<Record<string, number>>({})
@@ -71,7 +75,7 @@ async function onVat(event: Event): Promise<void> {
         :label="f.label"
         unit="pct"
         :changed="changed.has(f.key)"
-        :disabled="store.readonly"
+        :disabled="locked"
         @commit="(v) => onPct(f.key, v)"
       />
     </div>
@@ -87,7 +91,7 @@ async function onVat(event: Event): Promise<void> {
           class="settings-select"
           :class="{ changed: changed.has('vat_display') }"
           :value="current.vat_display"
-          :disabled="store.readonly"
+          :disabled="locked"
           @change="onVat"
         >
           <option value="exclusive">

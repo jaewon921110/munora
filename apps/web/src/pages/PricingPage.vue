@@ -106,6 +106,12 @@ onMounted(() => {
       >
         {{ store.publishError }}
       </p>
+      <p
+        v-if="store.alertText"
+        class="alert"
+      >
+        {{ store.alertText }}
+      </p>
     </div>
 
     <p

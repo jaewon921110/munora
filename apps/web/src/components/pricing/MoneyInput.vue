@@ -77,7 +77,7 @@ function onChange(): void {
       inputmode="numeric"
       autocomplete="off"
       :aria-label="label"
-      :aria-invalid="invalid ? 'true' : undefined"
+      :aria-invalid="invalid || attrs['aria-invalid'] === 'true' ? 'true' : undefined"
       :aria-describedby="describedby"
       :disabled="disabled"
       @change="onChange"

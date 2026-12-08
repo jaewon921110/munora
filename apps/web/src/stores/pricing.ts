@@ -117,18 +117,37 @@ export const usePricing = defineStore('pricing', () => {
   const publishError = ref('')
   const status = ref<Record<string, SaveStatus>>({})
   const announce = ref('')
+  const alertText = ref('')
+  // 지금 실패 알림을 낸 쓰기의 상태 키(키 없는 쓰기면 null). 같은 키가 다시 성공하면 알림을 지운다.
+  let alertKey: string | null = null
   // 알림을 다시 알리려고 비운 뒤 적는 예약. 나중 호출이 이긴다.
   let sayTimer: ReturnType<typeof setTimeout> | null = null
+  // 실패 알림도 같은 방식이지만 자기 예약을 따로 쓴다. 성공 알림이 실패 알림을 지우지 않게 하려고다.
+  let tellTimer: ReturnType<typeof setTimeout> | null = null
 
   function cancelSay(): void {
     if (sayTimer !== null) clearTimeout(sayTimer)
     sayTimer = null
   }
 
-  // 실패 문구는 바로 보인다. 예약된 성공 알림은 취소한다.
-  function tell(text: string): void {
-    cancelSay()
-    announce.value = text
+  function cancelTell(): void {
+    if (tellTimer !== null) clearTimeout(tellTimer)
+    tellTimer = null
+  }
+
+  // 실패 문구는 바로 보인다. 같은 문구가 이미 보이고 있으면 비웠다가 다시 적는다.
+  function tell(text: string, key: string | null): void {
+    cancelTell()
+    alertKey = key
+    if (alertText.value !== text) {
+      alertText.value = text
+      return
+    }
+    alertText.value = ''
+    tellTimer = setTimeout(() => {
+      tellTimer = null
+      alertText.value = text
+    }, 100)
   }
 
   // 같은 문구를 다시 알리려면 먼저 비우고, 렌더가 한 번 지난 뒤 다시 적는다(화면 낭독기가 바뀜을 읽도록).
@@ -178,7 +197,10 @@ export const usePricing = defineStore('pricing', () => {
     status.value = {}
     settled.clear()
     cancelSay()
+    cancelTell()
+    alertKey = null
     announce.value = ''
+    alertText.value = ''
   }
 
   watch(
@@ -256,8 +278,10 @@ export const usePricing = defineStore('pricing', () => {
     return (unwrap(res) ?? []) as T[]
   }
 
-  async function readSettingsRow(): Promise<SettingsRow | null> {
-    const res = await supabase.from('pricing_settings').select(SETTINGS_COLS).maybeSingle()
+  // 업체 행 하나를 읽는다. tenantId를 주면 그 업체로 거른다(없으면 RLS에 맡긴다).
+  async function readSettingsRow(tenantId?: string): Promise<SettingsRow | null> {
+    const base = supabase.from('pricing_settings').select(SETTINGS_COLS)
+    const res = await (tenantId === undefined ? base : base.eq('tenant_id', tenantId)).maybeSingle()
     return unwrap(res) as SettingsRow | null
   }
 
@@ -336,10 +360,18 @@ export const usePricing = defineStore('pricing', () => {
         outcome = changed ? 'saved' : null
       } catch (e) {
         outcome = 'error'
-        if (mine === epoch) tell(messageFor(e))
+        if (mine === epoch) tell(messageFor(e), key)
       }
       if (key !== null) release(key, mine, outcome)
       if (!changed || mine !== epoch) return false
+      // 쓰기가 성공했으면 묵은 적용 실패 알림은 더 이상 맞지 않는다
+      publishError.value = ''
+      // 같은 칸의 실패 알림도 그 칸이 고쳐졌으니 지운다. 다른 칸의 성공은 건드리지 않는다.
+      if (key !== null && key === alertKey) {
+        cancelTell()
+        alertKey = null
+        alertText.value = ''
+      }
       // 저장은 이미 끝났다. 변경 수를 못 읽으면 모름(null)으로만 둔다.
       try {
         await readPending(mine)
@@ -512,8 +544,21 @@ export const usePricing = defineStore('pricing', () => {
       if (settings.value === null) {
         // 행이 없을 때만 insert한다. tenant_id는 DB 기본값이 채운다.
         const { error } = await supabase.from('pricing_settings').insert({ ...patch })
-        if (error) throw error
-        if (mine === epoch) settings.value = { ...DEFAULT_SETTINGS, ...patch }
+        if (error) {
+          if (error.code !== '23505') throw error
+          // 행이 이미 있다(다른 탭이 먼저 만들었다). 같은 patch로 고치고 서버 값을 다시 읽는다.
+          const { error: updateError } = await supabase.from('pricing_settings').update(patch).eq('tenant_id', tenantId)
+          if (updateError) throw updateError
+          // 쓰기는 끝났다. 다시 읽기만 실패하면 저장 실패가 아니라 읽기 실패로 알린다.
+          try {
+            const row = await readSettingsRow(tenantId)
+            if (mine === epoch) settings.value = row
+          } catch (e) {
+            if (mine === epoch) loadError.value = messageFor(e)
+          }
+        } else if (mine === epoch) {
+          settings.value = { ...DEFAULT_SETTINGS, ...patch }
+        }
       } else {
         const { error } = await supabase.from('pricing_settings').update(patch).eq('tenant_id', tenantId)
         if (error) throw error
@@ -596,6 +641,7 @@ export const usePricing = defineStore('pricing', () => {
     publishError,
     status,
     announce,
+    alertText,
     say,
     readonly,
     load,
