@@ -28,6 +28,7 @@ export interface LineItem {
 
 export interface Warning {
   code: 'discount_over_threshold' | 'cost_estimated' | 'discount_exceeds_amount'
+  // cost_estimated → 원가가 추정된 줄 수. discount_exceeds_amount → 0원으로 잘린 문 수 (priceQuote()만 붙인다. price()는 count를 생략한다).
   count?: number
 }
 

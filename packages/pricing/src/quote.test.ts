@@ -61,6 +61,21 @@ describe('priceQuote: 여러 문 견적', () => {
     expect(q.warnings).toContainEqual({ code: 'discount_exceeds_amount', count: 1 })
   })
 
+  it('문 1개가 0원으로 잘리면 금액은 price()와 같고 경고에만 count가 붙는다', () => {
+    // 거실(p2 30_000) + 정액 5만 → 0원으로 잘림. price()는 경고에 count를 붙이지 않는다(기존 시험이 고정).
+    const d = qdoc()
+    d.products[1].price = 30_000
+    const door = { label: '거실', productId: 'p2', options: { color: ['c1'] }, context: { widthMm: 900, heightMm: 2100, qty: {}, flags: [] } }
+    const q = priceQuote(d, { doors: [door], areaId: null, custom: [], discountPct: 0 })
+    const p = price(d, { productId: 'p2', options: { color: ['c1'] }, areaId: null, custom: [], discountPct: 0 }, door.context)
+    expect(q.doors[0].items).toEqual(p.items)
+    expect(q.doors[0].promos).toEqual(p.promos)
+    expect([q.discount, q.supply, q.vat, q.total, q.cost]).toEqual([p.discount, p.supply, p.vat, p.total, p.cost])
+    expect(q.warnings).toContainEqual({ code: 'discount_exceeds_amount', count: 1 })
+    expect(p.warnings).toContainEqual({ code: 'discount_exceeds_amount' })
+    expect(p.warnings.some((w) => w.code === 'discount_exceeds_amount' && w.count !== undefined)).toBe(false)
+  })
+
   it('같은 문 두 개', () => {
     const g = golden()
     g.doors = [g.doors[0], g.doors[0]]

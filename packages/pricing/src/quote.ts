@@ -24,6 +24,7 @@ export interface QuoteResult {
   vat: number
   total: number
   cost: number           // 모든 문 줄 + extras 원가 합
+  // cost_estimated → 원가 추정 줄 수. discount_exceeds_amount → 0원으로 잘린 문 수(price()와 달리 count를 붙인다).
   warnings: Warning[]
 }
 
