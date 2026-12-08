@@ -13,7 +13,6 @@ import {
   parseWon,
   promoKindPatch,
   publishErrorText,
-  settingsError,
   unitPatch,
 } from './pricing'
 
@@ -121,12 +120,6 @@ it('optionChanges: 그룹이 숨겨졌으면 표시하지 않는다', () => {
 it('changedSettings: 설정 행이 없으면 기본값과 비교', () => {
   expect(changedSettings(null, DOC).size).toBe(0)
   expect(changedSettings({ vat_rate_pct: 0, vat_display: 'exclusive', max_discount_pct: 50, discount_warn_pct: 20, cost_estimate_pct: 60 }, DOC)).toEqual(new Set(['vat_rate_pct']))
-})
-
-it('settingsError: 할인 경고 기준이 상한보다 크면 문구', () => {
-  expect(settingsError({ ...DEFAULT_SETTINGS, max_discount_pct: 30, discount_warn_pct: 40 })).toBe('할인 경고 기준은 상담자 할인율 상한보다 클 수 없습니다.')
-  expect(settingsError({ ...DEFAULT_SETTINGS, max_discount_pct: 30, discount_warn_pct: 30 })).toBe(null)
-  expect(settingsError(DEFAULT_SETTINGS)).toBe(null)
 })
 
 it('DEFAULT_SETTINGS는 기본값 10/exclusive/50/20/60', () => {

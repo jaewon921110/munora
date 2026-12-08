@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { changedSettings, DEFAULT_SETTINGS, settingsError, type SettingsRow } from '../../lib/pricing'
+import { changedSettings, DEFAULT_SETTINGS, type SettingsRow } from '../../lib/pricing'
 import { UI } from '../../messages'
 import { usePricing } from '../../stores/pricing'
 import MoneyInput from './MoneyInput.vue'
 
 // 설정 탭: 업체 설정 다섯 칸을 라벨 있는 입력으로 둔다. 칸마다 바로 저장하고, 실패하면 저장된 값으로 되돌린다.
-// 행이 없으면 기본값을 보인다. 교차 규칙(경고 기준은 상한을 넘을 수 없음)은 화면이 먼저 막고 서버 제약(0013)이 최종 판단한다. 거절은 스토어가 알린다.
+// 행이 없으면 기본값을 보인다. 할인 경고 기준과 상한은 서로 독립이다. 경고는 프로모션과 상담자 할인을 합한 총 할인으로 판단하고,
+// 상한은 상담자 할인만 제한한다. 값의 범위 CHECK는 서버가 최종 판단하며, 거절은 스토어가 알린다.
 const store = usePricing()
 
 type PctField = 'vat_rate_pct' | 'max_discount_pct' | 'discount_warn_pct' | 'cost_estimate_pct'
-const RULE_FIELDS: PctField[] = ['max_discount_pct', 'discount_warn_pct']
 const PCT_FIELDS: { key: PctField; label: string }[] = [
   { key: 'vat_rate_pct', label: UI.pricing.settingsVatRate },
   { key: 'max_discount_pct', label: UI.pricing.settingsMaxDiscount },
@@ -41,19 +41,8 @@ function save(patch: Partial<SettingsRow>): Promise<boolean> {
   })
 }
 
-// 칸 오류 문구(키: 칸 이름). 교차 규칙을 어긴 값은 저장하지 않고 그 칸에 보인다.
-const errors = ref<Record<string, string>>({})
-
 async function onPct(k: PctField, v: number | null): Promise<void> {
   if (v === null) return
-  const msg = settingsError({ ...current.value, [k]: v } as SettingsRow)
-  if (msg !== null) {
-    errors.value = { ...errors.value, [k]: msg }
-    revert(k)
-    return
-  }
-  // 규칙을 만족하는 값이면 두 규칙 칸의 오류를 지운다(저장이 서버에서 실패해도 규칙은 그대로 만족한다)
-  if (RULE_FIELDS.includes(k)) errors.value = {}
   const ok = await save({ [k]: v } as Partial<SettingsRow>)
   if (!ok) revert(k)
 }
@@ -87,15 +76,8 @@ async function onVat(event: Event): Promise<void> {
         unit="pct"
         :changed="changed.has(f.key)"
         :disabled="locked"
-        :aria-invalid="errors[f.key] ? 'true' : undefined"
-        :aria-describedby="errors[f.key] ? `err-${f.key}` : undefined"
         @commit="(v) => onPct(f.key, v)"
       />
-      <span
-        v-if="errors[f.key]"
-        :id="`err-${f.key}`"
-        class="field-error"
-      >{{ errors[f.key] }}</span>
     </div>
 
     <div class="settings-field">

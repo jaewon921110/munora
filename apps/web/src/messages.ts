@@ -237,7 +237,6 @@ export const UI = {
     settingsMaxDiscount: '상담자 할인율 상한(%)',
     settingsDiscountWarn: '할인 경고 기준(%)',
     settingsCostEstimate: '원가 추정 비율(%)',
-    settingsWarnOverMax: '할인 경고 기준은 상담자 할인율 상한보다 클 수 없습니다.',
   },
   login: {
     heading: '로그인',
