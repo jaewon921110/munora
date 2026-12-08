@@ -324,3 +324,21 @@ p2a는 계획 넷으로 나눈다: **p2a-1 엔진·문서(이 계획)** → p2a-
   git add packages/pricing/src
   git commit -m "feat(pricing): 견적서 HTML renderQuoteDoc(이스케이프, 원가 제외)"
   ```
+
+---
+
+## 실행 결과 (2026-12-08)
+
+서브에이전트 방식으로 끝냄(커밋 1f4159f..d1d3aaf, `pnpm verify` 346개 통과). 최종 검토: 병합 가능.
+
+**판정(Rulings)**
+- Task 1: `context.qty`는 zod 4 `partialRecord`(z.record(enum)은 모든 키를 요구).
+- Task 2: 문 1개가 0원으로 잘릴 때 `price()` 경고는 `{ code }`, `priceQuote()`는 `{ code, count }`로 둔다(금액은 같음, 시험으로 고정).
+- 최종: 부가세는 항상 공급가 위에 계산하고 표시만 별도/포함(단계 1 사용자 결정). 부가세 포함 단가를 쓰는 업체가 있으면 p2a-4 전에 다시 확인.
+
+**다음 계획에 넘길 것**
+- p2a-2: 원가 권한 없는 구성원이 읽는 서명본·가격표 버전에서 원가를 뺀다.
+- p2a-3: 저장된 input 하나로 `priceQuote`를 계산하고 같은 input·result를 `renderQuoteDoc`에 넘긴다. 서명 이미지 200KB 상한·PNG 확인. Deno에서 `toLocaleString('ko-KR')` 결과가 브라우저와 같은지 시험. 상대 import 확장자 문제 해결.
+- p2a-4: 견적서 iframe에 CSP(`default-src 'none'; img-src data:; style-src 'unsafe-inline'`).
+
+**미룬 작은 항목:** 나누기 전 곱셈 overflow 미검사, 잘린 문의 할인 경고 계산(price()와 같음), options·그룹 배열·직접 입력 수량 상한 없음, 문 치수 0 허용, 옵션 그룹 빈 키 허용, 위치 이름 길이가 UTF-16 기준, price.ts 내부 도우미 export, 견적서 수량 원값·`items[0]` 의존·고객 빈칸 행, 속성 시험이 discount·supply·vat 미비교.
