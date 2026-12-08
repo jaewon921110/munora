@@ -45,6 +45,8 @@ create table public.consults (
   constraint consults_status_check check (status in ('open', 'signed', 'closed'))
 );
 create index consults_created_idx on public.consults (tenant_id, created_at desc);
+-- 담당자 외래키(구성원 삭제 시 set null)와 담당자 보기 조건용. 담당자가 없는 행은 뺀다.
+create index consults_assignee_idx on public.consults (tenant_id, assignee_id) where assignee_id is not null;
 
 -- 버전과 수정 시각: 모든 수정에서 DB가 올린다(Task 2의 견적안도 같은 함수를 쓴다)
 create function private.bump_version() returns trigger

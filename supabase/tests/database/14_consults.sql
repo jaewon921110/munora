@@ -127,6 +127,14 @@ update public.tenant_profiles set owner_name = '홍길동';
 select tests.as_service();
 select is((select owner_name from public.tenant_profiles where tenant_id = current_setting('t.co')::uuid), '', '중지 업체는 업체 정보를 못 고친다(0행)');
 
+-- 10. 인덱스: 담당자 외래키(구성원 삭제 시 set null)와 담당자 조건을 인덱스로 찾는다
+select ok(exists (
+  select 1 from pg_indexes
+  where schemaname = 'public' and tablename = 'consults' and indexname = 'consults_assignee_idx'
+    and indexdef like '%(tenant_id, assignee_id)%'
+    and indexdef like '%WHERE (assignee_id IS NOT NULL)%'
+), 'consults(tenant_id, assignee_id) 부분 인덱스가 있다');
+
 -- 9. 함수 권한: 사용자 id를 받는 함수는 authenticated가 직접 부를 수 없다
 select ok(not has_function_privilege('authenticated', 'private.consult_access(uuid,uuid,uuid,uuid,boolean)', 'execute'), 'consult_access는 authenticated가 못 부른다');
 select ok(not has_function_privilege('authenticated', 'private.user_has_perm(uuid,uuid,text)', 'execute'), 'user_has_perm도 마찬가지');
