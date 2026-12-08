@@ -325,10 +325,10 @@ function expandId(id: string): string {
                   class="secondary expand"
                   :aria-expanded="open[p.id] ? 'true' : 'false'"
                   :aria-controls="`${expandId(p.id)}-row`"
-                  :aria-label="UI.pricing.expandLabel(p.name)"
+                  :aria-label="narrow ? UI.pricing.moreLabel(p.name) : UI.pricing.expandLabel(p.name)"
                   @click="toggleOpen(p.id)"
                 >
-                  {{ UI.pricing.expand }}
+                  {{ narrow ? UI.pricing.moreFields : UI.pricing.expand }}
                 </button>
               </th>
               <td class="num">

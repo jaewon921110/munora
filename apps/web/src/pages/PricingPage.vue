@@ -607,7 +607,7 @@ html {
 /* 금액 칸: 칸 안에 입력, 칸 밖에 단위 */
 .money {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
 }
@@ -615,6 +615,7 @@ html {
 .money input {
   box-sizing: border-box;
   width: 8em;
+  min-width: 4em;
   min-height: 44px;
   padding: 0 10px;
   font: inherit;
