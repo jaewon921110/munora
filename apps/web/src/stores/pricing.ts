@@ -281,10 +281,11 @@ export const usePricing = defineStore('pricing', () => {
       }
       if (!changed || mine !== epoch) return false
       if (key !== null) status.value[key] = 'saved'
+      // 저장은 이미 끝났다. 변경 수를 못 읽으면 모름(null)으로만 둔다.
       try {
         await readPending(mine)
-      } catch (e) {
-        if (mine === epoch) loadError.value = messageFor(e)
+      } catch {
+        if (mine === epoch) pending.value = null
       }
       return true
     })
@@ -342,7 +343,7 @@ export const usePricing = defineStore('pricing', () => {
 
   function remove(kind: CatalogKind, id: string): Promise<boolean> {
     const mine = epoch
-    return queued(null, async () => {
+    return queued(`${kind}:${id}`, async () => {
       const { error } = await supabase.from(kind).delete().eq('id', id)
       if (error) throw error
       if (mine === epoch) dropLocal(kind, id)
@@ -390,7 +391,7 @@ export const usePricing = defineStore('pricing', () => {
   // 실제로 바뀐 행만 보내며, 보내는 순서는 옮긴 뒤의 보이는 순서다.
   function move(kind: CatalogKind, id: string, dir: -1 | 1): Promise<boolean> {
     const mine = epoch
-    return queued(null, async () => {
+    return queued(`${kind}:${id}`, async () => {
       const list = listOf(kind)
       const row = list.value.find((r) => r.id === id)
       if (row === undefined) return false
@@ -485,18 +486,23 @@ export const usePricing = defineStore('pricing', () => {
           publishError.value = publishErrorText(error, nameOf, usersOf)
           return false
         }
-        const next = await readPublishedDoc()
-        if (mine === epoch) {
-          published.value = next.doc
-          pending.value = next.pending
-        }
-        return true
       } catch (e) {
         if (mine === epoch) publishError.value = messageFor(e)
         return false
       } finally {
         if (mine === epoch) publishing.value = false
       }
+      // 적용은 끝났다. 뒤따른 읽기가 실패해도 성공으로 두고 변경 수만 모름(null)으로 한다.
+      try {
+        const next = await readPublishedDoc()
+        if (mine === epoch) {
+          published.value = next.doc
+          pending.value = next.pending
+        }
+      } catch {
+        if (mine === epoch) pending.value = null
+      }
+      return true
     })
   }
 

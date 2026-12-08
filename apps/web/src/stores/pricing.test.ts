@@ -342,4 +342,44 @@ describe('usePricing', () => {
     expect(store.settings).toBeNull()
     expect(store.pending).toBeNull()
   })
+
+  it('적용 뒤 읽기가 실패해도 적용은 성공이고 변경 수만 모른다', async () => {
+    const store = await setup({ products: [P1] })
+    h.rpcResult.price_list_current = { data: null, error: { message: 'boom' } }
+
+    await expect(store.publish()).resolves.toBe(true)
+
+    expect(store.publishError).toBe('')
+    expect(store.pending).toBeNull()
+  })
+
+  it('쓰기 뒤 변경 수 읽기가 실패하면 저장은 성공, 변경 수는 모름', async () => {
+    const store = await setup({ products: [P1] })
+    h.rpcResult.price_list_pending = { data: null, error: { message: 'boom' } }
+
+    await expect(store.update('products', 'p1', { price: 2 })).resolves.toBe(true)
+
+    expect(store.status['products:p1']).toBe('saved')
+    expect(store.loadError).toBe('')
+    expect(store.pending).toBeNull()
+  })
+
+  it('삭제 실패는 그 행을 오류로 표시한다', async () => {
+    const store = await setup({ option_groups: [G1], options: [O1] })
+    h.exec.mockResolvedValueOnce({ data: null, error: { code: '23503' } })
+
+    await expect(store.remove('option_groups', 'g1')).resolves.toBe(false)
+
+    expect(store.status['option_groups:g1']).toBe('error')
+    expect(store.groups.map((g) => g.id)).toEqual(['g1'])
+  })
+
+  it('순서 옮기기 실패는 옮기려던 행을 오류로 표시한다', async () => {
+    const store = await setup({ options: [O1, O2] })
+    h.exec.mockResolvedValueOnce({ data: null, error: { code: '23514' } })
+
+    await expect(store.move('options', 'o2', -1)).resolves.toBe(false)
+
+    expect(store.status['options:o2']).toBe('error')
+  })
 })
