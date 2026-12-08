@@ -27,14 +27,6 @@ const statusText = computed(() => (store.loading ? UI.pricing.loading : store.an
 // 0건이거나 읽기 전용이거나 적용 중이면 끈다. 번호를 모르는 경우(null)는 켜 둔다.
 const publishOff = computed(() => store.readonly || store.pending === 0 || store.publishing)
 
-// 같은 문구를 다시 알리려면 먼저 비우고, DOM이 갱신된 뒤에 다시 적는다.
-function announce(text: string): void {
-  store.announce = ''
-  void nextTick().then(() => {
-    store.announce = text
-  })
-}
-
 async function publish(): Promise<void> {
   if (publishOff.value) return
   const n = store.pending
@@ -42,7 +34,7 @@ async function publish(): Promise<void> {
   if (!window.confirm(question)) return
   const ok = await store.publish()
   if (!ok) return
-  announce(store.publishedSeq === null ? UI.pricing.publishedNoSeq : UI.pricing.published(store.publishedSeq))
+  store.say(store.publishedSeq === null ? UI.pricing.publishedNoSeq : UI.pricing.published(store.publishedSeq))
 }
 
 // 탭 목록: 로빙 tabindex, 화살표·Home·End로 옮긴다(자동 활성화).

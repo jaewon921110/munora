@@ -367,6 +367,18 @@ describe('usePricing', () => {
     expect(store.publishedSeq).toBeNull()
   })
 
+  it('say는 먼저 비우고 렌더 간격 뒤에 다시 적으며, 마지막 호출이 이긴다', async () => {
+    const store = await setup({ products: [P1] })
+    vi.useFakeTimers()
+
+    store.say('저장했습니다.')
+    store.say('저장했습니다.')
+    expect(store.announce).toBe('')
+
+    vi.advanceTimersByTime(100)
+    expect(store.announce).toBe('저장했습니다.')
+  })
+
   it('사용자가 바뀌면 비운다', async () => {
     const store = await setup({ products: [P1], pricing_settings: [SETTINGS_ROW] })
     h.auth.signOut.mockResolvedValue({ error: null })

@@ -79,17 +79,9 @@ function statusClass(id: string): string {
   return store.status[`products:${id}`] === 'error' ? 'save-state error' : 'save-state'
 }
 
-// 같은 문구를 다시 알리려면 먼저 비우고, DOM이 갱신된 뒤에 다시 적는다(낭독 줄은 바뀔 때만 읽는다).
-function announce(text: string): void {
-  store.announce = ''
-  void nextTick().then(() => {
-    store.announce = text
-  })
-}
-
 // 저장 성공은 화면 전체 상태 줄에 알린다. 실패는 스토어가 알린다.
 function done(ok: boolean): boolean {
-  if (ok) announce(UI.pricing.saveDone)
+  if (ok) store.say(UI.pricing.saveDone)
   return ok
 }
 
@@ -136,7 +128,7 @@ async function move(p: ProductRow, dir: -1 | 1): Promise<void> {
   // 같은 버튼에 포커스를 되돌린다(행이 옮겨져도 버튼은 같다)
   await nextTick()
   if (ok) document.getElementById(`product-${dir < 0 ? 'up' : 'down'}-${p.id}`)?.focus()
-  if (ok) announce(UI.pricing.saveDone)
+  if (ok) store.say(UI.pricing.saveDone)
 }
 
 function atEnd(idx: number, dir: -1 | 1): boolean {
@@ -170,7 +162,7 @@ async function removeProduct(p: ProductRow): Promise<void> {
   const next = store.products[idx] ?? store.products[idx - 1]
   if (next !== undefined) document.getElementById(`product-name-${next.id}`)?.focus()
   else document.getElementById('product-add')?.focus()
-  announce(UI.pricing.saveDone)
+  store.say(UI.pricing.saveDone)
 }
 
 function toggleOpen(id: string): void {

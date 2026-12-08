@@ -117,6 +117,29 @@ export const usePricing = defineStore('pricing', () => {
   const publishError = ref('')
   const status = ref<Record<string, SaveStatus>>({})
   const announce = ref('')
+  // 알림을 다시 알리려고 비운 뒤 적는 예약. 나중 호출이 이긴다.
+  let sayTimer: ReturnType<typeof setTimeout> | null = null
+
+  function cancelSay(): void {
+    if (sayTimer !== null) clearTimeout(sayTimer)
+    sayTimer = null
+  }
+
+  // 실패 문구는 바로 보인다. 예약된 성공 알림은 취소한다.
+  function tell(text: string): void {
+    cancelSay()
+    announce.value = text
+  }
+
+  // 같은 문구를 다시 알리려면 먼저 비우고, 렌더가 한 번 지난 뒤 다시 적는다(화면 낭독기가 바뀜을 읽도록).
+  function say(text: string): void {
+    cancelSay()
+    announce.value = ''
+    sayTimer = setTimeout(() => {
+      sayTimer = null
+      announce.value = text
+    }, 100)
+  }
 
   // 멤버십이 없거나, 가격 권한이 없거나, 중지 업체면 읽기 전용이다. 진짜 차단은 서버다.
   const readonly = computed(() => {
@@ -154,6 +177,7 @@ export const usePricing = defineStore('pricing', () => {
     publishError.value = ''
     status.value = {}
     settled.clear()
+    cancelSay()
     announce.value = ''
   }
 
@@ -312,7 +336,7 @@ export const usePricing = defineStore('pricing', () => {
         outcome = changed ? 'saved' : null
       } catch (e) {
         outcome = 'error'
-        if (mine === epoch) announce.value = messageFor(e)
+        if (mine === epoch) tell(messageFor(e))
       }
       if (key !== null) release(key, mine, outcome)
       if (!changed || mine !== epoch) return false
@@ -572,6 +596,7 @@ export const usePricing = defineStore('pricing', () => {
     publishError,
     status,
     announce,
+    say,
     readonly,
     load,
     update,
