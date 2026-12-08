@@ -119,3 +119,10 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   null,
   $i$insert into public.consults (tenant_id, customer_name, created_by) values (%1$L, 'iso', gen_random_uuid())$i$
 );
+
+-- 견적안(0015): 상담과 가격표 버전이 필요하다. 작성자는 내부 uuid 하나다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'quotes',
+  $p$select tests.make_consult(%1$L)$p$,
+  $i$insert into public.quotes (tenant_id, consult_id, price_list_version_id, input, created_by) values (%1$L, %2$L, tests.ensure_price_version(%1$L), '{"doors":[],"areaId":null,"custom":[],"discountPct":0}', gen_random_uuid())$i$
+);
