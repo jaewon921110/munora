@@ -124,6 +124,9 @@ export const usePricing = defineStore('pricing', () => {
 
   // 쓰기와 적용은 이 사슬 위에서 한 줄로 차례대로 간다.
   let queue: Promise<void> = Promise.resolve()
+  // 행(상태 키)별로 아직 끝나지 않은 쓰기 수와, 마지막으로 실제로 끝난 결과
+  const pendingByKey = new Map<string, number>()
+  const settled = new Map<string, SaveStatus>()
   // 사용자나 업체가 바뀔 때마다 올라간다. 바뀌기 전에 시작한 작업은 로컬 상태를 건드리지 못한다.
   let epoch = 0
   // 마지막으로 본 업체. 일시적인 null은 업체 변경이 아니므로 무시한다(members 스토어와 같다).
@@ -147,6 +150,7 @@ export const usePricing = defineStore('pricing', () => {
     loadError.value = ''
     publishError.value = ''
     status.value = {}
+    settled.clear()
     announce.value = ''
   }
 
@@ -172,6 +176,23 @@ export const usePricing = defineStore('pricing', () => {
   // 상태 표시 한 줄을 지운다(동적 키 delete 대신 다시 만든다)
   function clearStatus(key: string): void {
     status.value = Object.fromEntries(Object.entries(status.value).filter(([k]) => k !== key))
+  }
+
+  // 한 쓰기가 끝났다. 같은 행에 남은 쓰기가 있으면 '저장 중'을 유지하고, 없으면 마지막 실제 결과를 보인다.
+  // 바뀌지 않은 쓰기(outcome null)는 결과를 남기지 않는다.
+  function release(key: string, mine: number, outcome: SaveStatus | null): void {
+    const left = (pendingByKey.get(key) ?? 1) - 1
+    if (left > 0) pendingByKey.set(key, left)
+    else pendingByKey.delete(key)
+    if (mine !== epoch) return
+    if (outcome !== null) settled.set(key, outcome)
+    if (left > 0) {
+      status.value[key] = 'saving'
+      return
+    }
+    const last = settled.get(key)
+    if (last === undefined) clearStatus(key)
+    else status.value[key] = last
   }
 
   function enqueue<T>(task: () => Promise<T>): Promise<T> {
@@ -270,30 +291,27 @@ export const usePricing = defineStore('pricing', () => {
   function queued(key: string | null, action: () => Promise<boolean>): Promise<boolean> {
     if (readonly.value) return Promise.resolve(false)
     const mine = epoch
-    // 대기 중에도 '저장 중'으로 보이도록 줄에 넣을 때 표시한다. 바뀐 것이 없으면 이전 표시로 되돌린다.
-    const before = key !== null ? status.value[key] : undefined
-    if (key !== null) status.value[key] = 'saving'
+    // 줄에 넣을 때마다 대기 수를 올리고 '저장 중'으로 둔다. 마지막 쓰기가 끝나면 그 행의 실제 결과로 정한다.
+    if (key !== null) {
+      pendingByKey.set(key, (pendingByKey.get(key) ?? 0) + 1)
+      status.value[key] = 'saving'
+    }
     return enqueue(async () => {
-      if (mine !== epoch) return false
-      let changed: boolean
+      if (mine !== epoch) {
+        if (key !== null) release(key, mine, null)
+        return false
+      }
+      let changed = false
+      let outcome: SaveStatus | null
       try {
         changed = await action()
+        outcome = changed ? 'saved' : null
       } catch (e) {
-        if (mine === epoch) {
-          if (key !== null) status.value[key] = 'error'
-          announce.value = messageFor(e)
-        }
-        return false
+        outcome = 'error'
+        if (mine === epoch) announce.value = messageFor(e)
       }
-      if (mine !== epoch) return false
-      if (!changed) {
-        if (key !== null) {
-          if (before === undefined) clearStatus(key)
-          else status.value[key] = before
-        }
-        return false
-      }
-      if (key !== null) status.value[key] = 'saved'
+      if (key !== null) release(key, mine, outcome)
+      if (!changed || mine !== epoch) return false
       // 저장은 이미 끝났다. 변경 수를 못 읽으면 모름(null)으로만 둔다.
       try {
         await readPending(mine)
@@ -363,8 +381,11 @@ export const usePricing = defineStore('pricing', () => {
       if (mine === epoch) dropLocal(kind, id)
       return true
     }).then((ok) => {
-      // 지운 행은 더 보이지 않으므로 상태 표시도 지운다
-      if (ok && mine === epoch) clearStatus(key)
+      // 지운 행은 더 보이지 않으므로 상태 표시와 마지막 결과도 지운다
+      if (ok && mine === epoch) {
+        clearStatus(key)
+        settled.delete(key)
+      }
       return ok
     })
   }

@@ -262,6 +262,19 @@ describe('usePricing', () => {
     expect(store.status['options:o1']).toBeUndefined()
   })
 
+  it('같은 행의 쓰기 두 건 중 하나가 무변경이어도 저장 상태는 저장됨으로 끝난다', async () => {
+    const store = await setup({ options: [O1, O2] })
+
+    // 둘 다 실행 전에 줄에 세운다. 둘째는 첫째가 옮긴 뒤 끝을 넘으므로 무변경이다.
+    const first = store.move('options', 'o2', -1)
+    const second = store.move('options', 'o2', -1)
+    await expect(first).resolves.toBe(true)
+    await expect(second).resolves.toBe(false)
+    await store.idle()
+
+    expect(store.status['options:o2']).toBe('saved')
+  })
+
   it('읽기 전용(중지 업체)이면 서버를 부르지 않는다', async () => {
     const store = await setup({ products: [P1] }, SUSPENDED)
 
