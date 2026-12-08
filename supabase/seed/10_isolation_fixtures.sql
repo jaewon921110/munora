@@ -133,3 +133,15 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   $p$select tests.make_quote(%1$L)$p$,
   $i$insert into public.quote_costs (tenant_id, quote_id, custom) values (%1$L, %2$L, '[]')$i$
 );
+
+-- 서명본(0017): 견적안 한 건이 필요하다. 서명자는 내부 uuid 하나다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'quote_signatures',
+  $p$select tests.make_quote(%1$L)$p$,
+  $i$insert into public.quote_signatures (tenant_id, quote_id, signed_by, signer_name, signature_png, snapshot, doc_html, supplier) values (%1$L, %2$L, gen_random_uuid(), 'iso', 'data:image/png;base64,iVBORw0KGgo=', '{}', '', '{}')$i$
+),
+(
+  'quote_signature_costs',
+  $p$select tests.make_signature(%1$L)$p$,
+  $i$insert into public.quote_signature_costs (tenant_id, signature_id, costs) values (%1$L, %2$L, '{}')$i$
+);

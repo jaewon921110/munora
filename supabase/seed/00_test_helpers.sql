@@ -161,3 +161,24 @@ end;
 $$;
 
 revoke all on function tests.make_quote(uuid) from public, anon, authenticated, service_role;
+
+-- 견적안 한 건과 그 서명본 한 건을 세션(postgres) 역할에서 만든다. 서명본 id를 돌려준다.
+create or replace function tests.make_signature(p_tenant uuid)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_quote uuid;
+  v_id uuid;
+begin
+  v_quote := tests.make_quote(p_tenant);
+  insert into public.quote_signatures (tenant_id, quote_id, signed_by, signer_name, signature_png, snapshot, doc_html, supplier)
+  values (p_tenant, v_quote, gen_random_uuid(), 'iso', 'data:image/png;base64,iVBORw0KGgo=', '{}'::jsonb, '', '{}'::jsonb)
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+
+revoke all on function tests.make_signature(uuid) from public, anon, authenticated, service_role;
