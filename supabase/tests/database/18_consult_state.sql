@@ -120,6 +120,9 @@ select tests.as_user(current_setting('t.owner')::uuid);
 select throws_ok(format('select public.consult_delete(%L, 0)', current_setting('t.s')), 'P0001', 'conflict', '오래된 version으로 삭제 거부');
 select tests.as_user(current_setting('t.c1')::uuid);
 select lives_ok(format('select public.consult_delete(%L, 3)', current_setting('t.x')), 'delete 권한으로 서명 없는 상담 삭제');   -- X: v3 -> deleted
+select tests.as_service();
+select is((select actor from public.audit_log where action = 'consult.delete' and entity_id = current_setting('t.x')), current_setting('t.c1')::uuid, '삭제 감사 기록의 actor는 삭제한 사용자');
+select tests.as_user(current_setting('t.c1')::uuid);
 select is((select count(*) from public.consults where id = current_setting('t.x')::uuid), 0::bigint, '삭제한 상담은 안 보인다');
 select is((select count(*) from public.quotes where consult_id = current_setting('t.x')::uuid), 0::bigint, '그 견적안도 안 보인다');
 select throws_ok(format('select public.consult_close(%L, 3)', current_setting('t.x')), 'P0001', 'not_found', '삭제한 상담은 종료할 수 없다');

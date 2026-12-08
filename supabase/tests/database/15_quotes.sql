@@ -135,7 +135,7 @@ select throws_ok(
 select tests.as_service();
 select throws_ok(
   $$update public.quotes set status = 'draft' where id = current_setting('t.q1')::uuid$$,
-  'P0001', 'quote_signed', '서버 역할도 못 고친다');
+  'P0001', 'quote_signed', 'postgres(소유자)도 서명된 견적안을 못 고친다');
 select throws_ok('truncate public.quotes cascade', 'P0001', 'forbidden', 'TRUNCATE는 거부');
 select tests.as_user(current_setting('t.c1')::uuid);
 select lives_ok($$delete from public.quotes where id = current_setting('t.d')::uuid$$, '초안은 지울 수 있다');

@@ -140,11 +140,11 @@ select tests.as_user(current_setting('t.owner')::uuid);
 select throws_ok($$update public.quote_signatures set signer_name = 'x'$$, '42501', null, '사장은 update 권한이 없다');
 
 select tests.as_service();
-select throws_ok($$update public.quote_signatures set signer_name = 'x'$$, 'P0001', 'quote signatures are append-only', '서버 역할도 서명본을 못 고친다');
-select throws_ok($$delete from public.quote_signatures$$, 'P0001', 'quote signatures are append-only', '서버 역할도 서명본을 못 지운다');
+select throws_ok($$update public.quote_signatures set signer_name = 'x'$$, 'P0001', 'quote signatures are append-only', 'postgres(소유자)도 서명본을 못 고친다');
+select throws_ok($$delete from public.quote_signatures$$, 'P0001', 'quote signatures are append-only', 'postgres(소유자)도 서명본을 못 지운다');
 select throws_ok($$truncate public.quote_signatures cascade$$, 'P0001', 'quote signatures are append-only', '서명본 TRUNCATE 거부');
-select throws_ok($$update public.quote_signature_costs set costs = '{}'$$, 'P0001', 'quote signatures are append-only', '서버 역할도 서명 원가를 못 고친다');
-select throws_ok($$delete from public.quote_signature_costs$$, 'P0001', 'quote signatures are append-only', '서버 역할도 서명 원가를 못 지운다');
+select throws_ok($$update public.quote_signature_costs set costs = '{}'$$, 'P0001', 'quote signatures are append-only', 'postgres(소유자)도 서명 원가를 못 고친다');
+select throws_ok($$delete from public.quote_signature_costs$$, 'P0001', 'quote signatures are append-only', 'postgres(소유자)도 서명 원가를 못 지운다');
 select throws_ok($$truncate public.quote_signature_costs$$, 'P0001', 'quote signatures are append-only', '서명 원가 TRUNCATE 거부');
 
 -- 5. 읽기와 원가
