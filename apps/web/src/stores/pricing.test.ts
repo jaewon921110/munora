@@ -258,6 +258,8 @@ describe('usePricing', () => {
     await expect(store.move('options', 'o1', -1)).resolves.toBe(false)
 
     expect(h.update).not.toHaveBeenCalled()
+    // 바뀐 것이 없으면 '저장 중' 표시를 남기지 않는다
+    expect(store.status['options:o1']).toBeUndefined()
   })
 
   it('읽기 전용(중지 업체)이면 서버를 부르지 않는다', async () => {
@@ -287,6 +289,8 @@ describe('usePricing', () => {
 
     expect(h.log).toContain('delete:option_groups')
     expect(store.groups.map((g) => g.id)).toEqual(['g2'])
+    // 지운 행의 상태 표시도 남기지 않는다
+    expect(store.status['option_groups:g1']).toBeUndefined()
     expect(store.options.map((o) => o.id)).toEqual(['o3'])
     expect(store.links).toEqual([{ product_id: 'p1', group_id: 'g2' }])
     expect(store.disabled).toEqual([{ product_id: 'p1', option_id: 'o3' }])

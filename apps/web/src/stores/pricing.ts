@@ -169,6 +169,11 @@ export const usePricing = defineStore('pricing', () => {
     { flush: 'sync' },
   )
 
+  // 상태 표시 한 줄을 지운다(동적 키 delete 대신 다시 만든다)
+  function clearStatus(key: string): void {
+    status.value = Object.fromEntries(Object.entries(status.value).filter(([k]) => k !== key))
+  }
+
   function enqueue<T>(task: () => Promise<T>): Promise<T> {
     const next = queue.then(task)
     queue = next.then(() => undefined, () => undefined)
@@ -265,7 +270,8 @@ export const usePricing = defineStore('pricing', () => {
   function queued(key: string | null, action: () => Promise<boolean>): Promise<boolean> {
     if (readonly.value) return Promise.resolve(false)
     const mine = epoch
-    // 대기 중에도 '저장 중'으로 보이도록 줄에 넣을 때 표시한다
+    // 대기 중에도 '저장 중'으로 보이도록 줄에 넣을 때 표시한다. 바뀐 것이 없으면 이전 표시로 되돌린다.
+    const before = key !== null ? status.value[key] : undefined
     if (key !== null) status.value[key] = 'saving'
     return enqueue(async () => {
       if (mine !== epoch) return false
@@ -279,7 +285,14 @@ export const usePricing = defineStore('pricing', () => {
         }
         return false
       }
-      if (!changed || mine !== epoch) return false
+      if (mine !== epoch) return false
+      if (!changed) {
+        if (key !== null) {
+          if (before === undefined) clearStatus(key)
+          else status.value[key] = before
+        }
+        return false
+      }
       if (key !== null) status.value[key] = 'saved'
       // 저장은 이미 끝났다. 변경 수를 못 읽으면 모름(null)으로만 둔다.
       try {
@@ -343,11 +356,16 @@ export const usePricing = defineStore('pricing', () => {
 
   function remove(kind: CatalogKind, id: string): Promise<boolean> {
     const mine = epoch
-    return queued(`${kind}:${id}`, async () => {
+    const key = `${kind}:${id}`
+    return queued(key, async () => {
       const { error } = await supabase.from(kind).delete().eq('id', id)
       if (error) throw error
       if (mine === epoch) dropLocal(kind, id)
       return true
+    }).then((ok) => {
+      // 지운 행은 더 보이지 않으므로 상태 표시도 지운다
+      if (ok && mine === epoch) clearStatus(key)
+      return ok
     })
   }
 
