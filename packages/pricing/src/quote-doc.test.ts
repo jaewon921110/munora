@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest'
+import { renderQuoteDoc, type QuoteDocData } from './quote-doc'
+import { priceQuote } from './quote'
+import { golden, qdoc } from './quote.fixture'
+
+const SIG = 'data:image/png;base64,iVBORw0KGgo='
+
+function data(patch: Partial<QuoteDocData> = {}): QuoteDocData {
+  return {
+    quoteNo: '2026-0001',
+    date: '2026-12-08',
+    supplier: { name: '도어플로우', owner: '이대표', bizNo: '123-45-67890', address: '서울 마포구', phone: '02-000-0000', footer: '감사합니다' },
+    customer: { name: '김고객', phone: '010-0000-0000', address: '서울 강남구' },
+    input: golden(),
+    result: priceQuote(qdoc(), golden()),
+    vatDisplay: 'exclusive',
+    ...patch,
+  }
+}
+
+describe('renderQuoteDoc', () => {
+  it('골든 견적서: 번호·문·합계', () => {
+    const html = renderQuoteDoc(data())
+    for (const s of ['2026-0001', '현관', '거실', '3연동', '1,200 × 2,300 mm', '-50,000원', '1,333,800원', '133,380원', '1,467,180원'])
+      expect(html).toContain(s)
+  })
+
+  it('원가는 넣지 않는다', () => {
+    const html = renderQuoteDoc(data())
+    expect(html).not.toContain('978,000')
+    expect(html).not.toContain('600,000')
+  })
+
+  it('부가세 별도 머리 문구', () => expect(renderQuoteDoc(data({ vatDisplay: 'exclusive' }))).toContain('1,333,800원 + 부가세'))
+
+  it('부가세 포함 머리 문구', () => expect(renderQuoteDoc(data({ vatDisplay: 'inclusive' }))).toContain('1,467,180원 (부가세 포함)'))
+
+  it('이스케이프', () => {
+    const html = renderQuoteDoc(data({ customer: { name: '<img src=x onerror=alert(1)>', phone: '"\'&', address: '서울\n<b>강남</b>' } }))
+    expect(html).not.toContain('<img src=x')
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;')
+    expect(html).toContain('&quot;&#39;&amp;')
+    expect(html).not.toContain('<b>강남</b>')
+    expect(html).not.toMatch(/<script/i)
+  })
+
+  it('문 위치 이름·직접 입력 이름도 이스케이프', () => {
+    const input = golden()
+    input.doors[0].label = '<i>현관</i>'
+    input.custom[0].name = '<u>x</u>'
+    const html = renderQuoteDoc(data({ input, result: priceQuote(qdoc(), input) }))
+    expect(html).not.toContain('<i>현관</i>')
+    expect(html).toContain('&lt;i&gt;현관&lt;/i&gt;')
+    expect(html).not.toContain('<u>x</u>')
+    expect(html).toContain('&lt;u&gt;x&lt;/u&gt;')
+  })
+
+  it('서명이 있으면 이미지·이름·시각', () => {
+    const html = renderQuoteDoc(data({ signature: { signerName: '김고객', signedAt: '2026-12-08 10:00', imagePng: SIG } }))
+    expect(html).toContain('<img')
+    expect(html).toContain(SIG)
+    expect(html).toContain('김고객')
+    expect(html).toContain('2026-12-08 10:00')
+  })
+
+  it.each(['javascript:alert(1)', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,AAA" onerror="x'])(
+    '잘못된 서명 이미지 %s → 오류',
+    (bad) => expect(() => renderQuoteDoc(data({ signature: { signerName: 'a', signedAt: 'b', imagePng: bad } }))).toThrow('invalid_signature_image'),
+  )
+
+  it('할인 0이면 할인 줄 없음', () => {
+    const input = golden()
+    input.discountPct = 0
+    const html = renderQuoteDoc(data({ input, result: priceQuote(qdoc(), input) }))
+    expect(html).not.toContain('할인')
+    expect(html).toContain('1,404,000원')
+  })
+
+  it('빈 공급자 칸은 줄을 생략', () => {
+    const html = renderQuoteDoc(data({ supplier: { name: '도어플로우', owner: '이대표', bizNo: '', address: '서울 마포구', phone: '02-000-0000', footer: '' } }))
+    expect(html).not.toContain('사업자등록번호')
+    expect(html).toContain('이대표')
+  })
+
+  it('같은 입력이면 같은 문자열', () => expect(renderQuoteDoc(data())).toBe(renderQuoteDoc(data())))
+})

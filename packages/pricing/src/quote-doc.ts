@@ -1,0 +1,117 @@
+import type { QuoteInput } from './quote-input'
+import type { LineItem } from './price'
+import type { QuoteResult } from './quote'
+
+export interface Supplier { name: string; owner: string; bizNo: string; address: string; phone: string; footer: string }
+
+export interface QuoteDocData {
+  quoteNo: string                 // 예 '2026-0001'
+  date: string                    // 표시용 'YYYY-MM-DD'(업체 타임존 날짜는 호출자가 만든다)
+  supplier: Supplier              // 빈 문자열 칸은 줄을 생략
+  customer: { name: string; phone: string; address: string }
+  input: QuoteInput               // 문별 폭·높이 표시용
+  result: QuoteResult
+  vatDisplay: 'exclusive' | 'inclusive'
+  signature?: { signerName: string; signedAt: string; imagePng: string }  // imagePng: 'data:image/png;base64,...'
+}
+
+const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+const SIGNATURE_PATTERN = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/
+
+const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESCAPES[c])
+const won = (n: number): string => `${n.toLocaleString('ko-KR')}원`
+const dims = (w: number, h: number): string => `${w.toLocaleString('ko-KR')} × ${h.toLocaleString('ko-KR')} mm`
+
+const STYLE = [
+  '@page{size:A4;margin:14mm}',
+  'body{margin:0;font-family:"Malgun Gothic",sans-serif;font-size:12px;color:#111;white-space:pre-line}',
+  'h1{font-size:24px;text-align:center;margin:0 0 8px}',
+  'h2{font-size:14px;margin:14px 0 2px}',
+  '.meta{color:#555;margin-bottom:4px}',
+  'table{width:100%;border-collapse:collapse;margin-bottom:6px}',
+  'th,td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:left}',
+  'th.num,td.num{text-align:right;white-space:nowrap}',
+  'tr.sum td{font-weight:bold}',
+  '.info{width:100%;border-collapse:collapse}',
+  '.info th{width:90px;color:#555;font-weight:normal;vertical-align:top}',
+  '.head{font-size:16px;font-weight:bold;text-align:center;border:1px solid #111;padding:8px;margin:12px 0}',
+  '.foot{margin-top:12px;color:#555}',
+  '.sign{margin-top:16px}',
+  '.sign img{max-width:220px;max-height:90px;display:block}',
+].join('')
+
+function infoRows(rows: [string, string][]): string {
+  return rows.filter(([, v]) => v !== '').map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')
+}
+
+function lineRow(line: LineItem): string {
+  return `<tr><td>${esc(line.name)}</td><td class="num">${line.quantity}</td><td class="num">${won(line.amount)}</td></tr>`
+}
+
+export function renderQuoteDoc(data: QuoteDocData): string {
+  const { quoteNo, date, supplier, customer, input, result } = data
+  if (data.signature && !SIGNATURE_PATTERN.test(data.signature.imagePng)) throw new Error('invalid_signature_image')
+
+  const doors = result.doors.map((door, i) => {
+    const ctx = input.doors[i].context
+    const product = door.items[0]
+    const promoRows = door.promos.map(lineRow).join('')
+    return [
+      `<section><h2>${esc(door.label)}</h2>`,
+      `<div class="meta">${esc(product.name)} · ${esc(dims(ctx.widthMm, ctx.heightMm))}</div>`,
+      '<table><thead><tr><th>줄 이름</th><th class="num">수량</th><th class="num">금액</th></tr></thead><tbody>',
+      door.items.map(lineRow).join(''),
+      promoRows,
+      `<tr class="sum"><td>문 금액</td><td></td><td class="num">${won(door.net)}</td></tr>`,
+      '</tbody></table></section>',
+    ].join('')
+  }).join('')
+
+  const extraRows = result.extras.map(lineRow).join('')
+  const discountRow = result.discount > 0
+    ? `<tr><td>할인 (${input.discountPct}%)</td><td></td><td class="num">${won(-result.discount)}</td></tr>`
+    : ''
+  const headline = data.vatDisplay === 'inclusive'
+    ? `${won(result.total)} (부가세 포함)`
+    : `${won(result.supply)} + 부가세`
+
+  const signature = data.signature
+    ? `<section class="sign"><img src="${data.signature.imagePng}" alt="서명"><div>${esc(data.signature.signerName)} · ${esc(data.signature.signedAt)}</div></section>`
+    : ''
+
+  return [
+    '<!doctype html><html lang="ko"><head><meta charset="utf-8">',
+    `<title>견적서 ${esc(quoteNo)}</title>`,
+    `<style>${STYLE}</style></head><body>`,
+    '<h1>견적서</h1>',
+    `<div class="meta">견적 번호 ${esc(quoteNo)} · 날짜 ${esc(date)}</div>`,
+    '<table class="info"><tbody>',
+    infoRows([
+      ['상호', supplier.name],
+      ['대표자', supplier.owner],
+      ['사업자등록번호', supplier.bizNo],
+      ['주소', supplier.address],
+      ['전화', supplier.phone],
+    ]),
+    '</tbody></table>',
+    '<table class="info"><tbody>',
+    infoRows([
+      ['고객', customer.name],
+      ['연락처', customer.phone],
+      ['현장 주소', customer.address],
+    ]),
+    '</tbody></table>',
+    doors,
+    extraRows ? `<section><h2>추가 항목</h2><table><tbody>${extraRows}</tbody></table></section>` : '',
+    '<table><tbody>',
+    discountRow,
+    `<tr><td>공급가</td><td></td><td class="num">${won(result.supply)}</td></tr>`,
+    `<tr><td>부가세</td><td></td><td class="num">${won(result.vat)}</td></tr>`,
+    `<tr class="sum"><td>합계</td><td></td><td class="num">${won(result.total)}</td></tr>`,
+    '</tbody></table>',
+    `<div class="head">${esc(headline)}</div>`,
+    supplier.footer ? `<div class="foot">${esc(supplier.footer)}</div>` : '',
+    signature,
+    '</body></html>',
+  ].join('')
+}
