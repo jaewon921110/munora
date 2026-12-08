@@ -39,6 +39,7 @@ import { useSession } from './session'
 
 const OWNER = { role: 'owner', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } }
 const SUSPENDED = { ...OWNER, tenants: { name: '샘플 업체', status: 'suspended' } }
+const SETTINGS_COLUMNS = 'vat_rate_pct, vat_display, max_discount_pct, discount_warn_pct, cost_estimate_pct'
 const SETTINGS_ROW = { vat_rate_pct: 10, vat_display: 'exclusive', max_discount_pct: 50, discount_warn_pct: 20, cost_estimate_pct: 60 }
 
 const P1 = { id: 'p1', name: '3연동', price: 1_000_000, cost: null, leaves: 3, auto: false, sort_order: 0, hidden: false }
@@ -437,8 +438,25 @@ describe('usePricing', () => {
     await expect(store.saveSettings({ max_discount_pct: 40 })).resolves.toBe(true)
 
     expect(h.update).toHaveBeenCalledWith({ max_discount_pct: 40 })
-    expect(store.settings?.max_discount_pct).toBe(40)
+    expect(h.eq).toHaveBeenLastCalledWith('tenant_id', 't1')
+    expect(h.exec).toHaveBeenLastCalledWith('pricing_settings', 'select', [SETTINGS_COLUMNS], 'maybeSingle')
+    expect(store.settings).toEqual({ ...SETTINGS_ROW, max_discount_pct: 40 })
     expect(store.alertText).toBe('')
+  })
+
+  it('insert 23505 뒤 update는 됐지만 다시 읽기가 실패하면 저장은 성공, loadError가 채워지고 alertText는 비어 있다', async () => {
+    const store = await setup({})
+    h.exec
+      .mockResolvedValueOnce({ data: null, error: { code: '23505' } })
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: null, error: { message: 'boom' } })
+
+    await expect(store.saveSettings({ max_discount_pct: 40 })).resolves.toBe(true)
+
+    expect(h.update).toHaveBeenCalledWith({ max_discount_pct: 40 })
+    expect(store.loadError).not.toBe('')
+    expect(store.alertText).toBe('')
+    expect(store.settings).toBeNull()
   })
 
   it('사용자가 바뀌면 비운다', async () => {

@@ -274,8 +274,10 @@ export const usePricing = defineStore('pricing', () => {
     return (unwrap(res) ?? []) as T[]
   }
 
-  async function readSettingsRow(): Promise<SettingsRow | null> {
-    const res = await supabase.from('pricing_settings').select(SETTINGS_COLS).maybeSingle()
+  // 업체 행 하나를 읽는다. tenantId를 주면 그 업체로 거른다(없으면 RLS에 맡긴다).
+  async function readSettingsRow(tenantId?: string): Promise<SettingsRow | null> {
+    const base = supabase.from('pricing_settings').select(SETTINGS_COLS)
+    const res = await (tenantId === undefined ? base : base.eq('tenant_id', tenantId)).maybeSingle()
     return unwrap(res) as SettingsRow | null
   }
 
@@ -532,14 +534,18 @@ export const usePricing = defineStore('pricing', () => {
       if (settings.value === null) {
         // 행이 없을 때만 insert한다. tenant_id는 DB 기본값이 채운다.
         const { error } = await supabase.from('pricing_settings').insert({ ...patch })
-        if (error && error.code !== '23505') throw error
         if (error) {
+          if (error.code !== '23505') throw error
           // 행이 이미 있다(다른 탭이 먼저 만들었다). 같은 patch로 고치고 서버 값을 다시 읽는다.
           const { error: updateError } = await supabase.from('pricing_settings').update(patch).eq('tenant_id', tenantId)
           if (updateError) throw updateError
-          const { data, error: readError } = await supabase.from('pricing_settings').select('*').eq('tenant_id', tenantId).single()
-          if (readError) throw readError
-          if (mine === epoch) settings.value = data as SettingsRow
+          // 쓰기는 끝났다. 다시 읽기만 실패하면 저장 실패가 아니라 읽기 실패로 알린다.
+          try {
+            const row = await readSettingsRow(tenantId)
+            if (mine === epoch) settings.value = row
+          } catch (e) {
+            if (mine === epoch) loadError.value = messageFor(e)
+          }
         } else if (mine === epoch) {
           settings.value = { ...DEFAULT_SETTINGS, ...patch }
         }
