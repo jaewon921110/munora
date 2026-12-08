@@ -37,6 +37,13 @@ async function logout() {
       >
         {{ UI.home.manageMembers }}
       </RouterLink>
+      <RouterLink
+        v-if="session.membership?.canEditPricing"
+        class="button-link"
+        to="/settings/pricing"
+      >
+        {{ UI.home.pricing }}
+      </RouterLink>
       <p
         role="alert"
         class="alert"

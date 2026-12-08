@@ -9,6 +9,7 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@munora/pricing": "workspace:*",
     "@munora/schema": "workspace:*",
     "@supabase/supabase-js": "^2.120.0",
     "pinia": "^4.1.0",

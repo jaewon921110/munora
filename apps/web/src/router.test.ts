@@ -25,6 +25,7 @@ vi.mock('./pages/LoginPage.vue', () => ({ default: {} }))
 vi.mock('./pages/InviteAcceptPage.vue', () => ({ default: {} }))
 vi.mock('./pages/NoMembershipPage.vue', () => ({ default: {} }))
 vi.mock('./pages/MembersPage.vue', () => ({ default: {} }))
+vi.mock('./pages/PricingPage.vue', () => ({ default: {} }))
 
 const SESSION = { user: { id: 'u1', email: 'member@example.com' } }
 
@@ -89,6 +90,22 @@ describe('라우트 가드', () => {
 
   it('비로그인 /members는 /login으로 보낸다', async () => {
     expect(await visit('/members', null, null)).toBe('/login')
+  })
+
+  it('settings와 cost가 있으면 /settings/pricing을 연다', async () => {
+    expect(await visit('/settings/pricing', SESSION, { role: 'admin', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: 'A', status: 'active' } })).toBe('/settings/pricing')
+  })
+
+  it('settings만 있고 cost가 없으면 /settings/pricing은 /로 보낸다', async () => {
+    expect(await visit('/settings/pricing', SESSION, { role: 'staff', tenant_id: 't1', perms: { settings: true, cost: false }, perm_sets: null, tenants: { name: 'A', status: 'active' } })).toBe('/')
+  })
+
+  it('상담사(cost만 있음)는 /settings/pricing을 /로 보낸다', async () => {
+    expect(await visit('/settings/pricing', SESSION, { role: 'counselor', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: 'A', status: 'active' } })).toBe('/')
+  })
+
+  it('비로그인 /settings/pricing은 /login으로 보낸다', async () => {
+    expect(await visit('/settings/pricing', null, null)).toBe('/login')
   })
 
   it('없는 경로는 /로 보낸다', async () => {

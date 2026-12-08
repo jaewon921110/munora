@@ -42,6 +42,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('./pages/MembersPage.vue'),
     meta: { title: UI.titles.members, requiresAuth: true },
   },
+  {
+    path: '/settings/pricing',
+    name: 'pricing',
+    component: () => import('./pages/PricingPage.vue'),
+    meta: { title: UI.titles.pricing, requiresAuth: true },
+  },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
@@ -68,6 +74,11 @@ export function createAppRouter(history: RouterHistory) {
       if (!signedIn) return '/login'
       if (!hasMembership) return '/no-membership'
       return session.membership?.canManageMembers === true ? true : '/'
+    }
+    if (to.name === 'pricing') {
+      if (!signedIn) return '/login'
+      if (!hasMembership) return '/no-membership'
+      return session.membership?.canEditPricing === true ? true : '/'
     }
     return true
   })

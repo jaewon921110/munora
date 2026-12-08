@@ -1,0 +1,738 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref } from 'vue'
+import AreasTab from '../components/pricing/AreasTab.vue'
+import GroupsTab from '../components/pricing/GroupsTab.vue'
+import ProductsTab from '../components/pricing/ProductsTab.vue'
+import RulesTab from '../components/pricing/RulesTab.vue'
+import SettingsTab from '../components/pricing/SettingsTab.vue'
+import { UI } from '../messages'
+import { usePricing } from '../stores/pricing'
+import { useSession } from '../stores/session'
+
+// 가격 설정 화면 틀: 고정 띠(미적용 변경 수와 [적용]), 탭 다섯 개, 낭독용 상태 줄 하나.
+// 탭 안의 내용은 각 탭 컴포넌트가 usePricing()으로 직접 가져간다.
+type TabKey = 'products' | 'groups' | 'rules' | 'areas' | 'settings'
+const TABS: TabKey[] = ['products', 'groups', 'rules', 'areas', 'settings']
+
+const session = useSession()
+const store = usePricing()
+const tab = ref<TabKey>('products')
+
+const suspended = computed(() => session.membership?.suspended === true)
+
+const barText = computed(() => {
+  if (store.loading) return UI.pricing.loading
+  return store.pending === null ? UI.pricing.pendingUnknown : UI.pricing.pending(store.pending)
+})
+
+// 낭독 줄은 한 곳뿐이다. 불러오는 중이면 그 문구, 아니면 스토어가 정한 결과 문구.
+const statusText = computed(() => (store.loading ? UI.pricing.loading : store.announce))
+
+// 0건이거나 읽기 전용이거나 적용 중이면 끈다. 번호를 모르는 경우(null)는 켜 둔다.
+const publishOff = computed(() => store.readonly || store.pending === 0 || store.publishing)
+
+async function publish(): Promise<void> {
+  if (publishOff.value) return
+  const n = store.pending
+  const question = n === null ? UI.pricing.confirmPublishUnknown : UI.pricing.confirmPublish(n)
+  if (!window.confirm(question)) return
+  const ok = await store.publish()
+  if (!ok) return
+  store.say(store.publishedSeq === null ? UI.pricing.publishedNoSeq : UI.pricing.published(store.publishedSeq))
+}
+
+// 탭 목록: 로빙 tabindex, 화살표·Home·End로 옮긴다(자동 활성화).
+function tabId(key: TabKey): string {
+  return `pricing-tab-${key}`
+}
+
+function selectTab(key: TabKey, focus: boolean): void {
+  tab.value = key
+  if (!focus) return
+  void nextTick().then(() => document.getElementById(tabId(key))?.focus())
+}
+
+function onTabKey(event: KeyboardEvent): void {
+  const i = TABS.indexOf(tab.value)
+  let next: number | null = null
+  if (event.key === 'ArrowRight') next = (i + 1) % TABS.length
+  else if (event.key === 'ArrowLeft') next = (i - 1 + TABS.length) % TABS.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = TABS.length - 1
+  if (next === null) return
+  event.preventDefault()
+  selectTab(TABS[next], true)
+}
+
+onMounted(() => {
+  void store.load()
+})
+</script>
+
+<template>
+  <main class="catalog">
+    <h1
+      tabindex="-1"
+      class="catalog-title"
+    >
+      {{ UI.pricing.heading }}
+    </h1>
+
+    <div class="catalog-bar">
+      <p class="bar-text">
+        {{ barText }}
+      </p>
+      <button
+        type="button"
+        class="primary bar-publish"
+        :disabled="publishOff"
+        :aria-busy="store.publishing"
+        @click="publish"
+      >
+        {{ store.publishing ? UI.common.processing : UI.pricing.publish }}
+      </button>
+    </div>
+
+    <div role="alert">
+      <p
+        v-if="store.loadError"
+        class="alert"
+      >
+        {{ store.loadError }}
+      </p>
+      <p
+        v-if="store.publishError"
+        class="alert"
+      >
+        {{ store.publishError }}
+      </p>
+    </div>
+
+    <p
+      v-if="suspended"
+      class="notice"
+    >
+      {{ UI.pricing.suspended }}
+    </p>
+
+    <div
+      role="status"
+      class="status-line"
+    >
+      {{ statusText }}
+    </div>
+
+    <div
+      class="catalog-tabs"
+      role="tablist"
+      :aria-label="UI.pricing.tabGroup"
+    >
+      <button
+        v-for="key in TABS"
+        :id="tabId(key)"
+        :key="key"
+        type="button"
+        role="tab"
+        :aria-selected="tab === key ? 'true' : 'false'"
+        :aria-controls="`pricing-panel-${key}`"
+        :tabindex="tab === key ? 0 : -1"
+        @click="selectTab(key, false)"
+        @keydown="onTabKey"
+      >
+        {{ UI.pricing.tabs[key] }}
+      </button>
+    </div>
+
+    <div
+      v-for="key in TABS"
+      :id="`pricing-panel-${key}`"
+      :key="key"
+      role="tabpanel"
+      class="tab-panel"
+      tabindex="0"
+      :aria-labelledby="tabId(key)"
+      :hidden="tab !== key"
+    >
+      <ProductsTab v-if="key === 'products'" />
+      <GroupsTab v-if="key === 'groups'" />
+      <RulesTab v-if="key === 'rules'" />
+      <AreasTab v-if="key === 'areas'" />
+      <SettingsTab v-if="key === 'settings'" />
+    </div>
+  </main>
+</template>
+
+<style>
+html {
+  scroll-padding-top: 72px;
+}
+
+.catalog {
+  box-sizing: border-box;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 0 16px 48px;
+}
+
+.catalog-title {
+  margin: 0;
+  padding: 16px 0 8px;
+  font-size: 1.375rem;
+}
+
+/* 고정 띠: 스크롤해도 미적용 변경 수와 [적용]이 보인다 */
+.catalog-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  box-sizing: border-box;
+  min-height: 56px;
+  padding: 8px 0;
+  background: #fff;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.bar-text {
+  margin: 0;
+  font-weight: 600;
+}
+
+.bar-publish {
+  width: auto;
+  min-width: 96px;
+  margin-top: 0;
+}
+
+.status-line {
+  min-height: 1.5em;
+  margin: 8px 0;
+}
+
+.catalog-tabs {
+  display: flex;
+  overflow-x: auto;
+  margin: 16px 0 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.catalog-tabs [role="tab"] {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: #4a5568;
+  white-space: nowrap;
+}
+
+.catalog-tabs [role="tab"][aria-selected="true"] {
+  color: #101c2e;
+  border-bottom-color: #7d6451;
+}
+
+.tab-panel {
+  padding-top: 12px;
+}
+
+.tab-panel[hidden] {
+  display: none;
+}
+
+.products-tab .add,
+.groups-tab .add,
+.rules-tab .add,
+.areas-tab .add {
+  width: auto;
+  margin-top: 16px;
+}
+
+/* 설정 탭: 라벨이 있는 입력 목록 */
+.settings-form {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+}
+
+.settings-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.settings-field .field-name {
+  min-width: 10em;
+}
+
+.settings-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.settings-select {
+  box-sizing: border-box;
+  min-width: 120px;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+  color: #101c2e;
+}
+
+.settings-select.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+/* 프로모션 탭: 구역 제목, 표 안의 선택 칸, 조건 편집기 */
+.section-title {
+  margin: 16px 0 8px;
+  font-size: 1.125rem;
+}
+
+.rules-section + .rules-section {
+  margin-top: 24px;
+}
+
+.catalog-table select,
+.cond-editor select,
+.cond-editor input[type="text"] {
+  box-sizing: border-box;
+  min-width: 120px;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+  color: #101c2e;
+}
+
+.catalog-table select.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.rule-pair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.cond-wrap {
+  padding: 4px 0;
+  border-radius: 10px;
+}
+
+.cond-wrap.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.cond-editor {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.cond-editor legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.cond-editor input[type="text"] {
+  width: 12em;
+}
+
+.cond-editor input[aria-invalid="true"],
+.cond-editor select[aria-invalid="true"] {
+  border-color: #b42318;
+}
+
+.cond-match label,
+.cond-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.cond-hint {
+  margin: 4px 0;
+  color: #4a5568;
+}
+
+.cond-editor button {
+  width: auto;
+  min-width: 44px;
+  margin-top: 0;
+}
+
+.cond-editor button.add {
+  margin-top: 8px;
+}
+
+/* 옵션 탭: 그룹 한 덩어리와 그 안의 입력 */
+.group-card {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+}
+
+.group-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.group-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 10px;
+}
+
+.group-field input[type="text"],
+.group-field select {
+  box-sizing: border-box;
+  min-width: 120px;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+  color: #101c2e;
+}
+
+.group-field input[aria-invalid="true"] {
+  border-color: #b42318;
+}
+
+.group-field.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.group-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border-radius: 10px;
+}
+
+.group-check input {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+}
+
+.group-check.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.group-actions button {
+  width: auto;
+  min-width: 44px;
+  margin-top: 0;
+}
+
+.linked {
+  margin: 12px 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  padding: 6px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: #fafbfc;
+}
+
+.check-cell {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 10px;
+}
+
+.check-cell input {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+}
+
+.check-cell.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.cost-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.group-card .add {
+  width: auto;
+  margin-top: 8px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.catalog-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.catalog-table th,
+.catalog-table td {
+  padding: 8px;
+  border-bottom: 1px solid #e5e7eb;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.catalog-table th[scope="col"] {
+  color: #4a5568;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.catalog-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog-table th.changed,
+.catalog-table td.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.catalog-table td > button,
+.catalog-table th > button,
+.catalog-table .order button,
+.link-group button,
+.narrow-fields button {
+  width: auto;
+  min-width: 44px;
+  margin-top: 0;
+}
+
+.catalog-table .order {
+  white-space: nowrap;
+}
+
+.catalog-table .order button + button {
+  margin-left: 8px;
+}
+
+.catalog-table input[type="checkbox"] {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+}
+
+.catalog-table .name-input,
+.catalog-table .num-input {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+  color: #101c2e;
+}
+
+.catalog-table .name-input {
+  width: min(100%, 220px);
+}
+
+.catalog-table .num-input {
+  width: 5.5em;
+  text-align: right;
+}
+
+.catalog-table .num-input.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.catalog-table input:disabled,
+.catalog-table button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* 금액 칸: 칸 안에 입력, 칸 밖에 단위 */
+.money {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.money input {
+  box-sizing: border-box;
+  width: 8em;
+  min-width: 4em;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+  color: #101c2e;
+}
+
+.money.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+  border-radius: 10px;
+}
+
+.money input[aria-invalid="true"] {
+  border-color: #b42318;
+}
+
+.money-unit {
+  color: #4a5568;
+}
+
+.field-error {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  color: #b42318;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.estimate {
+  margin-left: 6px;
+  color: #4a5568;
+  font-size: 0.875rem;
+}
+
+.save-state {
+  color: #4a5568;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.save-state.error {
+  color: #b42318;
+  font-weight: 600;
+}
+
+.expand-row td {
+  padding: 12px 8px 16px;
+  background: #fafbfc;
+}
+
+.link-group {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+}
+
+.link-group legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.link-item label,
+.option-list label,
+.narrow-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.option-list {
+  margin: 0 0 8px 24px;
+  padding: 0;
+  list-style: none;
+}
+
+.narrow-fields {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.narrow-check.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.narrow-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-name {
+  font-weight: 600;
+}
+
+.empty {
+  color: #4a5568;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+</style>
