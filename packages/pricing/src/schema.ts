@@ -11,7 +11,8 @@ export const RULE_UNITS = ['fixed', 'per_qty', 'per_length', 'percent', 'per_are
 const UNSUPPORTED_UNITS: readonly RuleUnit[] = ['per_area', 'table']
 
 const ruleUnit = z.enum(RULE_UNITS)
-const qtyBasis = z.enum(['leaves', 'handle_leaves', 'panes'])
+export const QTY_BASIS = ['leaves', 'handle_leaves', 'panes'] as const
+const qtyBasis = z.enum(QTY_BASIS)
 
 const cond = z.discriminatedUnion('type', [
   z.object({ type: z.literal('always') }),
