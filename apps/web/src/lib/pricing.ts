@@ -1,5 +1,5 @@
 import type { Cond, PriceList, When } from '@munora/pricing'
-import { messageFor } from '../messages'
+import { messageFor, UI } from '../messages'
 
 export const MAX_WON = 1_000_000_000_000
 
@@ -87,6 +87,11 @@ export const DEFAULT_SETTINGS: SettingsRow = {
   max_discount_pct: 50,
   discount_warn_pct: 20,
   cost_estimate_pct: 60,
+}
+
+// 화면이 먼저 막는 교차 규칙: 할인 경고 기준은 상한을 넘을 수 없다(서버 pricing_settings_warn_le_max가 최종 판단).
+export function settingsError(row: SettingsRow): string | null {
+  return row.discount_warn_pct > row.max_discount_pct ? UI.pricing.settingsWarnOverMax : null
 }
 
 export type CatalogKind = 'products' | 'option_groups' | 'options' | 'auto_items' | 'promo_rules' | 'service_areas'
