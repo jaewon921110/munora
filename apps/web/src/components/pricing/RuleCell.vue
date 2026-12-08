@@ -91,11 +91,15 @@ function onMoney(v: number | null): void {
 }
 
 // 규칙 종류를 바꿀 때는 단위와 수량 기준을 한 번에 보낸다. 실패하면 select를 원래 값으로 되돌린다.
+// 비율 경계(비율 ↔ 그 밖)를 넘으면 판매가·원가의 뜻이 바뀌므로 0·비움을 같은 한 번의 저장에 함께 보낸다.
 async function onRule(event: Event): Promise<void> {
   const sel = event.target as HTMLSelectElement
   const a = auto.value
   if (a === null) return
-  const ok = await save(unitPatch(sel.value as AutoItemRow['unit'], a.qty_basis))
+  const next = sel.value as AutoItemRow['unit']
+  const patch: Record<string, unknown> = { ...unitPatch(next, a.qty_basis) }
+  if ((a.unit === 'percent') !== (next === 'percent')) Object.assign(patch, { price: 0, cost: null })
+  const ok = await save(patch)
   if (!ok) sel.value = a.unit
 }
 

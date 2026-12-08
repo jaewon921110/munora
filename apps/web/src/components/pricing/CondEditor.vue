@@ -12,6 +12,8 @@ const props = defineProps<{
   options: { id: string; label: string }[]
   label: string
   disabled?: boolean
+  // 부모가 저장 실패 때마다 올린다. 바뀌면 초안을 저장된 값으로 되돌린다(판정: 저장 실패 복원).
+  revision?: number
 }>()
 
 const emit = defineEmits<{
@@ -99,22 +101,53 @@ function draftWhen(): When | null {
   )
 }
 
-// 줄이 모두 유효하고 값이 바뀌었을 때만 올린다
+// 보냈지만 아직 돌아오지 않은 값(캐논 문자열)을 보낸 순서대로 든다
+let pending: string[] = []
+
+// 줄이 모두 유효하고 값이 바뀌었을 때만 올린다. 비교는 마지막으로 보낸 값(없으면 저장된 값)과 한다.
 function tryCommit(): void {
   if (props.disabled || errors.value.some((e) => e !== null)) return
   const when = draftWhen()
-  if (when === null || canon(when) === canon(props.modelValue)) return
+  if (when === null) return
+  const cw = canon(when)
+  const base = pending.length > 0 ? pending[pending.length - 1] : canon(props.modelValue)
+  if (cw === base) return
+  pending = [...pending, cw]
   emit('commit', when)
+}
+
+// 초안을 저장된 값으로 맞춘다. 줄 키는 순서대로 물려주어 같은 자리의 입력 칸을 다시 만들지 않는다.
+function resetDraft(v: When): void {
+  pending = []
+  const old = lines.value
+  match.value = v.match
+  lines.value = v.conds.map((c, i) => {
+    const l = toLine(c)
+    if (i < old.length) l.key = old[i].key
+    return l
+  })
 }
 
 watch(
   () => props.modelValue,
   (v) => {
+    const cv = canon(v)
+    // 우리가 보낸 값이 돌아온 것이면 초안을 건드리지 않는다(줄과 포커스 유지)
+    const i = pending.indexOf(cv)
+    if (i >= 0) {
+      pending = pending.slice(i + 1)
+      return
+    }
+    // 초안과 같은 값이면 그대로 둔다. 그 밖의 외부 변경만 초안을 다시 맞춘다.
     const d = draftWhen()
-    if (d !== null && canon(d) === canon(v)) return
-    match.value = v.match
-    lines.value = v.conds.map(toLine)
+    if (d !== null && canon(d) === cv) return
+    resetDraft(v)
   },
+)
+
+watch(
+  () => props.revision,
+  () => resetDraft(props.modelValue),
 )
 
 function onMatch(event: Event): void {
