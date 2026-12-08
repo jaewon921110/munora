@@ -44,18 +44,31 @@ export interface Quote {
   warnings: Warning[]
 }
 
-type Product = PriceList['products'][number]
-interface Rule { unit: RuleUnit; qtyBasis?: QtyBasis; price: number; cost?: number }
+// ── 내부 공유 함수: price()와 priceQuote()(quote.ts)가 함께 쓴다. index.ts로 내보내지 않는다. ──
+
+export type Product = PriceList['products'][number]
+export type Settings = PriceList['settings']
+export interface Rule { unit: RuleUnit; qtyBasis?: QtyBasis; price: number; cost?: number }
+/** 문 하나의 선택: 상품과 옵션 */
+export interface Picked { productId: string; options: Record<string, string[]> }
+export interface PercentLine { line: LineItem; rule: Rule }
+/** 문 하나의 항목 줄. 비율 줄은 fillPercent 전까지 0원이다. */
+export interface Built { product: Product; lines: LineItem[]; percent: PercentLine[] }
+export interface Settled { discount: number; supply: number; vat: number; total: number }
 
 const isCount = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0
 
-function invalid(detail: string): never {
+export function invalid(detail: string): never {
   throw new PricingError('invalid_input', detail)
 }
 
-function checkInput(sel: Selection, ctx: Context): void {
+export function checkContext(ctx: Context): void {
   if (!isCount(ctx.widthMm) || !isCount(ctx.heightMm)) invalid('width/height')
   for (const [k, v] of Object.entries(ctx.qty)) if (v !== undefined && !isCount(v)) invalid(`qty.${k}`)
+}
+
+function checkInput(sel: Selection, ctx: Context): void {
+  checkContext(ctx)
   if (!Number.isFinite(sel.discountPct)) invalid('discountPct')
   for (const c of sel.custom) {
     if (!isCount(c.qty) || c.qty < 1 || !isCount(c.price) || (c.cost !== undefined && !isCount(c.cost))) invalid('custom')
@@ -67,11 +80,11 @@ function quantityOf(rule: Rule, product: Product, ctx: Context): number {
   return 1
 }
 
-function matches(w: When, sel: Selection, product: Product, ctx: Context, subtotal: number | null): boolean {
+export function matches(w: When, options: Record<string, string[]>, product: Product, ctx: Context, subtotal: number | null): boolean {
   const test = (c: When['conds'][number]): boolean => {
     switch (c.type) {
       case 'always': return true
-      case 'option': return Object.values(sel.options).some((ids) => ids.includes(c.optionId))
+      case 'option': return Object.values(options).some((ids) => ids.includes(c.optionId))
       case 'product_flag': return product.auto
       case 'context_flag': return ctx.flags.includes(c.flag)
       case 'subtotal_min': return subtotal !== null && subtotal >= c.amount
@@ -80,13 +93,13 @@ function matches(w: When, sel: Selection, product: Product, ctx: Context, subtot
   return w.match === 'all' ? w.conds.every(test) : w.conds.some(test)
 }
 
-// 선택 → 항목 줄. 비율 줄은 다른 항목이 모두 정해진 뒤 채운다.
-function lineItems(doc: PriceList, sel: Selection, ctx: Context): { product: Product; lines: LineItem[] } {
-  const product = doc.products.find((p) => p.id === sel.productId)
-  if (!product) throw new PricingError('unknown_product', sel.productId)
+// 문 하나의 선택 → 상품·옵션·자동 항목 줄. 비율 줄은 fillPercent로 채운다.
+export function itemLines(doc: PriceList, picked: Picked, ctx: Context): Built {
+  const product = doc.products.find((p) => p.id === picked.productId)
+  if (!product) throw new PricingError('unknown_product', picked.productId)
   const estimatePct = doc.settings.costEstimatePct
   const lines: LineItem[] = []
-  const percent: { line: LineItem; rule: Rule }[] = []
+  const percent: PercentLine[] = []
 
   const push = (kind: LineItem['kind'], refId: string, name: string, rule: Rule) => {
     const costPrice = rule.cost ?? (rule.price * estimatePct) / 100
@@ -110,7 +123,7 @@ function lineItems(doc: PriceList, sel: Selection, ctx: Context): { product: Pro
   push('product', product.id, product.name, { unit: 'fixed', price: product.price, cost: product.cost })
 
   const linked = new Set(product.groupIds)
-  for (const [groupId, ids] of Object.entries(sel.options)) {
+  for (const [groupId, ids] of Object.entries(picked.options)) {
     if (new Set(ids).size !== ids.length) invalid(`options.${groupId}: duplicate`)
     for (const optionId of ids) {
       const option = doc.options.find((o) => o.id === optionId)
@@ -123,7 +136,7 @@ function lineItems(doc: PriceList, sel: Selection, ctx: Context): { product: Pro
   for (const groupId of product.groupIds) {
     const group = doc.groups.find((g) => g.id === groupId)
     if (!group) throw new PricingError('invalid_doc', groupId)
-    const ids = sel.options[groupId] ?? []
+    const ids = picked.options[groupId] ?? []
     if (group.select === 'single' && ids.length > 1) throw new PricingError('too_many_options', groupId)
     if (group.required && ids.length === 0) throw new PricingError('required_missing', groupId)
     for (const optionId of ids) {
@@ -134,66 +147,97 @@ function lineItems(doc: PriceList, sel: Selection, ctx: Context): { product: Pro
   }
 
   for (const item of doc.autoItems) {
-    if (matches(item.when, sel, product, ctx, null)) push('auto', item.id, item.name, item)
+    if (matches(item.when, picked.options, product, ctx, null)) push('auto', item.id, item.name, item)
   }
+  return { product, lines, percent }
+}
 
-  if (sel.areaId !== null) {
-    const area = doc.areas.find((a) => a.id === sel.areaId)
-    if (!area) invalid(`areaId ${sel.areaId}`)
-    if (area.fee > 0) push('area', area.id, area.name, { unit: 'fixed', price: area.fee })
-  }
+// 출장 지역 줄. 미선택·요금 0원이면 줄이 없다. 없는 지역은 오류.
+export function areaLine(doc: PriceList, areaId: string | null): LineItem | null {
+  if (areaId === null) return null
+  const area = doc.areas.find((a) => a.id === areaId)
+  if (!area) invalid(`areaId ${areaId}`)
+  if (area.fee <= 0) return null
+  const costPrice = (area.fee * doc.settings.costEstimatePct) / 100
+  return { kind: 'area', refId: area.id, name: area.name, quantity: 1, amount: area.fee, cost: Math.round(costPrice), costEstimated: true }
+}
 
-  for (const c of sel.custom) {
+// 직접 입력 줄. 원가가 없으면 costEstimatePct로 추정한다.
+export function customLines(custom: Selection['custom'], estimatePct: number): LineItem[] {
+  return custom.map((c) => {
     const costPrice = c.cost ?? (c.price * estimatePct) / 100
-    lines.push({
+    return {
       kind: 'custom', refId: null, name: c.name, quantity: c.qty,
       amount: c.price * c.qty, cost: Math.round(costPrice * c.qty), costEstimated: c.cost === undefined,
-    })
-  }
+    }
+  })
+}
 
+// 비율 줄: lines 중 비율 아닌 줄의 금액 합 기준으로 채운다. lines에는 percent 줄이 들어 있어야 한다.
+export function fillPercent(lines: LineItem[], percent: PercentLine[], estimatePct: number): void {
   const base = lines.filter((l) => !percent.some((p) => p.line === l)).reduce((s, l) => s + l.amount, 0)
   for (const { line, rule } of percent) {
     const costPct = rule.cost ?? (rule.price * estimatePct) / 100
     line.amount = Math.round((base * rule.price) / 100)
     line.cost = Math.round((base * costPct) / 100)
   }
-  return { product, lines }
+}
+
+// 프로모션: 정률·최소 금액 모두 소계(할인 전) 기준(기존 앱 jungmun-mvp.html:1358-1360). 0원 이하는 뺀다.
+export function promoLines(doc: PriceList, options: Record<string, string[]>, product: Product, ctx: Context, subtotal: number): LineItem[] {
+  const promos: LineItem[] = []
+  for (const p of doc.promos) {
+    if (!matches(p.when, options, product, ctx, subtotal)) continue
+    const off = p.kind === 'percent' ? Math.round((subtotal * p.value) / 100) : p.value
+    if (off > 0) promos.push({ kind: 'promo', refId: p.id, name: p.name, quantity: 1, amount: -off, cost: 0, costEstimated: false })
+  }
+  return promos
+}
+
+// 상담자 할인(상한으로 자름) → 공급가 → 부가세 → 합계.
+export function settle(base: number, discountPct: number, settings: Settings): Settled {
+  const rate = Math.min(settings.maxDiscountPct, Math.max(0, discountPct))
+  const discount = Math.round((base * rate) / 100)
+  const supply = base - discount
+  const vat = Math.round((supply * settings.vatRatePct) / 100)
+  return { discount, supply, vat, total: supply + vat }
+}
+
+export const sumAmount = (lines: LineItem[]): number => lines.reduce((s, l) => s + l.amount, 0)
+export const sumCost = (lines: LineItem[]): number => lines.reduce((s, l) => s + l.cost, 0)
+export const estimatedCount = (lines: LineItem[]): number => lines.filter((l) => l.amount > 0 && l.costEstimated).length
+
+// 할인 합계 경고: 할인 전 금액 대비 (프로모션 + 상담자 할인)이 기준(%)을 넘는가
+export function exceedsThreshold(off: number, gross: number, warnPct: number): boolean {
+  return gross > 0 && (off / gross) * 100 > warnPct
+}
+
+export function assertSafe(values: number[]): void {
+  if (!values.every(Number.isSafeInteger)) invalid('amount over safe integer')
 }
 
 export function price(input: PriceList, sel: Selection, ctx: Context): Quote {
   const doc = parsePriceList(input) // 저장된 문서도 믿지 않는다
   checkInput(sel, ctx)
-  const { product, lines: items } = lineItems(doc, sel, ctx)
-  const subtotal = items.reduce((s, i) => s + i.amount, 0)
-  const cost = items.reduce((s, i) => s + i.cost, 0)
-  const estimated = items.filter((i) => i.amount > 0 && i.costEstimated).length
+  const { product, lines, percent } = itemLines(doc, sel, ctx)
+  // 단일 상품: 출장비·직접 입력도 비율 기준과 프로모션 소계에 포함한다(기존 동작).
+  const area = areaLine(doc, sel.areaId)
+  const items = [...lines, ...(area ? [area] : []), ...customLines(sel.custom, doc.settings.costEstimatePct)]
+  fillPercent(items, percent, doc.settings.costEstimatePct)
+
+  const subtotal = sumAmount(items)
+  const cost = sumCost(items)
+  const estimated = estimatedCount(items)
   const warnings: Warning[] = estimated > 0 ? [{ code: 'cost_estimated', count: estimated }] : []
 
-  // 프로모션: 정률·최소 금액 모두 할인 전 소계 기준(기존 앱 jungmun-mvp.html:1358-1360)
-  const promos: LineItem[] = []
-  for (const p of doc.promos) {
-    if (!matches(p.when, sel, product, ctx, subtotal)) continue
-    const off = p.kind === 'percent' ? Math.round((subtotal * p.value) / 100) : p.value
-    if (off > 0) promos.push({ kind: 'promo', refId: p.id, name: p.name, quantity: 1, amount: -off, cost: 0, costEstimated: false })
-  }
-  const promoTotal = promos.reduce((s, p) => s + p.amount, 0)
-
-  let afterPromo = subtotal + promoTotal
-  if (afterPromo < 0) {
-    afterPromo = 0
-    warnings.push({ code: 'discount_exceeds_amount' })
-  }
-  const { maxDiscountPct, vatRatePct, discountWarnPct } = doc.settings
-  const rate = Math.min(maxDiscountPct, Math.max(0, sel.discountPct))
-  const discount = Math.round((afterPromo * rate) / 100)
-  const supply = afterPromo - discount
-  const vat = Math.round((supply * vatRatePct) / 100)
-
-  if (subtotal > 0 && ((-promoTotal + discount) / subtotal) * 100 > discountWarnPct) {
+  const promos = promoLines(doc, sel.options, product, ctx, subtotal)
+  const promoTotal = sumAmount(promos)
+  const afterPromo = subtotal + promoTotal
+  if (afterPromo < 0) warnings.push({ code: 'discount_exceeds_amount' })
+  const { discount, supply, vat, total } = settle(Math.max(0, afterPromo), sel.discountPct, doc.settings)
+  if (exceedsThreshold(-promoTotal + discount, subtotal, doc.settings.discountWarnPct)) {
     warnings.push({ code: 'discount_over_threshold' })
   }
-  const total = supply + vat
-  const money = [subtotal, cost, total, ...items.flatMap((i) => [i.amount, i.cost])]
-  if (!money.every(Number.isSafeInteger)) invalid('amount over safe integer')
+  assertSafe([subtotal, cost, total, ...items.flatMap((i) => [i.amount, i.cost])])
   return { items, subtotal, promos, promoTotal, discount, supply, vat, total, cost, warnings }
 }
