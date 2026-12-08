@@ -96,3 +96,89 @@ revoke all on function tests.make_user(text) from public, anon, authenticated, s
 grant execute on function tests.as_user(uuid) to anon, authenticated, service_role;
 grant execute on function tests.as_anon() to anon, authenticated, service_role;
 grant execute on function tests.as_service() to anon, authenticated, service_role;
+
+-- 상담 한 건(open)을 세션(postgres) 역할에서 만든다. 작성자는 p_created_by로 직접 준다(auth.uid()가 null이므로).
+create or replace function tests.make_consult(p_tenant uuid, p_created_by uuid default gen_random_uuid())
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+begin
+  insert into public.consults (tenant_id, customer_name, created_by)
+  values (p_tenant, 'iso', p_created_by)
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+
+revoke all on function tests.make_consult(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- 가격표 버전 한 개를 보장한다(없으면 seq 다음 값·빈 문서). 격리 시험이 B 사용자로도 부르므로 definer다.
+create or replace function tests.ensure_price_version(p_tenant uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+begin
+  select v.id into v_id from public.price_list_versions v
+  where v.tenant_id = p_tenant order by v.seq desc limit 1;
+  if v_id is null then
+    insert into public.price_list_versions (tenant_id, seq, doc)
+    values (p_tenant, (select coalesce(max(v.seq), 0) + 1 from public.price_list_versions v where v.tenant_id = p_tenant), '{}'::jsonb)
+    returning id into v_id;
+  end if;
+  return v_id;
+end;
+$$;
+
+revoke all on function tests.ensure_price_version(uuid) from public, anon;
+grant execute on function tests.ensure_price_version(uuid) to authenticated;
+
+-- 상담 한 건과 빈 초안 견적안 한 건을 세션(postgres) 역할에서 만든다. 견적안 id를 돌려준다.
+create or replace function tests.make_quote(p_tenant uuid)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_consult uuid;
+  v_id uuid;
+begin
+  v_consult := tests.make_consult(p_tenant);
+  insert into public.quotes (tenant_id, consult_id, price_list_version_id, input, created_by)
+  values (p_tenant, v_consult, tests.ensure_price_version(p_tenant),
+          '{"doors":[],"areaId":null,"custom":[],"discountPct":0}', gen_random_uuid())
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+
+revoke all on function tests.make_quote(uuid) from public, anon, authenticated, service_role;
+
+-- 견적안 한 건과 그 서명본 한 건을 세션(postgres) 역할에서 만든다. 서명본 id를 돌려준다.
+create or replace function tests.make_signature(p_tenant uuid)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_quote uuid;
+  v_id uuid;
+begin
+  v_quote := tests.make_quote(p_tenant);
+  insert into public.quote_signatures (tenant_id, quote_id, signed_by, signer_name, signature_png, snapshot, doc_html, supplier)
+  values (p_tenant, v_quote, gen_random_uuid(), 'iso', 'data:image/png;base64,iVBORw0KGgo=', '{}'::jsonb, '', '{}'::jsonb)
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+
+revoke all on function tests.make_signature(uuid) from public, anon, authenticated, service_role;

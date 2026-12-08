@@ -2,6 +2,7 @@
 -- 아래 price-doc 구간의 JSON은 packages/pricing/src/db-doc.test.ts가 읽어 엔진(parsePriceList·price)으로도 검사한다.
 begin;
 select no_plan();
+set local client_min_messages = warning;
 
 -- 0. 시험 데이터 (세션 postgres 역할, 고정 id)
 select set_config('t.owner', tests.make_user('pl-owner@pl.test')::text, true);
@@ -111,7 +112,7 @@ select throws_ok($$insert into public.price_list_versions (tenant_id, seq, doc) 
 select tests.as_service();
 select throws_ok($$update public.price_list_versions set doc = '{}'$$, 'P0001', 'price list versions are append-only', '버전은 고칠 수 없다');
 select throws_ok($$delete from public.price_list_versions$$, 'P0001', 'price list versions are append-only', '버전은 지울 수 없다');
-select throws_ok($$truncate public.price_list_versions$$, 'P0001', 'price list versions are append-only', '버전 표는 비울 수 없다');
+select throws_ok($$truncate public.price_list_versions cascade$$, 'P0001', 'price list versions are append-only', '버전 표는 비울 수 없다');
 select throws_ok(format($$insert into public.price_list_versions (tenant_id, seq, doc) values (%L, 1, '{}')$$, current_setting('t.co')), '23505', null, '같은 업체 같은 순번은 하나뿐');
 
 -- 3. 권한

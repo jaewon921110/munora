@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 0 기반 | `2026-12-03-saas-p0-foundation.md` | **작성됨** | 없음 |
 | 1 카탈로그·가격 엔진 | p1a 엔진 · p1b DB · p1c 설정 화면 (설계 `specs/2026-12-07-catalog-pricing-design.md`) | 설계 승인, p1a 작성 중 | 0 완료. 견적서 샘플은 사용자 결정으로 뒤로(㎡당·구간표만 샘플 뒤) |
-| 2 상담→견적→서명·3D | p2a 상담·견적·현장 서명(설계 `specs/2026-12-08-p2a-consult-quote-sign-design.md`; p2a-1 엔진·문서 `2026-12-08-p2a1-quote-engine.md` → p2a-2 DB → p2a-3 서명 Edge → p2a-4 화면), p2b 온라인 승인 링크, 이어서 사진·3D·합성·오프라인 | p2a 설계 승인, p2a-1 작성됨 | 1 완료 |
+| 2 상담→견적→서명·3D | p2a 상담·견적·현장 서명(설계 `specs/2026-12-08-p2a-consult-quote-sign-design.md`; p2a-1 엔진·문서 `2026-12-08-p2a1-quote-engine.md` → p2a-2 DB → p2a-3 서명 Edge → p2a-4 화면), p2b 온라인 승인 링크, 이어서 사진·3D·합성·오프라인 | p2a-1 완료(PR #5), p2a-2 완료(로컬) | 1 완료 |
 | 3 일정·대시보드 | `…-saas-p3-schedule-dashboard.md` | 미작성 | 2 완료 |
 | 4 정산·거래처 | `…-saas-p4-finance.md` | 미작성 | 2 완료(3과 병행 가능) |
 | 5 온보딩·이전·검증 | `…-saas-p5-onboarding-migration.md` | 미작성 | 1~4 완료 |

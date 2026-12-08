@@ -105,3 +105,43 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   null,
   $i$insert into public.price_list_versions (tenant_id, seq, doc) values (%1$L, (select coalesce(max(seq), 0) + 1 from public.price_list_versions where tenant_id = %1$L), '{}'::jsonb)$i$
 );
+
+-- 업체 정보(0014): 업체당 1행
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'tenant_profiles',
+  null,
+  $i$insert into public.tenant_profiles (tenant_id, name) values (%1$L, 'iso')$i$
+);
+
+-- 상담(0014): 작성자는 내부 uuid 하나다(service 역할에서는 auth.uid()가 null)
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'consults',
+  null,
+  $i$insert into public.consults (tenant_id, customer_name, created_by) values (%1$L, 'iso', gen_random_uuid())$i$
+);
+
+-- 견적안(0015): 상담과 가격표 버전이 필요하다. 작성자는 내부 uuid 하나다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'quotes',
+  $p$select tests.make_consult(%1$L)$p$,
+  $i$insert into public.quotes (tenant_id, consult_id, price_list_version_id, input, created_by) values (%1$L, %2$L, tests.ensure_price_version(%1$L), '{"doors":[],"areaId":null,"custom":[],"discountPct":0}', gen_random_uuid())$i$
+);
+
+-- 견적안 원가(0016): 견적안의 입력 직접 입력 길이와 같은 배열. 빈 견적안(직접 입력 0개)으로 넣는다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'quote_costs',
+  $p$select tests.make_quote(%1$L)$p$,
+  $i$insert into public.quote_costs (tenant_id, quote_id, custom) values (%1$L, %2$L, '[]')$i$
+);
+
+-- 서명본(0017): 견적안 한 건이 필요하다. 서명자는 내부 uuid 하나다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'quote_signatures',
+  $p$select tests.make_quote(%1$L)$p$,
+  $i$insert into public.quote_signatures (tenant_id, quote_id, signed_by, signer_name, signature_png, snapshot, doc_html, supplier) values (%1$L, %2$L, gen_random_uuid(), 'iso', 'data:image/png;base64,iVBORw0KGgo=', '{}', '', '{}')$i$
+),
+(
+  'quote_signature_costs',
+  $p$select tests.make_signature(%1$L)$p$,
+  $i$insert into public.quote_signature_costs (tenant_id, signature_id, costs) values (%1$L, %2$L, '{}')$i$
+);
