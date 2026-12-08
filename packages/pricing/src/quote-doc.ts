@@ -1,9 +1,11 @@
 import type { QuoteInput } from './quote-input'
 import type { LineItem } from './price'
 import type { QuoteResult } from './quote'
+import { PricingError } from './errors'
 
 export interface Supplier { name: string; owner: string; bizNo: string; address: string; phone: string; footer: string }
 
+// result는 같은 input으로 만든 priceQuote(doc, input)이어야 한다. 문 수·문 이름이 어긋나면 invalid_input을 던진다.
 export interface QuoteDocData {
   quoteNo: string                 // 예 '2026-0001'
   date: string                    // 표시용 'YYYY-MM-DD'(업체 타임존 날짜는 호출자가 만든다)
@@ -50,6 +52,9 @@ function lineRow(line: LineItem): string {
 
 export function renderQuoteDoc(data: QuoteDocData): string {
   const { quoteNo, date, supplier, customer, input, result } = data
+  const mismatch = data.input.doors.length !== data.result.doors.length
+    || data.input.doors.some((d, i) => d.label !== data.result.doors[i].label)
+  if (mismatch) throw new PricingError('invalid_input', 'quote doc: input and result do not match')
   if (data.signature && !SIGNATURE_PATTERN.test(data.signature.imagePng)) throw new Error('invalid_signature_image')
 
   const doors = result.doors.map((door, i) => {

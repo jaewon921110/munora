@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderQuoteDoc, type QuoteDocData } from './quote-doc'
 import { priceQuote } from './quote'
 import { golden, qdoc } from './quote.fixture'
+import { PricingError } from './errors'
 
 const SIG = 'data:image/png;base64,iVBORw0KGgo='
 
@@ -87,6 +88,20 @@ describe('renderQuoteDoc', () => {
     const html = renderQuoteDoc(data({ supplier: { name: '도어플로우', owner: '이대표', bizNo: '', address: '서울 마포구', phone: '02-000-0000', footer: '' } }))
     expect(html).not.toContain('사업자등록번호')
     expect(html).toContain('이대표')
+  })
+
+  it('input과 result의 문 수가 다르면 invalid_input', () => {
+    const input = golden()
+    input.doors = [input.doors[0]]
+    const code = (() => { try { renderQuoteDoc(data({ input })); return null } catch (e) { return e instanceof PricingError ? e.code : 'other' } })()
+    expect(code).toBe('invalid_input')
+  })
+
+  it('문 수는 같아도 문 이름이 다르면 invalid_input', () => {
+    const input = golden()
+    input.doors[1].label = '다른문'
+    const code = (() => { try { renderQuoteDoc(data({ input })); return null } catch (e) { return e instanceof PricingError ? e.code : 'other' } })()
+    expect(code).toBe('invalid_input')
   })
 
   it('같은 입력이면 같은 문자열', () => expect(renderQuoteDoc(data())).toBe(renderQuoteDoc(data())))
