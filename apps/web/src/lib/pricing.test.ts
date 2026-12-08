@@ -1,4 +1,4 @@
-import { parsePriceList, type PriceList, type When } from '@munora/pricing'
+import { parsePriceList, price, type PriceList, type When } from '@munora/pricing'
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_SETTINGS,
@@ -6,7 +6,9 @@ import {
   changedFields,
   changedSettings,
   condOf,
+  docOptionVisible,
   formatWon,
+  optionChanges,
   parsePct,
   parseWon,
   promoKindPatch,
@@ -30,7 +32,15 @@ it('condOf는 DB valid_when과 같은 키만 만든다', () => {
 it('buildWhen: 자동 항목은 최소 금액 조건 불가, 잘못된 조건이 하나라도 있으면 null', () => {
   expect(buildWhen('all', [condOf('subtotal_min', '1')], false)).toBeNull()
   expect(buildWhen('any', [condOf('always'), null], true)).toBeNull()
-  expect(buildWhen('any', [], true)).toEqual({ match: 'any', conds: [] })
+  expect(buildWhen('any', [], true)).toEqual({ match: 'all', conds: [] })
+})
+it('빈 any 조건은 엔진에서도 항상 적용된다(모든 견적)', () => {
+  const when = buildWhen('any', [], true)
+  expect(when).not.toBeNull()
+  const doc: PriceList = { ...DOC, promos: [{ id: 'r2', name: '무조건', kind: 'amount', value: 1_000, when: when as When }] }
+  const sel = { productId: 'p1', options: {}, areaId: null, custom: [], discountPct: 0 }
+  const q = price(doc, sel, { widthMm: 1000, heightMm: 1000, qty: {}, flags: [] })
+  expect(q.promos.map((p) => p.refId)).toEqual(['r2'])
 })
 it('buildWhen 결과는 엔진이 받는다', () => {
   const when = buildWhen('all', [condOf('product_flag'), condOf('option', 'o1'), condOf('subtotal_min', '3000000')], true)
@@ -90,6 +100,21 @@ describe('changedFields', () => {
     const row = { id: 'p1', name: '3연동', price: 1_200_000, cost: null, leaves: 3, auto: false, group_ids: ['g1', 'g2'], disabled_option_ids: [], hidden: false }
     expect(changedFields('products', row, DOC)).toEqual(new Set(['groups']))
   })
+})
+
+// 문서의 disabledOptionIds 대상: 연결과 무관하게 보이는 옵션(보이는 그룹 소속)
+it('docOptionVisible: 숨긴 옵션·숨긴 그룹의 옵션은 문서에 없다', () => {
+  const hidden = new Set(['g2'])
+  expect(docOptionVisible({ group_id: 'g1', hidden: false }, hidden)).toBe(true)
+  expect(docOptionVisible({ group_id: 'g2', hidden: false }, hidden)).toBe(false)
+  expect(docOptionVisible({ group_id: 'g1', hidden: true }, hidden)).toBe(false)
+})
+
+// 숨긴 그룹의 옵션은 문서에 없으므로 'new'로 남지 않는다
+it('optionChanges: 그룹이 숨겨졌으면 표시하지 않는다', () => {
+  const row = { id: 'o9', name: '새 옵션', group_id: 'g2', price: 0, cost: null, hidden: false }
+  expect(optionChanges(row, true, DOC)).toEqual(new Set())
+  expect(optionChanges(row, false, DOC)).toBe('new')
 })
 
 it('changedSettings: 설정 행이 없으면 기본값과 비교', () => {

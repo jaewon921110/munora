@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { changedFields, unitPatch } from '../../lib/pricing'
+import { changedFields, optionChanges, unitPatch } from '../../lib/pricing'
 import { UI } from '../../messages'
 import { usePricing, type GroupRow, type OptionRow } from '../../stores/pricing'
 import MoneyInput from './MoneyInput.vue'
@@ -68,7 +68,8 @@ function groupChanges(g: GroupRow): Set<string> | 'new' {
   return changedFields('option_groups', { ...g }, store.published)
 }
 function optChanges(o: OptionRow): Set<string> | 'new' {
-  return changedFields('options', { ...o }, store.published)
+  const groupHidden = store.groups.some((g) => g.id === o.group_id && g.hidden)
+  return optionChanges({ ...o }, groupHidden, store.published)
 }
 function inSet(c: Set<string> | 'new', field: string): boolean {
   return c === 'new' ? field === 'name' : c.has(field)

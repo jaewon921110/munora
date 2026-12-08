@@ -47,6 +47,7 @@ export function condOf(type: CondType, value?: string): Cond | null {
 }
 
 // 조건 중 하나라도 잘못됐거나(null), 허용되지 않은 조건이면 null.
+// 조건이 없으면 항상 적용이다(엔진은 빈 all = 참). 빈 any는 엔진에서 거짓이므로 all로 바꾼다.
 export function buildWhen(match: 'all' | 'any', conds: (Cond | null)[], allowSubtotal: boolean): When | null {
   const out: Cond[] = []
   for (const c of conds) {
@@ -54,7 +55,12 @@ export function buildWhen(match: 'all' | 'any', conds: (Cond | null)[], allowSub
     if (c.type === 'subtotal_min' && !allowSubtotal) return null
     out.push(c)
   }
-  return { match, conds: out }
+  return { match: out.length === 0 ? 'all' : match, conds: out }
+}
+
+// 문서의 disabledOptionIds 대상: 숨기지 않은 옵션이고 숨기지 않은 그룹 소속(연결과 무관).
+export function docOptionVisible(o: { group_id: string; hidden: boolean }, hiddenGroups: Set<string>): boolean {
+  return !o.hidden && !hiddenGroups.has(o.group_id)
 }
 
 // 단위를 per_qty로 바꿀 때만 수량 기준이 필요하다.
@@ -171,6 +177,11 @@ export function changedFields(kind: CatalogKind, row: Row, doc: PriceList | null
       break
   }
   return out
+}
+
+// 옵션 고친 칸. 그룹이 숨겨졌으면 옵션은 문서에 없으므로 표시하지 않는다.
+export function optionChanges(row: Row, groupHidden: boolean, doc: PriceList | null): Set<string> | 'new' {
+  return groupHidden ? new Set() : changedFields('options', row, doc)
 }
 
 // 설정 행이 없으면 기본값과 비교한다. 문서가 없으면 비교할 것이 없다.

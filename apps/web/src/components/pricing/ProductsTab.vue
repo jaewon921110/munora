@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { changedFields } from '../../lib/pricing'
+import { changedFields, docOptionVisible } from '../../lib/pricing'
 import { UI } from '../../messages'
 import { usePricing, type ProductRow } from '../../stores/pricing'
 import MoneyInput from './MoneyInput.vue'
@@ -42,7 +42,8 @@ function ruleRow(p: ProductRow): Record<string, unknown> {
   const groupIds = store.links
     .filter((l) => l.product_id === p.id && !hiddenGroups.value.has(l.group_id))
     .map((l) => l.group_id)
-  const shown = new Set(store.options.filter((o) => !o.hidden && groupIds.includes(o.group_id)).map((o) => o.id))
+  // 문서와 같은 집합: 연결과 무관하게 보이는 옵션(보이는 그룹 소속)
+  const shown = new Set(store.options.filter((o) => docOptionVisible(o, hiddenGroups.value)).map((o) => o.id))
   const disabledIds = store.disabled
     .filter((d) => d.product_id === p.id && shown.has(d.option_id))
     .map((d) => d.option_id)
@@ -446,6 +447,7 @@ function expandId(id: string): string {
                 >
                   <div class="order">
                     <button
+                      :id="`product-up-${p.id}`"
                       type="button"
                       class="secondary"
                       :aria-label="UI.pricing.moveUpLabel(p.name)"
@@ -456,6 +458,7 @@ function expandId(id: string): string {
                       {{ UI.pricing.moveUp }}
                     </button>
                     <button
+                      :id="`product-down-${p.id}`"
                       type="button"
                       class="secondary"
                       :aria-label="UI.pricing.moveDownLabel(p.name)"
