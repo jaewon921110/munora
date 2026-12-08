@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
+import AreasTab from '../components/pricing/AreasTab.vue'
 import GroupsTab from '../components/pricing/GroupsTab.vue'
 import ProductsTab from '../components/pricing/ProductsTab.vue'
 import RulesTab from '../components/pricing/RulesTab.vue'
+import SettingsTab from '../components/pricing/SettingsTab.vue'
 import { UI } from '../messages'
 import { usePricing } from '../stores/pricing'
 import { useSession } from '../stores/session'
@@ -154,6 +156,8 @@ onMounted(() => {
       <ProductsTab v-if="key === 'products'" />
       <GroupsTab v-if="key === 'groups'" />
       <RulesTab v-if="key === 'rules'" />
+      <AreasTab v-if="key === 'areas'" />
+      <SettingsTab v-if="key === 'settings'" />
     </div>
   </main>
 </template>
@@ -245,9 +249,51 @@ html {
 
 .products-tab .add,
 .groups-tab .add,
-.rules-tab .add {
+.rules-tab .add,
+.areas-tab .add {
   width: auto;
   margin-top: 16px;
+}
+
+/* 설정 탭: 라벨이 있는 입력 목록 */
+.settings-form {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+}
+
+.settings-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.settings-field .field-name {
+  min-width: 10em;
+}
+
+.settings-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.settings-select {
+  box-sizing: border-box;
+  min-width: 120px;
+  min-height: 44px;
+  padding: 0 10px;
+  font: inherit;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+  color: #101c2e;
+}
+
+.settings-select.changed {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
 }
 
 /* 프로모션 탭: 구역 제목, 표 안의 선택 칸, 조건 편집기 */
