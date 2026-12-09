@@ -70,7 +70,7 @@
 - `edge` 작업: 설치 → `supabase start` → `pnpm db:reset` → `supabase functions serve sign-quote`를 백그라운드로 띄우고 401이 돌아올 때까지 최대 60초 기다린 뒤 `pnpm test:edge`. 서버 키는 로컬 스택의 `supabase status -o env`에서 같은 step의 셸 변수로만 넘기며, GitHub 비밀값은 요구하지 않는다.
 - Node는 CI에서 `22`(현재 22 라인의 최신)를 쓴다. 로컬은 Node 22가 필요하고(`package.json` engines `>=22`), 22.22 이상을 권장한다. 22.17에서도 설치는 되지만 일부 babel 패키지가 엔진 경고를 낸다.
 - 의존성 설치 스크립트는 `pnpm-workspace.yaml`의 `allowBuilds`에서 `esbuild: false`로 막았다. 그래서 `pnpm install --frozen-lockfile`이 `ERR_PNPM_IGNORED_BUILDS` 없이 끝난다.
-- 병합 조건: `web`과 `db` 두 작업이 모두 통과해야 한다.
+- 병합 조건: `web`, `db`, `edge` 세 작업이 모두 통과해야 한다.
 
 ## 7. Cloudflare Pages 배포 설정
 
