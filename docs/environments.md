@@ -20,6 +20,9 @@
 | `VITE_SUPABASE_URL` | 웹(빌드 시점 주입) | 공개 값. 로컬은 루트 `.env.local`, 스테이징·운영은 Cloudflare Pages 환경 변수 |
 | `VITE_SUPABASE_ANON_KEY` | 웹(빌드 시점 주입) | 공개 anon 키. 로컬·스테이징·운영마다 다르다 |
 | `SUPABASE_SERVICE_ROLE_KEY` | `pnpm tenant:create`만 | 운영자의 셸에만 임시로 넣는다. 파일·저장소·Pages 환경 변수에 넣지 않는다. 출력하지 않는다 |
+| `SUPABASE_URL` | Edge Function(`sign-quote`) | 함수 실행 환경이 자동으로 넣는다. 저장소에 쓰지 않는다 |
+| `SUPABASE_PUBLISHABLE_KEYS` | Edge Function | JSON, `default` 키를 읽는다. 없으면 예전 이름 `SUPABASE_ANON_KEY`를 읽는다 |
+| `SUPABASE_SECRET_KEYS` | Edge Function | JSON, `default` 키를 읽는다. 없으면 예전 이름 `SUPABASE_SERVICE_ROLE_KEY`를 읽는다. 서버 키라 저장소·CI·Pages에 두지 않는다 |
 
 - `VITE_` 접두사가 없는 값은 번들에 들어가지 않는다.
 - 서비스 키는 브라우저 번들, CI, 저장소 어디에도 두지 않는다. CI 워크플로는 비밀값을 요구하지 않는다.
@@ -64,9 +67,10 @@
 - 트리거: `pull_request`, `main`에 대한 `push`. 권한은 `contents: read`만 쓴다.
 - `web` 작업: 설치 → `pnpm verify`(lint, typecheck, test, check:keys) → `pnpm -F @munora/web build`.
 - `db` 작업: 설치 → `pnpm exec supabase start` → `pnpm db:reset` → `pnpm db:test`. Supabase CLI는 devDependency(3.5.0)를 그대로 쓴다.
+- `edge` 작업: 설치 → `supabase start` → `pnpm db:reset` → `supabase functions serve sign-quote`를 백그라운드로 띄우고 401이 돌아올 때까지 최대 60초 기다린 뒤 `pnpm test:edge`. 서버 키는 로컬 스택의 `supabase status -o env`에서 같은 step의 셸 변수로만 넘기며, GitHub 비밀값은 요구하지 않는다.
 - Node는 CI에서 `22`(현재 22 라인의 최신)를 쓴다. 로컬은 Node 22가 필요하고(`package.json` engines `>=22`), 22.22 이상을 권장한다. 22.17에서도 설치는 되지만 일부 babel 패키지가 엔진 경고를 낸다.
 - 의존성 설치 스크립트는 `pnpm-workspace.yaml`의 `allowBuilds`에서 `esbuild: false`로 막았다. 그래서 `pnpm install --frozen-lockfile`이 `ERR_PNPM_IGNORED_BUILDS` 없이 끝난다.
-- 병합 조건: `web`과 `db` 두 작업이 모두 통과해야 한다.
+- 병합 조건: `web`, `db`, `edge` 세 작업이 모두 통과해야 한다.
 
 ## 7. Cloudflare Pages 배포 설정
 
@@ -76,3 +80,11 @@
 - 환경 변수: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (2절), 빌드 도구 버전 `NODE_VERSION=22`, `PNPM_VERSION=12.25.1`. Pages 기본값은 Node 18·pnpm 10이라 반드시 넣는다. `PNPM_VERSION`은 `package.json`의 `packageManager`와 맞춘다.
 - Supabase Auth URL 설정: Site URL은 Pages 주소, Redirect URLs에 `<Pages 주소>/**`.
 - 스테이징 배포 뒤 확인: 주소창에 `/invite/<토큰>`, `/login`, `/no-membership`을 직접 열고 새로고침했을 때 모두 `index.html`(앱 화면)이 돌아오는지 본다. 404가 나오면 배포를 운영으로 넘기지 말고 SPA 대체 경로 설정을 추가한 뒤 다시 확인한다.
+
+## 8. Edge Function 배포
+
+- 대상: `supabase/functions/sign-quote`(견적안 현장 서명). 배포 명령은 사용자 승인 뒤에만 실행한다: `pnpm exec supabase functions deploy sign-quote --project-ref <ref>`.
+- `supabase/config.toml`의 `[functions.sign-quote] verify_jwt = false`는 의도된 설정이다. 게이트웨이의 JWT 검사 대신 함수가 `auth.getClaims`로 직접 확인한다. 실패 응답은 `{ code }` 하나이며 내부 내용을 싣지 않는다.
+- 로컬 확인: `pnpm exec supabase functions serve sign-quote` 뒤 `pnpm test:edge`(환경 변수는 `supabase status -o env`에서 셸로만 넘긴다).
+- 시험 데이터 정리: `pnpm test:edge`는 업체·사장·상담·견적안·서명본을 로컬 DB에 남긴다. 서명본과 감사 기록은 삭제 금지 트리거(`before update or delete`)가 있고 업체 행은 감사 기록이 참조하므로 시험이 지울 수 없다. 그래서 `pnpm test:edge` 뒤에는 `pnpm db:reset`을 한 뒤에 `pnpm db:test`를 돌린다. CI는 별도 DB를 쓰므로 이 순서가 필요 없다.
+- `EDGE_REQUIRED=1`을 주면 환경 변수가 없을 때 건너뛰지 않고 실패한다(CI가 이 값을 쓴다).

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { PricingError } from './errors'
-import { parseQuoteInput, QUOTE_LIMITS } from './quote-input'
+import { PricingError } from './errors.ts'
+import { parseQuoteInput, QUOTE_LIMITS } from './quote-input.ts'
 
 const okDoor = () => ({
   label: '현관',

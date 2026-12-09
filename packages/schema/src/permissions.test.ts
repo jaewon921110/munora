@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PERMISSION_KEYS, effectivePerm, rolePerm } from './permissions'
+import { PERMISSION_KEYS, effectivePerm, rolePerm } from './permissions.ts'
 
 describe('PERMISSION_KEYS', () => {
   it('정해진 순서의 권한 키 14개를 노출한다', () => {

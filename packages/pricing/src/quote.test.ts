@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { PricingError, price, priceQuote } from './index'
-import { golden, qdoc } from './quote.fixture'
+import { PricingError, price, priceQuote } from './index.ts'
+import { golden, qdoc } from './quote.fixture.ts'
 
 function codeOf(fn: () => unknown): string | null {
   try {

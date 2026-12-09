@@ -1,0 +1,297 @@
+import { describe, expect, it, vi } from 'vitest'
+import { priceQuote } from '../../../packages/pricing/src/index.ts'
+import { qdoc, golden } from '../../../packages/pricing/src/quote.fixture.ts'
+import { dbErrorCode, kstStamp, signQuote, type ConsultRow, type Membership, type QuoteRow, type SignDeps } from './sign.ts'
+
+const UUID = '3f2b8c1e-6a4d-4b7e-9c21-0d5e8f7a1b2c'
+const HEAD = 'data:image/png;base64,'
+const PREFIX = HEAD + 'iVBORw0KGgo'
+// base64 본문(헤더 뒤)이 4의 배수가 되도록 전체 길이를 2 mod 4로 맞춘 서명 문자열.
+const OK_TOTAL = 102
+const SIG = PREFIX + 'A'.repeat(OK_TOTAL - PREFIX.length)
+const CORS_HEADERS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
+  'access-control-allow-methods': 'POST, OPTIONS',
+}
+
+// 가격표의 원가 값을 금액과 겹치지 않게 바꾼다(원가 숫자가 문서에 없는지 보는 시험용).
+function pricedDoc() {
+  const doc = qdoc()
+  doc.products[0].cost = 611_111
+  doc.products[1].cost = 322_222
+  return doc
+}
+
+const EXPECTED = priceQuote(qdoc(), golden())
+
+const quoteRow: QuoteRow = {
+  id: UUID,
+  consultId: 'c0000000-0000-4000-8000-000000000001',
+  version: 1,
+  status: 'draft',
+  quoteNo: '2026-0001',
+  priceListVersionId: 'pl-1',
+  input: golden(),
+}
+
+const consultRow: ConsultRow = {
+  status: 'open',
+  customerName: '홍길동',
+  customerPhone: '010-1234-5678',
+  siteAddress: '서울시 강남구',
+}
+
+const counselor: Membership = { tenantStatus: 'active', perms: { role: 'counselor' } }
+
+function fakeDeps(over: Partial<SignDeps> = {}) {
+  const deps: SignDeps = {
+    verifyToken: vi.fn(async (t: string) => (t === 'good' ? 'user-1' : null)),
+    readMembership: vi.fn(async () => counselor),
+    readQuote: vi.fn(async () => quoteRow),
+    readConsult: vi.fn(async () => consultRow),
+    readPriceDoc: vi.fn(async () => pricedDoc()),
+    readQuoteCosts: vi.fn(async () => null),
+    readSupplier: vi.fn(async () => ({ name: '', owner: '', bizNo: '', address: '', phone: '', footer: '' })),
+    commit: vi.fn(async () => 'sig-1'),
+    now: () => new Date('2026-12-31T15:30:00Z'),
+    ...over,
+  }
+  return deps
+}
+
+function body(over: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    quoteId: UUID,
+    version: 1,
+    total: EXPECTED.total,
+    signerName: '홍길동',
+    signaturePng: SIG,
+    agreed: true,
+    ...over,
+  })
+}
+
+function post(raw: string, token: string | null = 'good'): Request {
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (token !== null) headers.authorization = `Bearer ${token}`
+  return new Request('https://example.test/functions/v1/sign-quote', { method: 'POST', headers, body: raw })
+}
+
+describe('signQuote 정상 흐름', () => {
+  it('정상 서명은 200과 서명 번호를 돌려주고 commit을 한 번 부른다', async () => {
+    const deps = fakeDeps()
+    const res = await signQuote(post(body()), deps)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ signatureId: 'sig-1' })
+    expect(deps.commit).toHaveBeenCalledTimes(1)
+  })
+
+  it('스냅샷에는 원가 키가 없고, 문서에는 원가 숫자가 없다', async () => {
+    const deps = fakeDeps()
+    await signQuote(post(body()), deps)
+    const args = vi.mocked(deps.commit).mock.calls[0][0]
+    expect(JSON.stringify(args.snapshot)).not.toContain('"cost"')
+    // 양성 대조: 금액은 그대로 보인다.
+    expect(args.docHtml).toContain('1,000,000원')
+    expect(args.docHtml).not.toContain('611,111')
+    expect(args.docHtml).not.toContain('322,222')
+    expect(args.costs.total).toBe(priceQuote(pricedDoc(), golden()).cost)
+  })
+
+  it('원가 행이 없으면 입력의 클라이언트 cost가 costs.total에 들어가지 않는다', async () => {
+    const withClientCost = { ...golden(), custom: [{ name: '보강', qty: 2, price: 15_000, cost: 999_999 }] }
+    const deps = fakeDeps({
+      readQuote: vi.fn(async () => ({ ...quoteRow, input: withClientCost })),
+      readQuoteCosts: vi.fn(async () => null),
+    })
+    const res = await signQuote(post(body()), deps)
+    expect(res.status).toBe(200)
+    const args = vi.mocked(deps.commit).mock.calls[0][0]
+    expect(args.costs.customCosts).toBe('missing')
+    expect(args.costs.total).toBe(priceQuote(pricedDoc(), golden()).cost)
+    expect(JSON.stringify(args.snapshot)).not.toContain('"cost"')
+  })
+
+  it('고객 이름은 HTML 이스케이프된다', async () => {
+    const deps = fakeDeps({
+      readConsult: vi.fn(async () => ({ ...consultRow, customerName: '<script>alert(1)</script>' })),
+    })
+    const res = await signQuote(post(body()), deps)
+    expect(res.status).toBe(200)
+    const args = vi.mocked(deps.commit).mock.calls[0][0]
+    expect(args.docHtml).not.toContain('<script>')
+    expect(args.docHtml).toContain('&lt;script&gt;')
+  })
+
+  it('원가 행이 있으면 merged, 없으면 missing이고 여전히 200', async () => {
+    const merged = fakeDeps({ readQuoteCosts: vi.fn(async () => [1234]) })
+    const r1 = await signQuote(post(body()), merged)
+    expect(r1.status).toBe(200)
+    expect(vi.mocked(merged.commit).mock.calls[0][0].costs.customCosts).toBe('merged')
+
+    const missing = fakeDeps({ readQuoteCosts: vi.fn(async () => null) })
+    const r2 = await signQuote(post(body()), missing)
+    expect(r2.status).toBe(200)
+    expect(vi.mocked(missing.commit).mock.calls[0][0].costs.customCosts).toBe('missing')
+  })
+})
+
+describe('signQuote 인증·형식·권한', () => {
+  it('토큰 없으면 401', async () => {
+    const deps = fakeDeps()
+    const res = await signQuote(post(body(), null), deps)
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ code: 'unauthorized' })
+  })
+
+  it('verifyToken이 null이면 401', async () => {
+    const deps = fakeDeps()
+    const res = await signQuote(post(body(), 'bad'), deps)
+    expect(res.status).toBe(401)
+    expect(deps.readQuote).not.toHaveBeenCalled()
+  })
+
+  it('GET은 405', async () => {
+    const res = await signQuote(new Request('https://example.test/', { method: 'GET' }), fakeDeps())
+    expect(res.status).toBe(405)
+    expect(await res.json()).toEqual({ code: 'method_not_allowed' })
+  })
+
+  it('OPTIONS는 본문 없는 204와 CORS 머리글을 돌려준다', async () => {
+    const res = await signQuote(new Request('https://example.test/', { method: 'OPTIONS' }), fakeDeps())
+    expect(res.status).toBe(204)
+    expect(await res.text()).toBe('')
+    for (const [k, v] of Object.entries(CORS_HEADERS)) expect(res.headers.get(k)).toBe(v)
+  })
+
+  it('모든 응답에 CORS 머리글과 JSON content-type이 붙는다', async () => {
+    const res = await signQuote(post('not json'), fakeDeps())
+    expect(res.status).toBe(400)
+    expect(res.headers.get('content-type')).toBe('application/json')
+    for (const [k, v] of Object.entries(CORS_HEADERS)) expect(res.headers.get(k)).toBe(v)
+  })
+
+  it('본문이 깨지면 400 invalid_input', async () => {
+    const res = await signQuote(post('{"quoteId":'), fakeDeps())
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ code: 'invalid_input' })
+  })
+
+  it('sign 권한이 없는 역할(staff)은 403이고 견적을 읽지도 commit하지도 않는다', async () => {
+    const deps = fakeDeps({ readMembership: vi.fn(async (): Promise<Membership> => ({ tenantStatus: 'active', perms: { role: 'staff' } })) })
+    const res = await signQuote(post(body()), deps)
+    expect(res.status).toBe(403)
+    expect(deps.readQuote).not.toHaveBeenCalled()
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+
+  it('중지된 업체는 403이고 견적을 읽지도 commit하지도 않는다', async () => {
+    const deps = fakeDeps({ readMembership: vi.fn(async (): Promise<Membership> => ({ tenantStatus: 'suspended', perms: { role: 'owner' } })) })
+    const res = await signQuote(post(body()), deps)
+    expect(res.status).toBe(403)
+    expect(deps.readQuote).not.toHaveBeenCalled()
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+})
+
+describe('signQuote 견적 상태', () => {
+  it('견적이 안 보이면 404', async () => {
+    const res = await signQuote(post(body()), fakeDeps({ readQuote: vi.fn(async () => null) }))
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ code: 'not_found' })
+  })
+
+  it('버전이 다르면 409 conflict', async () => {
+    const deps = fakeDeps()
+    const res = await signQuote(post(body({ version: 2 })), deps)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ code: 'conflict' })
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+
+  it('이미 서명된 견적은 409 conflict', async () => {
+    const res = await signQuote(post(body()), fakeDeps({ readQuote: vi.fn(async () => ({ ...quoteRow, status: 'signed' })) }))
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ code: 'conflict' })
+  })
+
+  it('상담이 안 보이면 404', async () => {
+    const res = await signQuote(post(body()), fakeDeps({ readConsult: vi.fn(async () => null) }))
+    expect(res.status).toBe(404)
+  })
+
+  it('상담이 종료됐으면 409 consult_closed', async () => {
+    const deps = fakeDeps({ readConsult: vi.fn(async () => ({ ...consultRow, status: 'closed' })) })
+    const res = await signQuote(post(body()), deps)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ code: 'consult_closed' })
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+
+  it('합계가 다르면 409 amount_mismatch와 서버 합계, commit 미호출', async () => {
+    const deps = fakeDeps()
+    const res = await signQuote(post(body({ total: EXPECTED.total + 1 })), deps)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ code: 'amount_mismatch', serverTotal: EXPECTED.total })
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+
+  it('견적 입력이 깨졌으면 400 invalid_input', async () => {
+    const res = await signQuote(post(body()), fakeDeps({ readQuote: vi.fn(async () => ({ ...quoteRow, input: {} })) }))
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ code: 'invalid_input' })
+  })
+
+  it('가격표가 깨졌으면 400 invalid_input', async () => {
+    const res = await signQuote(post(body()), fakeDeps({ readPriceDoc: vi.fn(async () => ({})) }))
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ code: 'invalid_input' })
+  })
+})
+
+describe('signQuote commit 오류 매핑', () => {
+  async function statusOf(thrown: unknown) {
+    const deps = fakeDeps({ commit: vi.fn(async () => { throw thrown }) })
+    return signQuote(post(body()), deps)
+  }
+
+  it('P0001 forbidden은 403', async () => {
+    const res = await statusOf({ code: 'P0001', message: 'forbidden' })
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ code: 'forbidden' })
+  })
+
+  it('23505는 409 conflict', async () => {
+    const res = await statusOf({ code: '23505' })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ code: 'conflict' })
+  })
+
+  it('23514는 400 invalid_input', async () => {
+    const res = await statusOf({ code: '23514' })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ code: 'invalid_input' })
+  })
+
+  it('그 밖의 오류는 500 internal이고 내용을 싣지 않는다', async () => {
+    const res = await statusOf(new Error('boom'))
+    expect(res.status).toBe(500)
+    const text = await res.text()
+    expect(JSON.parse(text)).toEqual({ code: 'internal' })
+    expect(text).not.toContain('boom')
+  })
+})
+
+describe('kstStamp와 dbErrorCode', () => {
+  it('UTC 12-31 15:30은 KST 1-1 00:30', () => {
+    expect(kstStamp(new Date('2026-12-31T15:30:00Z'))).toEqual({ date: '2027-01-01', time: '00:30' })
+  })
+
+  it('dbErrorCode는 메시지 코드를 먼저 보고, 없으면 SQLSTATE를 본다', () => {
+    expect(dbErrorCode({ message: 'consult_closed' })).toBe('consult_closed')
+    expect(dbErrorCode({ code: '23514', message: 'other' })).toBe('invalid_input')
+    expect(dbErrorCode(null)).toBe('internal')
+    expect(dbErrorCode('boom')).toBe('internal')
+  })
+})

@@ -1,4 +1,4 @@
-import type { PriceList } from './schema'
+import type { PriceList } from './schema.ts'
 
 // 기존 앱 기본 가격표(_legacy-jungmun/jungmun-mvp.html:961-1053)를 엔진 문서로 옮긴 것. 시험 전용.
 // 숨김 프로모션 p4는 뺐다. 원가는 기존 기본값에 없으므로 모두 비워 둔다(추정 60%).

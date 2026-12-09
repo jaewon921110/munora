@@ -1,7 +1,8 @@
-import type { QuoteInput } from './quote-input'
-import type { LineItem } from './price'
-import type { QuoteResult } from './quote'
-import { PricingError } from './errors'
+import type { QuoteInput } from './quote-input.ts'
+import type { LineItem } from './price.ts'
+import type { QuoteResult } from './quote.ts'
+import { PricingError } from './errors.ts'
+import { groupDigits } from './format.ts'
 
 export interface Supplier { name: string; owner: string; bizNo: string; address: string; phone: string; footer: string }
 
@@ -21,8 +22,8 @@ const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;'
 const SIGNATURE_PATTERN = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESCAPES[c])
-const won = (n: number): string => `${n.toLocaleString('ko-KR')}원`
-const dims = (w: number, h: number): string => `${w.toLocaleString('ko-KR')} × ${h.toLocaleString('ko-KR')} mm`
+const won = (n: number): string => `${groupDigits(n)}원`
+const dims = (w: number, h: number): string => `${groupDigits(w)} × ${groupDigits(h)} mm`
 
 const STYLE = [
   '@page{size:A4;margin:14mm}',

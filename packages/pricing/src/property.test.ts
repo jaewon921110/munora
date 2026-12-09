@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { price, priceQuote, type Context, type DoorInput, type Quote, type QuoteInput, type Selection } from './index'
-import { LEGACY } from './legacy.fixture'
+import { price, priceQuote, type Context, type DoorInput, type Quote, type QuoteInput, type Selection } from './index.ts'
+import { LEGACY } from './legacy.fixture.ts'
 
 // 시드 고정 난수(mulberry32). 실패하면 같은 조합이 다시 나온다.
 function rng(seed: number) {

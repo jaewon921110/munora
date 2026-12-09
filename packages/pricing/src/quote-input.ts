@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { PricingError } from './errors'
-import type { Context } from './price'
-import { QTY_BASIS } from './schema'
+import { PricingError } from './errors.ts'
+import type { Context } from './price.ts'
+import { QTY_BASIS } from './schema.ts'
 
 export interface DoorInput {
   label: string

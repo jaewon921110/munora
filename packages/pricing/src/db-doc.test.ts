@@ -3,7 +3,7 @@
 // pgTAP은 SQL이 이 문서를 만드는지, 이 시험은 엔진이 이 문서를 받는지 본다.
 import { describe, expect, it } from 'vitest'
 import SQL from '../../../supabase/tests/database/11_price_list.sql?raw'
-import { parsePriceList, price, type Context, type Selection } from './index'
+import { parsePriceList, price, type Context, type Selection } from './index.ts'
 
 function loadDoc(): unknown {
   const text = SQL
