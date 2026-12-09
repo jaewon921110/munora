@@ -41,10 +41,24 @@ describe('mergeCustomCosts', () => {
     const input = twoCustom()
     const noRow = mergeCustomCosts(input, null)
     expect(noRow.customCosts).toBe('missing')
-    expect(noRow.input).toBe(input)
+    expect(noRow.input).toEqual(twoCustom())
     const short = mergeCustomCosts(input, [100])
     expect(short.customCosts).toBe('missing')
-    expect(short.input).toBe(input)
+    expect(short.input).toEqual(twoCustom())
+  })
+
+  it('원가 행이 없으면 클라이언트가 보낸 cost를 버린다', () => {
+    const input = { ...golden(), custom: [{ name: '보강', qty: 2, price: 15_000, cost: 999 }] }
+    const merged = mergeCustomCosts(input, null)
+    expect(merged.customCosts).toBe('missing')
+    expect(merged.input.custom[0]).toEqual({ name: '보강', qty: 2, price: 15_000 })
+  })
+
+  it('원가 행 길이가 맞지 않으면 클라이언트가 보낸 cost를 버린다', () => {
+    const input = { ...golden(), custom: [{ name: '보강', qty: 2, price: 15_000, cost: 999 }, { name: '설치', qty: 1, price: 20_000, cost: 888 }] }
+    const merged = mergeCustomCosts(input, [100])
+    expect(merged.customCosts).toBe('missing')
+    expect(merged.input.custom.some((c) => 'cost' in c)).toBe(false)
   })
 
   it('원래 input 객체를 바꾸지 않는다', () => {

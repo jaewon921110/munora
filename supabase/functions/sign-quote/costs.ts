@@ -7,19 +7,22 @@ export interface SignatureCosts {
   extras: number[]
 }
 
-// DB에서 읽은 직접 입력 원가 행을 입력에 합친다. null인 자리는 cost 키를 빼고, 클라이언트가 보낸 cost도 버린다.
+// 직접 입력의 cost는 서버 원가 행에서만 온다. 클라이언트가 보낸 cost는 모든 경로에서 버린다.
+// 행이 없거나 길이가 다르면(missing) 원가 없이 계산하고, 행의 null 자리도 cost 키를 뺀다.
 export function mergeCustomCosts(
   input: QuoteInput,
   row: (number | null)[] | null,
 ): { input: QuoteInput; customCosts: SignatureCosts['customCosts'] } {
-  if (input.custom.length === 0) return { input, customCosts: 'none' }
-  if (row === null || row.length !== input.custom.length) return { input, customCosts: 'missing' }
+  const aligned: (number | null)[] | null = row !== null && row.length === input.custom.length ? row : null
+  const customCosts: SignatureCosts['customCosts'] = input.custom.length === 0
+    ? 'none'
+    : aligned === null ? 'missing' : 'merged'
   const custom = input.custom.map((c, i) => {
     const { name, qty, price } = c
-    const cost = row[i]
+    const cost = aligned === null ? null : aligned[i]
     return cost === null ? { name, qty, price } : { name, qty, price, cost }
   })
-  return { input: { ...input, custom }, customCosts: 'merged' }
+  return { input: { ...input, custom }, customCosts }
 }
 
 // 스냅샷(서명 대상 내용)에서 원가 키를 모두 뺀다. 원가는 costs로만 따로 보낸다.

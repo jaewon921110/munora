@@ -99,6 +99,20 @@ describe('signQuote 정상 흐름', () => {
     expect(args.costs.total).toBe(priceQuote(pricedDoc(), golden()).cost)
   })
 
+  it('원가 행이 없으면 입력의 클라이언트 cost가 costs.total에 들어가지 않는다', async () => {
+    const withClientCost = { ...golden(), custom: [{ name: '보강', qty: 2, price: 15_000, cost: 999_999 }] }
+    const deps = fakeDeps({
+      readQuote: vi.fn(async () => ({ ...quoteRow, input: withClientCost })),
+      readQuoteCosts: vi.fn(async () => null),
+    })
+    const res = await signQuote(post(body()), deps)
+    expect(res.status).toBe(200)
+    const args = vi.mocked(deps.commit).mock.calls[0][0]
+    expect(args.costs.customCosts).toBe('missing')
+    expect(args.costs.total).toBe(priceQuote(pricedDoc(), golden()).cost)
+    expect(JSON.stringify(args.snapshot)).not.toContain('"cost"')
+  })
+
   it('고객 이름은 HTML 이스케이프된다', async () => {
     const deps = fakeDeps({
       readConsult: vi.fn(async () => ({ ...consultRow, customerName: '<script>alert(1)</script>' })),
