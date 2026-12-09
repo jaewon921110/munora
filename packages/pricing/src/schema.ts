@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { PricingError } from './errors'
+import { PricingError } from './errors.ts'
 
 // 금액은 원 단위 정수, 비율은 0~100 정수
 const won = z.int().nonnegative()

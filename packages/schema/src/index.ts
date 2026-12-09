@@ -1,4 +1,4 @@
-export { ROLES } from './roles'
-export type { Role } from './roles'
-export { PERMISSION_KEYS, effectivePerm, rolePerm } from './permissions'
-export type { PermissionKey, EffectiveInput } from './permissions'
+export { ROLES } from './roles.ts'
+export type { Role } from './roles.ts'
+export { PERMISSION_KEYS, effectivePerm, rolePerm } from './permissions.ts'
+export type { PermissionKey, EffectiveInput } from './permissions.ts'

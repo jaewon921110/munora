@@ -1,5 +1,5 @@
-import { PricingError } from './errors'
-import { parsePriceList, type PriceList, type QtyBasis, type RuleUnit, type When } from './schema'
+import { PricingError } from './errors.ts'
+import { parsePriceList, type PriceList, type QtyBasis, type RuleUnit, type When } from './schema.ts'
 
 export interface Selection {
   productId: string

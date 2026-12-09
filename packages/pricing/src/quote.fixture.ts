@@ -1,5 +1,5 @@
-import type { PriceList } from './schema'
-import type { QuoteInput } from './quote-input'
+import type { PriceList } from './schema.ts'
+import type { QuoteInput } from './quote-input.ts'
 
 // 여러 문 견적 시험용 가격표와 골든 입력. 시험 전용.
 export function qdoc(): PriceList {

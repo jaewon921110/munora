@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PricingError, parsePriceList, type PriceList, type When } from './index'
+import { PricingError, parsePriceList, type PriceList, type When } from './index.ts'
 
 function valid(): PriceList {
   return {

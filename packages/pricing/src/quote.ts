@@ -1,9 +1,9 @@
-import { parseQuoteInput, type QuoteInput } from './quote-input'
+import { parseQuoteInput, type QuoteInput } from './quote-input.ts'
 import {
   areaLine, assertSafe, customLines, estimatedCount, exceedsThreshold, fillPercent, itemLines, promoLines,
   settle, sumAmount, sumCost, checkContext, type LineItem, type Warning,
-} from './price'
-import { parsePriceList, type PriceList } from './schema'
+} from './price.ts'
+import { parsePriceList, type PriceList } from './schema.ts'
 
 export interface DoorResult {
   label: string

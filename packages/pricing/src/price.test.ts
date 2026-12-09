@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PricingError, price, type Context, type PriceList, type Selection } from './index'
+import { PricingError, price, type Context, type PriceList, type Selection } from './index.ts'
 
 function doc(): PriceList {
   return {

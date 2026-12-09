@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parsePriceList, price, type Context, type Selection } from './index'
-import { LEGACY } from './legacy.fixture'
+import { parsePriceList, price, type Context, type Selection } from './index.ts'
+import { LEGACY } from './legacy.fixture.ts'
 
 // 기대값은 기존 앱 자체 검사(_legacy-jungmun/tests/selftest.js:17-35)와 같다.
 // 현금 결제 부가세 0 사례(:20-23)는 옮기지 않는다(스펙 결정).

@@ -28,4 +28,17 @@ export default tseslint.config(
       'vue/no-v-html': 'error',
     },
   },
+  {
+    // Supabase Edge Function(Deno)이 이 패키지 소스를 상대 경로로 직접 가져온다.
+    // Deno는 상대 import에 확장자(.ts)가 필요하다. ?raw 가져오기(시험용 SQL 읽기)는 Vite 전용이라 예외다.
+    files: ['packages/pricing/src/**/*.ts', 'packages/schema/src/**/*.ts', 'supabase/functions/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{
+          regex: '^\\.{1,2}/(?!.*\\.ts$)(?!.*\\?raw$)',
+          message: 'Deno용: 상대 import는 .ts로 끝나야 한다',
+        }],
+      }],
+    },
+  },
 )

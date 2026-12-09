@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { renderQuoteDoc, type QuoteDocData } from './quote-doc'
-import { priceQuote } from './quote'
-import { golden, qdoc } from './quote.fixture'
-import { PricingError } from './errors'
+import { renderQuoteDoc, type QuoteDocData } from './quote-doc.ts'
+import { priceQuote } from './quote.ts'
+import { golden, qdoc } from './quote.fixture.ts'
+import { PricingError } from './errors.ts'
 
 const SIG = 'data:image/png;base64,iVBORw0KGgo='
 
