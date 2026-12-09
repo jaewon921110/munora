@@ -1,5 +1,6 @@
 // sign-quote 통합 시험. 실행 중인 로컬 스택과 `supabase functions serve sign-quote`가 필요하다.
 // 환경 변수(EDGE_SUPABASE_URL, EDGE_PUBLISHABLE_KEY, EDGE_SECRET_KEY) 중 하나라도 없으면 건너뛴다.
+// EDGE_REQUIRED=1이면 건너뛰지 않고 실패한다(CI). 값은 출력하지 않고 이름만 알린다.
 // 준비는 공개 API로만 한다: 서버 키로 업체와 사장 초대를 만들고, 사장이 직접 수락·상품 게시·상담·견적안을 만든다.
 import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
@@ -9,7 +10,13 @@ import { priceQuote, type PriceList, type QuoteInput } from '../../../packages/p
 const URL_BASE = process.env.EDGE_SUPABASE_URL ?? ''
 const PUBLISHABLE = process.env.EDGE_PUBLISHABLE_KEY ?? ''
 const SECRET = process.env.EDGE_SECRET_KEY ?? ''
-const enabled = URL_BASE !== '' && PUBLISHABLE !== '' && SECRET !== ''
+const REQUIRED_NAMES = ['EDGE_SUPABASE_URL', 'EDGE_PUBLISHABLE_KEY', 'EDGE_SECRET_KEY'] as const
+const missing = REQUIRED_NAMES.filter((n) => (process.env[n] ?? '') === '')
+const enabled = missing.length === 0
+if (!enabled && process.env.EDGE_REQUIRED === '1') {
+  // 수집 단계에서 던지면 파일 전체가 실패하므로 건너뛰지 않는다.
+  throw new Error(`EDGE_REQUIRED=1인데 환경 변수가 없다: ${missing.join(', ')}`)
+}
 
 const FUNCTION_URL = `${URL_BASE}/functions/v1/sign-quote`
 // 1x1 PNG(시험용 그림). 길이가 4의 배수인 올바른 base64다.

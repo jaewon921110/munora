@@ -86,3 +86,5 @@
 - 대상: `supabase/functions/sign-quote`(견적안 현장 서명). 배포 명령은 사용자 승인 뒤에만 실행한다: `pnpm exec supabase functions deploy sign-quote --project-ref <ref>`.
 - `supabase/config.toml`의 `[functions.sign-quote] verify_jwt = false`는 의도된 설정이다. 게이트웨이의 JWT 검사 대신 함수가 `auth.getClaims`로 직접 확인한다. 실패 응답은 `{ code }` 하나이며 내부 내용을 싣지 않는다.
 - 로컬 확인: `pnpm exec supabase functions serve sign-quote` 뒤 `pnpm test:edge`(환경 변수는 `supabase status -o env`에서 셸로만 넘긴다).
+- 시험 데이터 정리: `pnpm test:edge`는 업체·사장·상담·견적안·서명본을 로컬 DB에 남긴다. 서명본과 감사 기록은 삭제 금지 트리거(`before update or delete`)가 있고 업체 행은 감사 기록이 참조하므로 시험이 지울 수 없다. 그래서 `pnpm test:edge` 뒤에는 `pnpm db:reset`을 한 뒤에 `pnpm db:test`를 돌린다. CI는 별도 DB를 쓰므로 이 순서가 필요 없다.
+- `EDGE_REQUIRED=1`을 주면 환경 변수가 없을 때 건너뛰지 않고 실패한다(CI가 이 값을 쓴다).
