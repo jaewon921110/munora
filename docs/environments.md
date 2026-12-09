@@ -88,3 +88,10 @@
 - 로컬 확인: `pnpm exec supabase functions serve sign-quote` 뒤 `pnpm test:edge`(환경 변수는 `supabase status -o env`에서 셸로만 넘긴다).
 - 시험 데이터 정리: `pnpm test:edge`는 업체·사장·상담·견적안·서명본을 로컬 DB에 남긴다. 서명본과 감사 기록은 삭제 금지 트리거(`before update or delete`)가 있고 업체 행은 감사 기록이 참조하므로 시험이 지울 수 없다. 그래서 `pnpm test:edge` 뒤에는 `pnpm db:reset`을 한 뒤에 `pnpm db:test`를 돌린다. CI는 별도 DB를 쓰므로 이 순서가 필요 없다.
 - `EDGE_REQUIRED=1`을 주면 환경 변수가 없을 때 건너뛰지 않고 실패한다(CI가 이 값을 쓴다).
+- 번들: `../../../packages/` 상대 import도 Docker 번들에 함께 들어간다(2026-12-09 배포에서 확인, script size 1.5 MB).
+
+배포 기록:
+
+| 날짜 | 대상 | 함수 | 확인 |
+|---|---|---|---|
+| 2026-12-09 | 스테이징 `munora` | `sign-quote` (`main` b34df9a) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글. 로그인한 사용자의 서명(200)은 p2a-4 화면에서 확인 예정 |
