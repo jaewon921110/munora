@@ -4,9 +4,12 @@ import { z } from 'zod'
 export const MAX_BODY_CHARS = 400_000
 export const SIGNATURE_MAX_CHARS = 273_090
 
-const SIGNATURE_PREFIX = 'data:image/png;base64,iVBORw0KGgo'
+// 서명은 PNG 데이터 URL이다. base64 본문(헤더 뒤)은 PNG 시그니처로 시작하며 비어 있을 수 없다.
+const SIGNATURE_HEADER = 'data:image/png;base64,'
+const PNG_MAGIC = 'iVBORw0KGgo'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const BASE64_RE = /^[A-Za-z0-9+/=]*$/
+// 1자 이상의 base64 문자 뒤에 끝 패딩(=)만 0~2개 허용한다.
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/
 
 export type SignErrorCode =
   | 'unauthorized'
@@ -34,12 +37,14 @@ export interface SignRequest {
   signaturePng: string
 }
 
-const signature = z.string().refine(
-  (s) => s.length <= SIGNATURE_MAX_CHARS
-    && s.startsWith(SIGNATURE_PREFIX)
-    && BASE64_RE.test(s.slice(SIGNATURE_PREFIX.length)),
-  'signaturePng',
-)
+function isSignature(s: string): boolean {
+  if (s.length > SIGNATURE_MAX_CHARS) return false
+  if (!s.startsWith(SIGNATURE_HEADER + PNG_MAGIC)) return false
+  const payload = s.slice(SIGNATURE_HEADER.length)
+  return BASE64_RE.test(payload) && payload.length % 4 === 0
+}
+
+const signature = z.string().refine(isSignature, 'signaturePng')
 
 const body = z.strictObject({
   quoteId: z.string().refine((s) => UUID_RE.test(s), 'quoteId'),
