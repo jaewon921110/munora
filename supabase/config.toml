@@ -49,3 +49,7 @@ enable_signup = true
 [auth.email]
 double_confirm_changes = false
 enable_confirmations = false
+
+# 판정 3: 사용자 검증은 함수가 직접 한다(auth.getClaims). 게이트웨이의 JWT 검사는 끈다.
+[functions.sign-quote]
+verify_jwt = false
