@@ -412,6 +412,9 @@ export const useConsults = defineStore('consults', () => {
       // 서버 호출 중 화면이 다른 상담으로 바뀌었으면 그 상담을 다시 읽거나 비우지 않는다
       if (mine !== epoch || current.value?.id !== cur.id) return true
       if (kind === 'delete') {
+        // 진행 중인 열기를 무효로 만든다. 늦게 온 응답이 지운 상담을 되살리지 않고, 그 열기는 로딩도 끄지 못하므로 여기서 끈다.
+        openSeq += 1
+        loading.value = false
         current.value = null
         quotes.value = []
         return true

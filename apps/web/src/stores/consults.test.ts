@@ -281,6 +281,33 @@ describe('useConsults', () => {
     expect(store.error).toBe('')
   })
 
+  it('열기가 진행 중일 때 삭제하면 늦게 온 열기가 지운 상담을 되살리지 않고, 로딩도 풀린다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => (call.ops.some((o) => o.name === 'maybeSingle') ? { data: CONSULT_ROW, error: null } : { data: [], error: null })
+    await store.open('c1')
+
+    // 두 번째 열기의 응답을 손으로 늦춘다
+    let release!: (r: Result) => void
+    const held = new Promise<Result>((resolve) => {
+      release = resolve
+    })
+    h.respond = (call) => (call.ops.some((o) => o.name === 'maybeSingle') ? held : { data: [], error: null })
+    const pending = store.open('c1')
+
+    const deleted = await store.act('delete')
+    expect(deleted).toBe(true)
+    expect(store.current).toBeNull()
+
+    // 지운 뒤에야 늦은 열기 응답이 도착한다
+    release({ data: CONSULT_ROW, error: null })
+    await pending
+
+    expect(store.current).toBeNull()
+    expect(store.quotes).toEqual([])
+    expect(store.loading).toBe(false)
+  })
+
   it('save는 호출한 쪽이 본 version(baseVersion)으로 거른다. 현재 상담의 version을 쓰지 않는다', async () => {
     signIn()
     const store = useConsults()
