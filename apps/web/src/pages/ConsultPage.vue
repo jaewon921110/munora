@@ -106,8 +106,11 @@ function cancelEdit(): void {
 
 async function save(): Promise<void> {
   if (!draftValid.value) return
+  const id = String(route.params.id)
   await once(async () => {
-    if (await consults.save(trimFields(draft.value), editBase.value)) editing.value = false
+    const ok = await consults.save(trimFields(draft.value), editBase.value)
+    // 저장하는 사이 다른 상담으로 갔다면 그 상담의 편집 상태를 건드리지 않는다
+    if (ok && String(route.params.id) === id) editing.value = false
   })
 }
 
@@ -121,10 +124,12 @@ async function reload(): Promise<void> {
 
 async function changeStatus(kind: 'close' | 'reopen' | 'delete', message: string): Promise<void> {
   if (busy.value || !window.confirm(message)) return
+  const id = String(route.params.id)
   await once(async () => {
     const ok = await consults.act(kind)
-    // 지운 상담은 읽을 수 없으므로 목록으로 간다(저장 안 한 편집은 버린다)
-    if (ok && kind === 'delete') {
+    // 삭제 뒤에도 같은 상담 화면에 있을 때만 편집을 버리고 목록으로 간다.
+    // 다른 상담으로 갔다면 그 상담의 편집과 화면은 그대로 둔다.
+    if (ok && kind === 'delete' && String(route.params.id) === id) {
       editing.value = false
       await router.replace({ name: 'consults' })
     }
@@ -347,7 +352,7 @@ async function removeQuote(quoteId: string): Promise<void> {
       </section>
 
       <div
-        v-if="ability.close || ability.reopen || ability.remove"
+        v-if="!editing && (ability.close || ability.reopen || ability.remove)"
         class="actions"
       >
         <button
