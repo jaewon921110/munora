@@ -1,0 +1,184 @@
+import { parsePriceList, priceQuote, type DoorInput, type PriceList, type QuoteInput } from '@munora/pricing'
+import { describe, expect, it } from 'vitest'
+import { changedDoors, doorChoices, emptyInput, fitDoor, newDoor, quoteView, stripCost, toInput } from './quote'
+
+// 시험용 가격표: 상품 2(3연동·여닫이), 그룹 2(필수 단일 색상, 선택 다중 부가), 수량당 그룹 1, 현장 표시 자동 항목 1, 지역 1
+function fixture(): PriceList {
+  return parsePriceList({
+    version: 1,
+    settings: { vatRatePct: 10, vatDisplay: 'exclusive', maxDiscountPct: 50, discountWarnPct: 20, costEstimatePct: 60 },
+    products: [
+      { id: 'p1', name: '3연동', price: 1_000_000, cost: 600_000, leaves: 3, auto: false, groupIds: ['color', 'extra', 'qty'], disabledOptionIds: [] },
+      { id: 'p2', name: '여닫이', price: 500_000, leaves: 1, auto: false, groupIds: ['color'], disabledOptionIds: ['c3'] },
+    ],
+    groups: [
+      { id: 'color', name: '색상', select: 'single', required: true, unit: 'fixed' },
+      { id: 'extra', name: '부가', select: 'multi', required: false, unit: 'fixed' },
+      { id: 'qty', name: '잠금', select: 'multi', required: false, unit: 'per_qty', qtyBasis: 'leaves' },
+    ],
+    options: [
+      { id: 'c1', groupId: 'color', name: '화이트', price: 0 },
+      { id: 'c2', groupId: 'color', name: '블랙', price: 60_000, cost: 30_000 },
+      { id: 'c3', groupId: 'color', name: '그레이', price: 20_000 },
+      { id: 'x1', groupId: 'extra', name: '도어스톱', price: 15_000 },
+      { id: 'q1', groupId: 'qty', name: '잠금장치', price: 10_000, cost: 5_000 },
+    ],
+    autoItems: [
+      { id: 'kick', name: '하부 몰딩', price: 15_000, unit: 'fixed', when: { match: 'all', conds: [{ type: 'context_flag', flag: 'kick' }] } },
+    ],
+    promos: [],
+    areas: [{ id: 'r1', name: '서울', fee: 50_000 }],
+  })
+}
+
+const fx = fixture()
+
+function makeDoor(
+  productId = 'p1',
+  options: Record<string, string[]> = { color: ['c1'] },
+  widthMm = 1200,
+  heightMm = 2300,
+  label = '현관',
+): DoorInput {
+  return { label, productId, options, context: { widthMm, heightMm, qty: {}, flags: [] } }
+}
+
+const base: QuoteInput = {
+  doors: [makeDoor(), makeDoor('p2', { color: ['c1'] }, 900, 2100, '거실')],
+  areaId: 'r1',
+  custom: [{ name: '보강', qty: 2, price: 15_000 }],
+  discountPct: 5,
+}
+
+describe('quoteView', () => {
+  it('빈 입력은 예외 없이 빈 결과', () => {
+    expect(quoteView(fx, emptyInput(), [])).toEqual({ doors: [], issues: [], total: null })
+  })
+
+  it('필수 그룹을 고르지 않은 문은 required 문제이고 합계가 없다', () => {
+    const view = quoteView(fx, { ...base, doors: [makeDoor('p1', { color: [] })] }, [])
+    expect(view.doors[0].issues).toEqual([expect.objectContaining({ code: 'required', groupId: 'color' })])
+    expect(view.total).toBeNull()
+  })
+
+  it.each([
+    [0, true],
+    [299, true],
+    [3001, true],
+    [1200.5, true],
+    [300, false],
+    [3000, false],
+  ])('폭 %s mm → 폭 문제 %s', (widthMm, bad) => {
+    const view = quoteView(fx, { ...base, doors: [makeDoor('p1', { color: ['c1'] }, widthMm, 2300)] }, [])
+    expect(view.doors[0].issues.some((i) => i.code === 'width')).toBe(bad)
+  })
+
+  it.each([
+    [0, true],
+    [299, true],
+    [3001, true],
+    [300, false],
+    [3000, false],
+  ])('높이 %s mm → 높이 문제 %s', (heightMm, bad) => {
+    const view = quoteView(fx, { ...base, doors: [makeDoor('p1', { color: ['c1'] }, 1200, heightMm)] }, [])
+    expect(view.doors[0].issues.some((i) => i.code === 'height')).toBe(bad)
+  })
+
+  it('문 2개 중 하나만 문제여도 다른 문의 result.net은 계산된다', () => {
+    const view = quoteView(fx, { ...base, doors: [makeDoor(), makeDoor('p1', { color: [] }, 1200, 2300, '안방')] }, [])
+    const expected = priceQuote(fx, { doors: [makeDoor()], areaId: null, custom: [], discountPct: 0 }).doors[0].net
+    expect(view.doors[0].result?.net).toBe(expected)
+    expect(view.total).toBeNull()
+  })
+
+  it('문제없는 입력은 priceQuote의 total과 같고, costs가 있으면 원가에 반영된다', () => {
+    const view = quoteView(fx, base, [])
+    expect(view.total?.total).toBe(priceQuote(fx, base).total)
+
+    const withCost = { ...base, custom: [{ ...base.custom[0], cost: 5000 }] }
+    const costed = quoteView(fx, base, [5000])
+    expect(costed.total?.cost).toBe(priceQuote(fx, withCost).cost)
+    expect(costed.total?.cost).not.toBe(view.total?.cost)
+  })
+
+  it('가격표에 없는 productId는 product 문제이고 예외가 없다', () => {
+    const view = quoteView(fx, { ...base, doors: [makeDoor('zz')] }, [])
+    expect(view.doors[0]).toMatchObject({ result: null, issues: [expect.objectContaining({ code: 'product' })] })
+    expect(view.total).toBeNull()
+  })
+
+  it('가격표에 없는 areaId는 area 문제이고 합계가 없다', () => {
+    const view = quoteView(fx, { ...base, areaId: 'nope' }, [])
+    expect(view.issues).toEqual([expect.objectContaining({ code: 'area' })])
+    expect(view.total).toBeNull()
+  })
+
+  it.each([
+    ['이름이 빈 칸', { name: ' ', qty: 1, price: 1000 }],
+    ['수량이 0', { name: '보강', qty: 0, price: 1000 }],
+  ])('직접 입력 %s → custom 문제이고 합계가 없다', (_label, custom) => {
+    const view = quoteView(fx, { ...base, custom: [custom] }, [])
+    expect(view.issues).toEqual([expect.objectContaining({ code: 'custom' })])
+    expect(view.total).toBeNull()
+  })
+})
+
+describe('stripCost', () => {
+  it('복사본에서만 cost를 지운다', () => {
+    const input: QuoteInput = { ...base, custom: [{ name: '보강', qty: 1, price: 1000, cost: 500 }] }
+    expect(JSON.stringify(stripCost(input))).not.toContain('"cost"')
+    expect(input.custom[0].cost).toBe(500)
+  })
+})
+
+describe('fitDoor', () => {
+  it('다른 상품으로 바꾸면 연결 안 된 그룹·비활성 옵션을 빼고 단일 그룹은 하나만 남긴다', () => {
+    const door = makeDoor('p1', { color: ['c3', 'c1'], extra: ['x1'], qty: ['q1'] }, 1000, 2000, '현관')
+    const out = fitDoor(fx, door, 'p2')
+    expect(out).toMatchObject({ label: '현관', productId: 'p2', context: door.context })
+    expect(out.options).toEqual({ color: ['c1'] })
+  })
+
+  it('단일 그룹의 여러 선택 중 첫 번째만 남긴다', () => {
+    expect(fitDoor(fx, makeDoor('p1', { color: ['c2', 'c1'] }), 'p2').options).toEqual({ color: ['c2'] })
+  })
+})
+
+describe('toInput', () => {
+  it.each([[{}], [null], ['문자열'], [[1, 2]], [{ doors: 'x' }]])('모양이 아니면 빈 입력(%j)', (raw) => {
+    expect(() => toInput(raw)).not.toThrow()
+  })
+
+  it('빈 객체와 null은 빈 입력과 같다', () => {
+    expect(toInput({})).toEqual(emptyInput())
+    expect(toInput(null)).toEqual(emptyInput())
+  })
+})
+
+describe('newDoor', () => {
+  it('문 번호로 이름을 만들고 치수는 0으로 시작한다', () => {
+    expect(newDoor('p1', 2)).toEqual({ label: '문 2', productId: 'p1', options: {}, context: { widthMm: 0, heightMm: 0, qty: {}, flags: [] } })
+  })
+})
+
+describe('doorChoices', () => {
+  it('상품에 연결된 그룹과 비활성 제외 옵션, 수량 기준, 현장 표시를 돌려준다', () => {
+    const p2 = doorChoices(fx, 'p2')
+    expect(p2.groups.map((g) => g.group.name)).toEqual(['색상'])
+    expect(p2.groups[0].options.map((o) => o.id)).toEqual(['c1', 'c2'])
+    expect(p2.qtyBases).toEqual([])
+    expect(p2.flags).toEqual(['kick'])
+    expect(doorChoices(fx, 'p1').qtyBases).toEqual(['leaves'])
+  })
+
+  it('가격표에 없는 상품이면 빈 값', () => {
+    expect(doorChoices(fx, 'zz')).toEqual({ groups: [], qtyBases: [], flags: [] })
+  })
+})
+
+describe('changedDoors', () => {
+  it('단가가 바뀐 상품의 문 번호만 돌려준다', () => {
+    const changed = parsePriceList({ ...fx, products: fx.products.map((p) => (p.id === 'p2' ? { ...p, price: 600_000 } : p)) })
+    expect(changedDoors(quoteView(fx, base, []), quoteView(changed, base, []))).toEqual([1])
+  })
+})

@@ -1,0 +1,213 @@
+import {
+  PricingError, priceQuote, QUOTE_LIMITS,
+  type DoorInput, type DoorResult, type PriceList, type QtyBasis, type QuoteInput, type QuoteResult,
+} from '@munora/pricing'
+import { UI } from '../messages'
+
+// 치수 허용 범위(mm). 임시값이며 이 상수 한 곳에서만 바꾼다.
+export const SIZE_RANGE = { min: 300, max: 3000 } as const
+
+// 계약 항목 원가(직접 입력 줄과 같은 길이). null이면 원가를 넣지 않고 추정한다.
+export type Costs = (number | null)[]
+
+const QTY_KEYS: QtyBasis[] = ['leaves', 'handle_leaves', 'panes']
+
+export interface Issue {
+  code: 'label' | 'product' | 'width' | 'height' | 'required' | 'option' | 'custom' | 'area' | 'engine'
+  message: string
+  groupId?: string
+}
+
+export interface DoorView {
+  result: DoorResult | null
+  issues: Issue[]
+}
+
+export interface QuoteView {
+  doors: DoorView[]
+  issues: Issue[]
+  total: QuoteResult | null
+}
+
+export function emptyInput(): QuoteInput {
+  return { doors: [], areaId: null, custom: [], discountPct: 0 }
+}
+
+const obj = (v: unknown): Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+
+// DB jsonb를 입력 모양에 맞춘다. 맞지 않는 값은 빈 값으로 바꾸고 예외를 던지지 않는다.
+export function toInput(raw: unknown): QuoteInput {
+  const o = obj(raw)
+  return {
+    doors: arr(o.doors).map((d) => {
+      const x = obj(d)
+      const ctx = obj(x.context)
+      const qtyRaw = obj(ctx.qty)
+      const qty: Partial<Record<QtyBasis, number>> = {}
+      for (const k of QTY_KEYS) if (typeof qtyRaw[k] === 'number') qty[k] = qtyRaw[k] as number
+      const options: Record<string, string[]> = {}
+      for (const [groupId, ids] of Object.entries(obj(x.options))) options[groupId] = arr(ids).map(str)
+      return {
+        label: str(x.label),
+        productId: str(x.productId),
+        options,
+        context: {
+          widthMm: num(ctx.widthMm),
+          heightMm: num(ctx.heightMm),
+          qty,
+          flags: arr(ctx.flags).map(str),
+        },
+      }
+    }),
+    areaId: typeof o.areaId === 'string' ? o.areaId : null,
+    custom: arr(o.custom).map((c) => {
+      const x = obj(c)
+      return { name: str(x.name), qty: num(x.qty), price: num(x.price) }
+    }),
+    discountPct: num(o.discountPct),
+  }
+}
+
+export function newDoor(productId: string, n: number): DoorInput {
+  return { label: `문 ${n}`, productId, options: {}, context: { widthMm: 0, heightMm: 0, qty: {}, flags: [] } }
+}
+
+// 복사본을 만들고 직접 입력 항목의 cost를 뺀다. 원본은 바꾸지 않는다.
+export function stripCost(input: QuoteInput): QuoteInput {
+  const copy = JSON.parse(JSON.stringify(input)) as QuoteInput
+  return { ...copy, custom: copy.custom.map(({ name, qty, price }) => ({ name, qty, price })) }
+}
+
+// 문의 상품을 바꾼다. 연결 안 된 그룹·비활성 옵션·없는 옵션을 빼고, 단일 그룹은 하나만 남긴다. 치수·label은 그대로.
+export function fitDoor(doc: PriceList, door: DoorInput, productId: string): DoorInput {
+  const product = doc.products.find((p) => p.id === productId)
+  if (!product) return { ...door, productId, options: {} }
+  const options: Record<string, string[]> = {}
+  for (const groupId of product.groupIds) {
+    const group = doc.groups.find((g) => g.id === groupId)
+    if (!group) continue
+    const allowed = new Set(
+      doc.options.filter((o) => o.groupId === groupId && !product.disabledOptionIds.includes(o.id)).map((o) => o.id),
+    )
+    const kept = [...new Set(door.options[groupId] ?? [])].filter((id) => allowed.has(id))
+    if (kept.length > 0) options[groupId] = group.select === 'single' ? kept.slice(0, 1) : kept
+  }
+  return { ...door, productId, options }
+}
+
+// 상품 화면용 선택지: 연결된 그룹(비활성 옵션 제외), 수량 기준, 현장 표시 조건 값.
+export function doorChoices(doc: PriceList, productId: string): {
+  groups: { group: PriceList['groups'][number]; options: PriceList['options'] }[]
+  qtyBases: QtyBasis[]
+  flags: string[]
+} {
+  const product = doc.products.find((p) => p.id === productId)
+  if (!product) return { groups: [], qtyBases: [], flags: [] }
+  const groups = product.groupIds.flatMap((groupId) => {
+    const group = doc.groups.find((g) => g.id === groupId)
+    if (!group) return []
+    const options = doc.options.filter((o) => o.groupId === groupId && !product.disabledOptionIds.includes(o.id))
+    return [{ group, options }]
+  })
+  const bases: QtyBasis[] = [
+    ...groups.flatMap(({ group }) => (group.unit === 'per_qty' && group.qtyBasis ? [group.qtyBasis] : [])),
+    ...doc.autoItems.flatMap((a) => (a.unit === 'per_qty' && a.qtyBasis ? [a.qtyBasis] : [])),
+  ]
+  const flags = [...doc.autoItems, ...doc.promos].flatMap((x) =>
+    x.when.conds.flatMap((c) => (c.type === 'context_flag' ? [c.flag] : [])),
+  )
+  return { groups, qtyBases: [...new Set(bases)], flags: [...new Set(flags)] }
+}
+
+// 엔진 오류 → 화면 문제. 엔진은 첫 오류만 던지므로 하나만 만든다.
+function engineIssue(doc: PriceList, error: unknown): Issue {
+  if (error instanceof PricingError) {
+    switch (error.code) {
+      case 'unknown_product':
+        return { code: 'product', message: UI.quote.issues.product }
+      case 'required_missing': {
+        const name = doc.groups.find((g) => g.id === error.detail)?.name ?? ''
+        return { code: 'required', groupId: error.detail ?? '', message: UI.quote.issues.required(name) }
+      }
+      case 'unknown_option':
+      case 'option_not_allowed':
+      case 'too_many_options':
+        return { code: 'option', message: UI.quote.issues.option }
+    }
+  }
+  return { code: 'engine', message: UI.quote.issues.engine }
+}
+
+// 문 하나: 검사 문제를 먼저 모으고, 상품을 알 수 있고 치수가 맞을 때만 엔진으로 계산한다. label이 빈 문은 '-'로 계산한다.
+function doorView(doc: PriceList, d: DoorInput): DoorView {
+  const issues: Issue[] = []
+  const label = d.label.trim()
+  const labelOk = label.length > 0 && label.length <= QUOTE_LIMITS.labelMax
+  if (!labelOk) issues.push({ code: 'label', message: UI.quote.issues.label })
+  const { min, max } = SIZE_RANGE
+  if (!Number.isInteger(d.context.widthMm) || d.context.widthMm < min || d.context.widthMm > max) {
+    issues.push({ code: 'width', message: UI.quote.issues.width(min, max) })
+  }
+  if (!Number.isInteger(d.context.heightMm) || d.context.heightMm < min || d.context.heightMm > max) {
+    issues.push({ code: 'height', message: UI.quote.issues.height(min, max) })
+  }
+  const sizeBad = issues.some((i) => i.code === 'width' || i.code === 'height')
+  if (!doc.products.some((p) => p.id === d.productId)) {
+    issues.push({ code: 'product', message: UI.quote.issues.product })
+    return { result: null, issues }
+  }
+  if (sizeBad) return { result: null, issues }
+  try {
+    const door = { ...d, label: labelOk ? d.label : '-' }
+    const result = priceQuote(doc, { doors: [door], areaId: null, custom: [], discountPct: 0 }).doors[0]
+    return { result, issues }
+  } catch (error) {
+    return { result: null, issues: [...issues, engineIssue(doc, error)] }
+  }
+}
+
+// 견적 전체 검사와 계산. 문 하나라도 문제가 있거나 계약 항목에 문제가 있으면 합계는 없다.
+export function quoteView(doc: PriceList, input: QuoteInput, costs: Costs): QuoteView {
+  const doors = input.doors.map((d) => doorView(doc, d))
+  const issues: Issue[] = []
+  const customBad = input.custom.some((c) => {
+    const name = c.name.trim()
+    return name.length === 0 || name.length > QUOTE_LIMITS.customNameMax || !Number.isInteger(c.qty) || c.qty < 1
+  })
+  if (customBad) issues.push({ code: 'custom', message: UI.quote.issues.custom })
+  if (input.areaId !== null && !doc.areas.some((a) => a.id === input.areaId)) {
+    issues.push({ code: 'area', message: UI.quote.issues.area })
+  }
+  const blocked = input.doors.length === 0 || issues.length > 0 || doors.some((d) => d.issues.length > 0)
+  let total: QuoteResult | null = null
+  if (!blocked) {
+    const custom = input.custom.map((c, i) => {
+      const cost = costs[i]
+      return cost == null
+        ? { name: c.name, qty: c.qty, price: c.price }
+        : { name: c.name, qty: c.qty, price: c.price, cost }
+    })
+    try {
+      total = priceQuote(doc, { ...input, custom })
+    } catch (error) {
+      issues.push(engineIssue(doc, error))
+    }
+  }
+  return { doors, issues, total }
+}
+
+// 바뀐 문 번호(0부터): 금액(net)이 달라졌거나 새 문제가 생긴 문.
+export function changedDoors(before: QuoteView, after: QuoteView): number[] {
+  const key = (i: Issue) => `${i.code}:${i.groupId ?? ''}`
+  const changed: number[] = []
+  after.doors.forEach((a, i) => {
+    const b = before.doors[i]
+    const newIssue = a.issues.some((x) => !b?.issues.some((y) => key(y) === key(x)))
+    if (b?.result?.net !== a.result?.net || newIssue) changed.push(i)
+  })
+  return changed
+}

@@ -113,6 +113,18 @@ export const UI = {
   },
   quote: {
     heading: '견적',
+    // 견적 입력 검사 문제(lib/quote.ts의 Issue.message)
+    issues: {
+      label: '문 위치 이름은 1~40자로 입력해 주세요.',
+      width: (min: number, max: number) => `폭 ${min}~${max} mm 사이 정수로 입력해 주세요.`,
+      height: (min: number, max: number) => `높이 ${min}~${max} mm 사이 정수로 입력해 주세요.`,
+      product: '가격표에 없는 상품입니다. 상품을 다시 골라 주세요.',
+      required: (name: string) => `${name} 옵션을 하나 이상 골라 주세요.`,
+      option: '고른 옵션을 이 상품에서 쓸 수 없습니다. 옵션을 다시 골라 주세요.',
+      custom: '직접 입력 항목은 이름(1~60자)과 수량(1 이상)을 채워 주세요.',
+      area: '가격표에 없는 출장 지역입니다. 지역을 다시 골라 주세요.',
+      engine: '금액을 계산하지 못했습니다. 입력을 확인해 주세요.',
+    },
   },
   company: {
     heading: '업체 정보',
