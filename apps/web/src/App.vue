@@ -21,6 +21,11 @@ watch(
 </template>
 
 <style>
+/* 고정된 상단 바 아래로 앵커·포커스 대상이 가려지지 않게 한다 */
+html {
+  scroll-padding-top: 72px;
+}
+
 body {
   margin: 0;
   font-family: "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
@@ -50,6 +55,19 @@ body {
   display: block;
   width: 180px;
   height: auto;
+}
+
+/* 업무 화면 공통 틀(상담·견적·업체 정보). 인증 화면은 .screen·.card를 쓴다. 업체 정보는 scoped로 560px 줄을 유지한다. */
+.quote-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 16px 48px;
+}
+
+@media (min-width: 768px) {
+  .quote-page {
+    padding: 0 24px 48px;
+  }
 }
 
 .card {

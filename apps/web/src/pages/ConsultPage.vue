@@ -1,0 +1,510 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import ConsultForm from '../components/consult/ConsultForm.vue'
+import { consultAbility } from '../lib/consultAbility'
+import { ERROR_MESSAGES, UI } from '../messages'
+import {
+  consultStatusLabel,
+  dayLabel,
+  isConsultNameValid,
+  quoteStatusLabel,
+  sameFields,
+  totalLabel,
+  trimFields,
+  useConsults,
+  type ConsultFields,
+} from '../stores/consults'
+import { useSession } from '../stores/session'
+
+const route = useRoute()
+const router = useRouter()
+const consults = useConsults()
+const session = useSession()
+
+const current = computed(() => consults.current)
+const editing = ref(false)
+const draft = ref<ConsultFields>({ customerName: '', customerPhone: '', siteAddress: '', memo: '', assigneeId: null })
+// 저장·상태 변경·견적안 작업 중에는 다른 버튼도 누르지 못하게 한다
+const busy = ref(false)
+// 편집을 시작할 때 본 상담 version. 저장은 이 version으로 거른다(그 뒤 다른 사람의 수정을 덮지 않게).
+const editBase = ref(0)
+
+// 저장된 상담을 입력 칸 모양으로 바꾼다
+function savedFields(c: { customerName: string; customerPhone: string; siteAddress: string; memo: string; assigneeId: string | null }): ConsultFields {
+  return { customerName: c.customerName, customerPhone: c.customerPhone, siteAddress: c.siteAddress, memo: c.memo, assigneeId: c.assigneeId }
+}
+
+// 편집 칸이 저장된 상담과 다르면 저장하지 않은 변경이 있다
+const dirty = computed(() => editing.value && consults.current !== null && !sameFields(draft.value, savedFields(consults.current)))
+
+// 저장하지 않은 변경이 있으면 나가기 전에 확인한다(뒤로 가기·다른 상담 링크 포함)
+function confirmLeave(): boolean {
+  return !dirty.value || window.confirm(UI.consult.confirmLeave)
+}
+onBeforeRouteLeave(() => confirmLeave())
+onBeforeRouteUpdate(() => confirmLeave())
+
+// 탭 닫기·새로고침에도 경고한다. 화면을 떠날 때 리스너를 뗀다.
+function onBeforeUnload(e: BeforeUnloadEvent): void {
+  if (!dirty.value) return
+  e.preventDefault()
+  e.returnValue = ''
+}
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
+
+const meId = computed(() => session.user?.id ?? '')
+const ability = computed(() => {
+  const c = consults.current
+  const m = session.membership
+  if (c === null || m === null || session.user === null) return null
+  return consultAbility(c, { userId: session.user.id, can: m.can, suspended: m.suspended })
+})
+const draftValid = computed(() => isConsultNameValid(draft.value.customerName))
+const conflict = computed(() => consults.error === ERROR_MESSAGES.conflict)
+const names = computed(() => new Map(consults.members.map((m) => [m.userId, m.name])))
+
+function assigneeName(id: string | null): string {
+  if (id === null) return UI.consult.noAssignee
+  return names.value.get(id) ?? UI.consults.unknownMember
+}
+
+// 상담 id(라우트)나 사용자·업체가 바뀌면 편집 상태를 버리고 새로 읽는다.
+// 이전 상담의 편집 칸이 다른 상담에 붙지 않도록 editing을 먼저 끈다.
+watch(
+  () => `${String(route.params.id)}|${session.user?.id ?? ''}|${session.membership?.tenantId ?? ''}`,
+  () => {
+    editing.value = false
+    if (session.user !== null && session.membership !== null) void consults.open(String(route.params.id))
+  },
+  { immediate: true },
+)
+
+// 한 번에 하나만 실행한다(이미 도는 중이면 무시)
+async function once(task: () => Promise<void>): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await task()
+  } finally {
+    busy.value = false
+  }
+}
+
+function startEdit(): void {
+  const c = consults.current
+  if (c === null) return
+  draft.value = savedFields(c)
+  editBase.value = c.version
+  editing.value = true
+}
+
+function cancelEdit(): void {
+  editing.value = false
+}
+
+async function save(): Promise<void> {
+  if (!draftValid.value) return
+  const id = String(route.params.id)
+  await once(async () => {
+    const ok = await consults.save(trimFields(draft.value), editBase.value)
+    // 저장하는 사이 다른 상담으로 갔다면 그 상담의 편집 상태를 건드리지 않는다
+    if (ok && String(route.params.id) === id) editing.value = false
+  })
+}
+
+// 충돌 뒤 새로 불러온다. 고친 내용은 버리고 최신 상담을 보인다.
+async function reload(): Promise<void> {
+  await once(async () => {
+    editing.value = false
+    await consults.open(String(route.params.id))
+  })
+}
+
+async function changeStatus(kind: 'close' | 'reopen' | 'delete', message: string): Promise<void> {
+  if (busy.value || !window.confirm(message)) return
+  const id = String(route.params.id)
+  await once(async () => {
+    const ok = await consults.act(kind)
+    // 삭제 뒤에도 같은 상담 화면에 있을 때만 편집을 버리고 목록으로 간다.
+    // 다른 상담으로 갔다면 그 상담의 편집과 화면은 그대로 둔다.
+    if (ok && kind === 'delete' && String(route.params.id) === id) {
+      editing.value = false
+      await router.replace({ name: 'consults' })
+    }
+  })
+}
+
+async function newQuote(): Promise<void> {
+  await once(async () => {
+    const id = await consults.createQuote()
+    if (id !== null) await router.push({ name: 'quote', params: { id } })
+  })
+}
+
+async function requote(quoteId: string): Promise<void> {
+  await once(async () => {
+    const id = await consults.requote(quoteId)
+    if (id !== null) await router.push({ name: 'quote', params: { id } })
+  })
+}
+
+async function removeQuote(quoteId: string): Promise<void> {
+  if (busy.value || !window.confirm(UI.consult.confirmDeleteQuote)) return
+  await once(async () => {
+    await consults.deleteQuote(quoteId)
+  })
+}
+</script>
+
+<template>
+  <main class="quote-page">
+    <p class="back">
+      <RouterLink :to="{ name: 'consults' }">
+        {{ UI.consult.back }}
+      </RouterLink>
+    </p>
+    <h1 tabindex="-1">
+      {{ UI.consult.heading }}
+    </h1>
+    <p
+      v-if="session.membership?.suspended"
+      class="notice"
+    >
+      {{ UI.consult.suspended }}
+    </p>
+    <p
+      v-if="consults.loading"
+      class="field-hint"
+    >
+      {{ UI.consult.loading }}
+    </p>
+    <div
+      v-if="consults.error"
+      class="alert-box"
+    >
+      <p
+        role="alert"
+        class="alert"
+      >
+        {{ consults.error }}
+      </p>
+      <button
+        v-if="conflict"
+        type="button"
+        class="secondary inline"
+        :disabled="busy"
+        @click="reload"
+      >
+        {{ UI.consult.reload }}
+      </button>
+    </div>
+
+    <template v-if="current !== null && ability !== null">
+      <section
+        class="block"
+        aria-labelledby="consult-customer-title"
+      >
+        <div class="block-head">
+          <h2 id="consult-customer-title">
+            {{ UI.consult.sectionCustomer }}
+          </h2>
+          <button
+            v-if="!editing && ability.write"
+            type="button"
+            class="secondary inline"
+            :disabled="busy"
+            @click="startEdit"
+          >
+            {{ UI.consult.edit }}
+          </button>
+        </div>
+        <dl
+          v-if="!editing"
+          class="summary"
+        >
+          <dt>{{ UI.consult.fields.customerName }}</dt>
+          <dd>{{ current.customerName }}</dd>
+          <dt>{{ UI.consult.fields.customerPhone }}</dt>
+          <dd>{{ current.customerPhone }}</dd>
+          <dt>{{ UI.consult.fields.siteAddress }}</dt>
+          <dd>{{ current.siteAddress }}</dd>
+          <dt>{{ UI.consult.fields.memo }}</dt>
+          <dd class="memo">
+            {{ current.memo }}
+          </dd>
+          <dt>{{ UI.consult.fields.assigneeId }}</dt>
+          <dd>{{ assigneeName(current.assigneeId) }}</dd>
+          <dt>{{ UI.consults.columns.status }}</dt>
+          <dd>{{ consultStatusLabel(current.status) }}</dd>
+          <dt>{{ UI.consults.columns.updated }}</dt>
+          <dd>{{ dayLabel(current.updatedAt) }}</dd>
+        </dl>
+        <form
+          v-else
+          @submit.prevent="save"
+        >
+          <ConsultForm
+            v-model="draft"
+            :members="consults.members"
+            :me-id="meId"
+            :readonly="busy"
+            :can-reassign="ability.reassign"
+          />
+          <div class="form-actions">
+            <button
+              type="submit"
+              class="primary"
+              :disabled="busy || !draftValid"
+              :aria-busy="busy"
+            >
+              {{ busy ? UI.consult.saving : UI.consult.save }}
+            </button>
+            <button
+              type="button"
+              class="secondary"
+              :disabled="busy"
+              @click="cancelEdit"
+            >
+              {{ UI.consult.cancel }}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section
+        class="block"
+        aria-labelledby="consult-quotes-title"
+      >
+        <div class="block-head">
+          <h2 id="consult-quotes-title">
+            {{ UI.consult.sectionQuotes }}
+          </h2>
+          <button
+            v-if="ability.newQuote"
+            type="button"
+            class="primary inline"
+            :disabled="busy"
+            @click="newQuote"
+          >
+            {{ UI.consult.newQuote }}
+          </button>
+          <p
+            v-else-if="current.status === 'closed'"
+            class="notice"
+          >
+            {{ UI.consult.newQuoteClosed }}
+          </p>
+        </div>
+        <p
+          v-if="consults.quotes.length === 0"
+          class="notice"
+        >
+          {{ UI.consult.emptyQuotes }}
+        </p>
+        <ul
+          v-else
+          class="list"
+        >
+          <li
+            v-for="q in consults.quotes"
+            :key="q.id"
+            class="row"
+          >
+            <div class="row-main">
+              <RouterLink
+                class="quote-link"
+                :to="{ name: 'quote', params: { id: q.id } }"
+              >
+                {{ q.quoteNo }}
+              </RouterLink>
+              <p class="row-sub">
+                {{ quoteStatusLabel(q) }}
+              </p>
+            </div>
+            <span class="total">{{ totalLabel(q.total) }}</span>
+            <div
+              v-if="ability.newQuote"
+              class="row-actions"
+            >
+              <button
+                v-if="q.status === 'draft'"
+                type="button"
+                class="secondary inline"
+                :disabled="busy"
+                @click="removeQuote(q.id)"
+              >
+                {{ UI.consult.deleteQuote }}
+              </button>
+              <button
+                v-if="q.status === 'signed'"
+                type="button"
+                class="secondary inline"
+                :disabled="busy"
+                @click="requote(q.id)"
+              >
+                {{ UI.consult.requote }}
+              </button>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <div
+        v-if="!editing && (ability.close || ability.reopen || ability.remove)"
+        class="actions"
+      >
+        <button
+          v-if="ability.close"
+          type="button"
+          class="secondary inline"
+          :disabled="busy"
+          @click="changeStatus('close', UI.consult.confirmClose)"
+        >
+          {{ UI.consult.close }}
+        </button>
+        <button
+          v-if="ability.reopen"
+          type="button"
+          class="secondary inline"
+          :disabled="busy"
+          @click="changeStatus('reopen', UI.consult.confirmReopen)"
+        >
+          {{ UI.consult.reopen }}
+        </button>
+        <button
+          v-if="ability.remove"
+          type="button"
+          class="secondary inline danger"
+          :disabled="busy"
+          @click="changeStatus('delete', UI.consult.confirmRemove)"
+        >
+          {{ UI.consult.remove }}
+        </button>
+      </div>
+    </template>
+  </main>
+</template>
+
+<style scoped>
+h1 {
+  margin: 16px 0 16px;
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+}
+
+.back a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #7d6451;
+  font-weight: 600;
+}
+
+.notice {
+  margin: 0;
+  color: #4a5568;
+}
+
+.alert-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.block {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.block-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.summary dt {
+  color: #4a5568;
+}
+
+.summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.memo {
+  white-space: pre-wrap;
+}
+
+.form-actions,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.inline,
+.primary,
+.form-actions button,
+.actions button {
+  width: auto;
+  min-width: 96px;
+  margin-top: 0;
+}
+
+.inline {
+  min-height: 44px;
+  padding: 0 16px;
+}
+
+.primary,
+.form-actions .primary {
+  min-height: 48px;
+}
+
+.form-actions .secondary,
+.actions button {
+  min-height: 48px;
+}
+
+.danger {
+  color: #b42318;
+  border-color: #b42318;
+}
+
+.quote-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #101c2e;
+  font-weight: 600;
+}
+
+.total {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+</style>

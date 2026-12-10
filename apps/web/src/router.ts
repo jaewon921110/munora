@@ -48,8 +48,41 @@ const routes: RouteRecordRaw[] = [
     component: () => import('./pages/PricingPage.vue'),
     meta: { title: UI.titles.pricing, requiresAuth: true },
   },
+  {
+    path: '/consults',
+    name: 'consults',
+    component: () => import('./pages/ConsultsPage.vue'),
+    meta: { title: UI.titles.consults, requiresAuth: true },
+  },
+  {
+    path: '/consults/:id',
+    name: 'consult',
+    component: () => import('./pages/ConsultPage.vue'),
+    meta: { title: UI.titles.consult, requiresAuth: true },
+  },
+  {
+    path: '/quotes/:id',
+    name: 'quote',
+    component: () => import('./pages/QuotePage.vue'),
+    meta: { title: UI.titles.quote, requiresAuth: true },
+  },
+  {
+    path: '/settings/company',
+    name: 'company',
+    component: () => import('./pages/CompanyPage.vue'),
+    meta: { title: UI.titles.company, requiresAuth: true },
+  },
+  {
+    path: '/profile',
+    name: 'profile',
+    component: () => import('./pages/ProfilePage.vue'),
+    meta: { title: UI.titles.profile, requiresAuth: true },
+  },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
+
+// 로그인·멤버십이 있어도 표시 이름이 비어 있으면 이 화면들은 /profile로 먼저 보낸다
+const NAME_GATED: readonly string[] = ['home', 'members', 'pricing', 'consults', 'consult', 'quote', 'company']
 
 export function createAppRouter(history: RouterHistory) {
   const router = createRouter({ history, routes })
@@ -60,6 +93,9 @@ export function createAppRouter(history: RouterHistory) {
     const signedIn = session.user !== null
     const hasMembership = session.membership !== null
 
+    if (hasMembership && session.membership?.displayName === '' && NAME_GATED.includes(String(to.name))) {
+      return '/profile'
+    }
     if (to.name === 'login') return signedIn ? '/' : true
     if (to.name === 'invite') return true
     if (to.name === 'no-membership') {
@@ -79,6 +115,15 @@ export function createAppRouter(history: RouterHistory) {
       if (!signedIn) return '/login'
       if (!hasMembership) return '/no-membership'
       return session.membership?.canEditPricing === true ? true : '/'
+    }
+    if (to.name === 'profile' || to.name === 'consults' || to.name === 'consult' || to.name === 'quote') {
+      if (!signedIn) return '/login'
+      return hasMembership ? true : '/no-membership'
+    }
+    if (to.name === 'company') {
+      if (!signedIn) return '/login'
+      if (!hasMembership) return '/no-membership'
+      return session.membership?.can.settings === true ? true : '/'
     }
     return true
   })

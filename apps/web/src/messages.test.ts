@@ -31,3 +31,15 @@ describe('가격 설정 오류 문구', () => {
     expect(messageFor(err)).toBe(text)
   })
 })
+
+describe('상담·견적 오류 문구', () => {
+  it.each([
+    [{ message: 'conflict' }, '다른 사람이 먼저 고쳤습니다. 새로 불러와 주세요.'],
+    [{ message: 'consult_closed' }, '종료된 상담입니다. 재개한 뒤 다시 시도해 주세요.'],
+    [{ message: 'quote_signed' }, '서명된 견적은 고칠 수 없습니다.'],
+    [{ message: 'not_found' }, '대상을 찾을 수 없습니다. 지워졌거나 볼 권한이 없습니다.'],
+    [{ message: 'invalid_input' }, '입력값을 확인해 주세요.'],
+  ])('messageFor(%o)', (err, text) => {
+    expect(messageFor(err)).toBe(text)
+  })
+})

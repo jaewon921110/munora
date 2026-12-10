@@ -1,0 +1,111 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import { UI } from '../messages'
+import { useCompany, type CompanyForm } from '../stores/company'
+import { useSession } from '../stores/session'
+
+const company = useCompany()
+const session = useSession()
+const saved = ref(false)
+// 입력 순서대로 칸을 그린다(UI.company.fields 순서)
+const FIELDS = Object.keys(UI.company.maxLength) as (keyof CompanyForm)[]
+
+// 사용자나 업체가 바뀌면 스토어가 상태를 비우므로 다시 불러온다. 업체가 없으면(멤버십 없음) 부르지 않는다.
+watch(
+  () => `${session.user?.id ?? ''}|${session.membership?.tenantId ?? ''}`,
+  (key) => {
+    if (!key.endsWith('|')) void company.load()
+  },
+  { immediate: true },
+)
+
+async function save() {
+  saved.value = false
+  if (await company.save()) saved.value = true
+}
+</script>
+
+<template>
+  <main class="quote-page">
+    <h1 tabindex="-1">
+      {{ UI.company.heading }}
+    </h1>
+    <p
+      v-if="session.membership?.suspended"
+      class="alert"
+    >
+      {{ UI.company.suspended }}
+    </p>
+    <p
+      v-if="!company.loaded && company.busy"
+      class="field-hint"
+    >
+      {{ UI.company.loading }}
+    </p>
+    <template v-if="!company.loaded && !company.busy">
+      <p class="alert">
+        {{ UI.company.loadFailed }}
+      </p>
+      <button
+        type="button"
+        class="secondary"
+        @click="company.load()"
+      >
+        {{ UI.company.reload }}
+      </button>
+    </template>
+    <form @submit.prevent="save">
+      <div
+        v-for="key in FIELDS"
+        :key="key"
+        class="field"
+      >
+        <label :for="`company-${key}`">{{ UI.company.fields[key] }}</label>
+        <input
+          :id="`company-${key}`"
+          v-model="company.form[key]"
+          type="text"
+          :maxlength="UI.company.maxLength[key]"
+          :disabled="!company.loaded || company.readonly"
+        >
+      </div>
+      <p class="field-hint">
+        {{ UI.company.hint }}
+      </p>
+      <p
+        role="alert"
+        class="alert"
+      >
+        {{ company.error }}
+      </p>
+      <p
+        v-if="saved && !company.dirty"
+        role="status"
+        class="field-hint"
+      >
+        {{ UI.company.saved }}
+      </p>
+      <button
+        type="submit"
+        class="primary"
+        :disabled="!company.loaded || !company.dirty || company.busy || company.readonly"
+        :aria-busy="company.busy"
+      >
+        {{ company.busy ? UI.company.saving : UI.company.save }}
+      </button>
+    </form>
+  </main>
+</template>
+
+<style scoped>
+.quote-page {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0 16px 48px;
+}
+
+.primary {
+  min-height: 48px;
+  margin-top: 8px;
+}
+</style>
