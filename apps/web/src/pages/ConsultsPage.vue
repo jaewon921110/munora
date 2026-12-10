@@ -1,11 +1,491 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
+import ConsultForm from '../components/consult/ConsultForm.vue'
 import { UI } from '../messages'
+import {
+  consultStatusLabel,
+  dayLabel,
+  isConsultNameValid,
+  matchConsult,
+  trimFields,
+  useConsults,
+  type Consult,
+  type ConsultFields,
+} from '../stores/consults'
+import { useSession } from '../stores/session'
+
+// 한 번에 그리는 상담 수. 더 보기로 100건씩 늘린다.
+const PAGE = 100
+type Filter = '' | Consult['status']
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: '', label: UI.consults.filters.all },
+  { value: 'open', label: UI.consults.filters.open },
+  { value: 'signed', label: UI.consults.filters.signed },
+  { value: 'closed', label: UI.consults.filters.closed },
+]
+
+const consults = useConsults()
+const session = useSession()
+const router = useRouter()
+
+const query = ref('')
+const status = ref<Filter>('')
+const limit = ref(PAGE)
+// 목록 읽기 결과. 실패한 읽기는 '상담 없음'과 따로 보인다.
+const state = ref<'ok' | 'failed'>('ok')
+const loadError = ref('')
+let loadSeq = 0
+
+const meId = computed(() => session.user?.id ?? '')
+const names = computed(() => new Map(consults.members.map((m) => [m.userId, m.name])))
+const visible = computed(() => consults.list.filter((c) => matchConsult(c, query.value, status.value)))
+const shown = computed(() => visible.value.slice(0, limit.value))
+
+// 검색어나 상태가 바뀌면 처음 100건부터 다시 그린다
+watch([query, status], () => {
+  limit.value = PAGE
+})
+
+function assigneeName(id: string | null): string {
+  if (id === null) return UI.consult.noAssignee
+  return names.value.get(id) ?? UI.consults.unknownMember
+}
+
+async function load(): Promise<void> {
+  const seq = ++loadSeq
+  await consults.loadList()
+  if (seq !== loadSeq) return
+  state.value = consults.error === '' ? 'ok' : 'failed'
+  loadError.value = consults.error
+}
+
+// 사용자나 업체가 바뀌면 스토어가 목록을 비우므로 다시 읽는다. 로그인·업체가 없으면 읽지 않는다.
+watch(
+  () => `${session.user?.id ?? ''}|${session.membership?.tenantId ?? ''}`,
+  () => {
+    if (session.user !== null && session.membership !== null) void load()
+  },
+  { immediate: true },
+)
+
+// 새 상담: 담당 기본은 나. 저장하면 상세로 간다.
+const dialog = ref<HTMLDialogElement | null>(null)
+const creating = ref(false)
+const createError = ref('')
+const draft = ref<ConsultFields>(blankFields())
+const canCreate = computed(() => isConsultNameValid(draft.value.customerName))
+
+function blankFields(): ConsultFields {
+  return { customerName: '', customerPhone: '', siteAddress: '', memo: '', assigneeId: meId.value || null }
+}
+
+function openDialog(): void {
+  draft.value = blankFields()
+  createError.value = ''
+  dialog.value?.showModal()
+}
+
+function closeDialog(): void {
+  if (!creating.value) dialog.value?.close()
+}
+
+async function createConsult(): Promise<void> {
+  if (creating.value || !canCreate.value) return
+  creating.value = true
+  createError.value = ''
+  try {
+    const id = await consults.create(trimFields(draft.value))
+    if (id === null) {
+      createError.value = consults.error
+      return
+    }
+    dialog.value?.close()
+    await router.push({ name: 'consult', params: { id } })
+  } finally {
+    creating.value = false
+  }
+}
 </script>
 
 <template>
   <main class="quote-page">
-    <h1 tabindex="-1">
-      {{ UI.consults.heading }}
-    </h1>
+    <div class="list-head">
+      <h1 tabindex="-1">
+        {{ UI.consults.heading }}
+      </h1>
+      <button
+        type="button"
+        class="primary new-consult"
+        @click="openDialog"
+      >
+        {{ UI.consults.newConsult }}
+      </button>
+    </div>
+
+    <div class="field">
+      <label for="consult-search">{{ UI.consults.searchLabel }}</label>
+      <input
+        id="consult-search"
+        v-model="query"
+        type="search"
+        :placeholder="UI.consults.searchPlaceholder"
+      >
+    </div>
+    <div
+      class="chips"
+      role="group"
+      :aria-label="UI.consults.filterLabel"
+    >
+      <button
+        v-for="f in FILTERS"
+        :key="f.value"
+        type="button"
+        class="chip"
+        :aria-pressed="status === f.value"
+        @click="status = f.value"
+      >
+        <span
+          v-if="status === f.value"
+          aria-hidden="true"
+        >✓ </span>{{ f.label }}
+      </button>
+    </div>
+
+    <p
+      v-if="consults.loading"
+      class="field-hint"
+    >
+      {{ UI.consults.loading }}
+    </p>
+    <div
+      v-if="!consults.loading && state === 'failed'"
+      class="alert-box"
+    >
+      <p
+        role="alert"
+        class="alert"
+      >
+        {{ UI.consults.loadFailed }} {{ loadError }}
+      </p>
+      <button
+        type="button"
+        class="secondary"
+        @click="load"
+      >
+        {{ UI.consults.retry }}
+      </button>
+    </div>
+    <p
+      v-else-if="!consults.loading && consults.list.length === 0"
+      class="notice"
+    >
+      {{ UI.consults.empty }}
+    </p>
+    <p
+      v-else-if="consults.list.length > 0 && visible.length === 0"
+      class="notice"
+    >
+      {{ UI.consults.noResult }}
+    </p>
+
+    <template v-if="visible.length > 0">
+      <div class="consult-table-wrap">
+        <table class="consult-table">
+          <thead>
+            <tr>
+              <th scope="col">
+                {{ UI.consults.columns.customer }}
+              </th>
+              <th scope="col">
+                {{ UI.consults.columns.phone }}
+              </th>
+              <th scope="col">
+                {{ UI.consults.columns.address }}
+              </th>
+              <th scope="col">
+                {{ UI.consults.columns.assignee }}
+              </th>
+              <th scope="col">
+                {{ UI.consults.columns.status }}
+              </th>
+              <th scope="col">
+                {{ UI.consults.columns.updated }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="c in shown"
+              :key="c.id"
+            >
+              <td>
+                <RouterLink :to="{ name: 'consult', params: { id: c.id } }">{{ c.customerName }}</RouterLink>
+              </td>
+              <td>{{ c.customerPhone }}</td>
+              <td>{{ c.siteAddress }}</td>
+              <td>{{ assigneeName(c.assigneeId) }}</td>
+              <td>{{ consultStatusLabel(c.status) }}</td>
+              <td>{{ dayLabel(c.updatedAt) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <ul class="consult-cards">
+        <li
+          v-for="c in shown"
+          :key="c.id"
+        >
+          <RouterLink
+            class="consult-card"
+            :to="{ name: 'consult', params: { id: c.id } }"
+          >
+            <span class="row-title">{{ c.customerName }}</span>
+            <span class="row-sub">{{ c.customerPhone }} · {{ c.siteAddress }}</span>
+            <span class="row-sub">{{ UI.consults.columns.assignee }} {{ assigneeName(c.assigneeId) }} · {{ consultStatusLabel(c.status) }} · {{ dayLabel(c.updatedAt) }}</span>
+          </RouterLink>
+        </li>
+      </ul>
+      <button
+        v-if="visible.length > shown.length"
+        type="button"
+        class="secondary more"
+        @click="limit += PAGE"
+      >
+        {{ UI.consults.more }}
+      </button>
+    </template>
+
+    <dialog
+      ref="dialog"
+      class="consult-dialog"
+      aria-labelledby="consult-dialog-title"
+    >
+      <form
+        class="dialog-body"
+        @submit.prevent="createConsult"
+      >
+        <h2 id="consult-dialog-title">
+          {{ UI.consults.dialogTitle }}
+        </h2>
+        <ConsultForm
+          v-model="draft"
+          :members="consults.members"
+          :me-id="meId"
+          :readonly="creating"
+          :can-reassign="true"
+        />
+        <p
+          v-if="createError"
+          role="alert"
+          class="alert"
+        >
+          {{ createError }}
+        </p>
+        <div class="dialog-actions">
+          <button
+            type="button"
+            class="secondary"
+            :disabled="creating"
+            @click="closeDialog"
+          >
+            {{ UI.consults.cancel }}
+          </button>
+          <button
+            type="submit"
+            class="primary"
+            :disabled="creating || !canCreate"
+            :aria-busy="creating"
+          >
+            {{ creating ? UI.consults.creating : UI.consults.create }}
+          </button>
+        </div>
+      </form>
+    </dialog>
   </main>
 </template>
+
+<style scoped>
+h1 {
+  margin: 24px 0 16px;
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.list-head h1 {
+  margin-bottom: 0;
+}
+
+.new-consult,
+.primary {
+  width: auto;
+  min-height: 48px;
+  min-width: 96px;
+  margin-top: 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.chip {
+  width: auto;
+  min-height: 44px;
+  margin-top: 0;
+  padding: 0 16px;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+  color: #101c2e;
+}
+
+.chip[aria-pressed="true"] {
+  background: #101c2e;
+  border-color: #101c2e;
+  color: #fff;
+}
+
+.notice {
+  color: #4a5568;
+}
+
+.alert-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.alert-box button {
+  width: auto;
+  align-self: flex-start;
+  margin-top: 0;
+}
+
+.more {
+  width: auto;
+  min-height: 48px;
+  margin-top: 16px;
+}
+
+.consult-table-wrap {
+  display: none;
+}
+
+.consult-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.consult-table th,
+.consult-table td {
+  padding: 12px 8px;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid #e5e7eb;
+  overflow-wrap: anywhere;
+}
+
+.consult-table th {
+  color: #4a5568;
+  font-weight: 600;
+}
+
+.consult-table td:last-child {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.consult-table a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #101c2e;
+  font-weight: 600;
+}
+
+.consult-cards {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.consult-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 56px;
+  padding: 12px 16px;
+  border: 1px solid #6b7280;
+  border-radius: 16px;
+  background: #fff;
+  color: #101c2e;
+  text-decoration: none;
+}
+
+.consult-card .row-sub {
+  color: #4a5568;
+  font-size: 14px;
+}
+
+.consult-dialog {
+  box-sizing: border-box;
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 24px;
+  border: 1px solid #6b7280;
+  border-radius: 16px;
+  background: #fff;
+  color: #101c2e;
+}
+
+.consult-dialog::backdrop {
+  background: rgb(16 28 46 / 0.4);
+}
+
+.consult-dialog h2 {
+  margin: 0 0 16px;
+  font-size: 18px;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.dialog-actions button {
+  width: auto;
+  min-width: 96px;
+  min-height: 48px;
+  margin-top: 0;
+}
+
+@media (min-width: 640px) {
+  .consult-table-wrap {
+    display: block;
+  }
+
+  .consult-cards {
+    display: none;
+  }
+}
+</style>

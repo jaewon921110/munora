@@ -110,6 +110,45 @@ export function matchConsult(c: Consult, query: string, status: '' | Consult['st
   return digits !== '' && c.customerPhone.replace(/-/g, '').includes(digits)
 }
 
+// 상담 이름 칸 검사: 앞뒤 공백을 뺀 1~60자(DB 상한)
+export function isConsultNameValid(name: string): boolean {
+  const n = name.trim().length
+  return n >= 1 && n <= 60
+}
+
+// 저장 전에 글자 칸의 앞뒤 공백을 뺀다
+export function trimFields(v: ConsultFields): ConsultFields {
+  return {
+    customerName: v.customerName.trim(),
+    customerPhone: v.customerPhone.trim(),
+    siteAddress: v.siteAddress.trim(),
+    memo: v.memo.trim(),
+    assigneeId: v.assigneeId,
+  }
+}
+
+// 합계 문구: 1,234,567원. 합계가 없으면 '—'
+export function totalLabel(total: number | null): string {
+  return total === null ? UI.consult.noTotal : `${total.toLocaleString('ko-KR')}${UI.consult.won}`
+}
+
+// 견적안 상태 문구: 초안 / 서명 / 서명 · 대체됨(서명본이 지금 상담의 서명본이 아닐 때)
+export function quoteStatusLabel(q: Pick<QuoteRow, 'status' | 'replaced'>): string {
+  if (q.status !== 'signed') return UI.consult.quoteStatus.draft
+  return q.replaced ? UI.consult.quoteStatus.replaced : UI.consult.quoteStatus.signed
+}
+
+export function consultStatusLabel(status: Consult['status']): string {
+  return UI.consults.statuses[status]
+}
+
+// 목록의 수정일: 2026.12.05 (로컬 날짜)
+export function dayLabel(iso: string): string {
+  const d = new Date(iso)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`
+}
+
 export const useConsults = defineStore('consults', () => {
   const session = useSession()
   const list = ref<Consult[]>([])

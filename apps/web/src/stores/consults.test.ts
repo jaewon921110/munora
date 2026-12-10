@@ -28,7 +28,19 @@ vi.mock('../lib/supabase', () => ({
   supabase: { auth: {}, rpc: h.rpc, from: h.from },
 }))
 
-import { CONSULT_COLS, matchConsult, toConsult, useConsults, type Consult } from './consults'
+import {
+  CONSULT_COLS,
+  consultStatusLabel,
+  dayLabel,
+  isConsultNameValid,
+  matchConsult,
+  quoteStatusLabel,
+  toConsult,
+  totalLabel,
+  trimFields,
+  useConsults,
+  type Consult,
+} from './consults'
 import { useSession, type SessionMembership } from './session'
 
 // 체인을 흉내 낸다. 메서드는 기록만 하고, await하면 h.respond가 정한 응답을 준다.
@@ -124,6 +136,40 @@ beforeEach(() => {
   h.rpc.mockImplementation(async (name: string, args: unknown) => {
     h.log.push(`rpc:${name}`)
     return h.rpcRespond(name, args)
+  })
+})
+
+describe('상담 화면 보조 함수', () => {
+  it('고객 이름은 앞뒤 공백을 뺀 1~60자일 때만 맞다고 본다', () => {
+    expect(isConsultNameValid('')).toBe(false)
+    expect(isConsultNameValid('   ')).toBe(false)
+    expect(isConsultNameValid(' 홍길동 ')).toBe(true)
+    expect(isConsultNameValid('a'.repeat(60))).toBe(true)
+    expect(isConsultNameValid('a'.repeat(61))).toBe(false)
+  })
+
+  it('저장 전에 글자 칸의 앞뒤 공백을 뺀다', () => {
+    expect(
+      trimFields({ customerName: ' 홍길동 ', customerPhone: ' 010-1234-5678 ', siteAddress: ' 강남 ', memo: ' 메모 ', assigneeId: 'u1' }),
+    ).toEqual({ customerName: '홍길동', customerPhone: '010-1234-5678', siteAddress: '강남', memo: '메모', assigneeId: 'u1' })
+  })
+
+  it('합계는 원 단위로 보이고, 없으면 대시로 보인다', () => {
+    expect(totalLabel(1234567)).toBe('1,234,567원')
+    expect(totalLabel(0)).toBe('0원')
+    expect(totalLabel(null)).toBe('—')
+  })
+
+  it('견적안 상태는 초안, 서명, 서명 · 대체됨으로 나뉜다', () => {
+    expect(quoteStatusLabel({ status: 'draft', replaced: false })).toBe('초안')
+    expect(quoteStatusLabel({ status: 'signed', replaced: false })).toBe('서명')
+    expect(quoteStatusLabel({ status: 'signed', replaced: true })).toBe('서명 · 대체됨')
+  })
+
+  it('상담 상태 문구와 수정일(로컬 날짜)을 만든다', () => {
+    expect(consultStatusLabel('signed')).toBe('서명 확정')
+    expect(consultStatusLabel('closed')).toBe('종료')
+    expect(dayLabel(new Date(2026, 11, 5, 12).toISOString())).toBe('2026.12.05')
   })
 })
 
