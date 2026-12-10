@@ -136,6 +136,22 @@ export const UI = {
   },
   company: {
     heading: '업체 정보',
+    // 입력 순서이자 칸 이름. 글자 수 상한은 DB 상한과 같다(global constraints)
+    fields: {
+      name: '상호',
+      owner_name: '대표자',
+      biz_no: '사업자등록번호',
+      address: '주소',
+      phone: '전화',
+      footer: '하단 문구',
+    },
+    maxLength: { name: 60, owner_name: 30, biz_no: 20, address: 200, phone: 30, footer: 500 },
+    hint: '저장한 내용은 새로 서명하는 견적부터 들어갑니다.',
+    loading: '불러오는 중…',
+    save: '저장',
+    saving: '저장 중…',
+    saved: '저장했습니다.',
+    suspended: '중지된 업체입니다. 지금은 저장할 수 없습니다.',
   },
   members: {
     heading: '구성원 관리',
