@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
-import { ROLES, effectivePerm, type EffectiveInput, type Role } from '@munora/schema'
+import { PERMISSION_KEYS, ROLES, effectivePerm, type EffectiveInput, type PermissionKey, type Role } from '@munora/schema'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { supabase } from '../lib/supabase'
@@ -18,6 +18,10 @@ export interface SessionMembership {
   // 가격 설정은 settings와 cost 권한이 둘 다 있어야 한다(진짜 차단은 서버)
   canEditPricing: boolean
   suspended: boolean
+  // 상담 담당자로 보이는 이름. 비어 있으면 화면 관문이 이름을 먼저 받게 한다.
+  displayName: string
+  // PERMISSION_KEYS 전부의 유효 권한(effectivePerm)
+  can: Record<PermissionKey, boolean>
 }
 
 interface MembershipRow {
@@ -26,6 +30,10 @@ interface MembershipRow {
   perms: EffectiveInput['override']
   perm_sets: { perms: EffectiveInput['set'] } | null
   tenants: { name: string; status: string } | null
+}
+
+interface ProfileRow {
+  display_name: string | null
 }
 
 function isRole(value: unknown): value is Role {
@@ -46,6 +54,14 @@ async function fetchMembership(userId: string): Promise<SessionMembership | null
   const perms = { role: row.role, override: row.perms, set: row.perm_sets?.perms }
   const canManageMembers = effectivePerm(perms, 'members')
   const canEditPricing = effectivePerm(perms, 'settings') && effectivePerm(perms, 'cost')
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('display_name')
+    .eq('id', userId)
+    .maybeSingle()
+  if (profileError) throw profileError
+  const displayName = (profile as ProfileRow | null)?.display_name ?? ''
+  const can = Object.fromEntries(PERMISSION_KEYS.map((key) => [key, effectivePerm(perms, key)])) as Record<PermissionKey, boolean>
   return {
     tenantId: row.tenant_id,
     tenantName: row.tenants.name,
@@ -53,6 +69,8 @@ async function fetchMembership(userId: string): Promise<SessionMembership | null
     canManageMembers,
     canEditPricing,
     suspended: row.tenants.status === 'suspended',
+    displayName,
+    can,
   }
 }
 
@@ -175,6 +193,20 @@ export const useSession = defineStore('session', () => {
     if (error) throw new Error(messageFor(error))
   }
 
+  // 본인 display_name만 고친다(profiles update 권한은 display_name 한 열). 0행이면 본인 행이 없다는 뜻이라 던진다.
+  async function saveDisplayName(name: string): Promise<void> {
+    if (user.value === null) throw new Error(messageFor({ code: 'forbidden' }))
+    const value = name.trim()
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ display_name: value })
+      .eq('id', user.value.id)
+      .select('id')
+    if (error) throw new Error(messageFor(error))
+    if (!Array.isArray(data) || data.length === 0) throw new Error(messageFor({ code: 'not_found' }))
+    if (membership.value !== null) membership.value = { ...membership.value, displayName: value }
+  }
+
   async function refresh(): Promise<void> {
     if (user.value === null) return
     await load(user.value.id)
@@ -217,6 +249,7 @@ export const useSession = defineStore('session', () => {
     signOut,
     acceptInvite,
     checkInvite,
+    saveDisplayName,
     refresh,
   }
 })

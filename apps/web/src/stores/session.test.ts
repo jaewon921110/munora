@@ -17,6 +17,12 @@ const h = vi.hoisted(() => ({
   select: vi.fn(),
   eq: vi.fn(),
   maybeSingle: vi.fn(),
+  profileSelect: vi.fn(),
+  profileEq: vi.fn(),
+  profileMaybeSingle: vi.fn(),
+  update: vi.fn(),
+  updateEq: vi.fn(),
+  updateSelect: vi.fn(),
   listeners: new Set<(event: string, session: unknown) => void>(),
 }))
 
@@ -28,6 +34,7 @@ import { useSession } from './session'
 
 const SESSION = { user: { id: 'u1', email: 'owner@example.com' } }
 const MEMBERSHIP_ROW = { role: 'owner', tenant_id: 't1', tenants: { name: '샘플 업체' } }
+const PROFILE_ROW = { display_name: '김영업' }
 
 // auth-js처럼 등록된 리스너 전부에 이벤트를 보낸다
 function emit(event: string, session: unknown): void {
@@ -48,9 +55,18 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.listeners.clear()
   setActivePinia(createPinia())
-  h.from.mockReturnValue({ select: h.select })
+  // 표 이름에 따라 memberships와 profiles 체인을 나눠 돌려준다
+  h.from.mockImplementation((table: string) =>
+    table === 'profiles' ? { select: h.profileSelect, update: h.update } : { select: h.select },
+  )
   h.select.mockReturnValue({ eq: h.eq })
   h.eq.mockReturnValue({ maybeSingle: h.maybeSingle })
+  h.profileSelect.mockReturnValue({ eq: h.profileEq })
+  h.profileEq.mockReturnValue({ maybeSingle: h.profileMaybeSingle })
+  h.profileMaybeSingle.mockResolvedValue({ data: PROFILE_ROW, error: null })
+  h.update.mockReturnValue({ eq: h.updateEq })
+  h.updateEq.mockReturnValue({ select: h.updateSelect })
+  h.updateSelect.mockResolvedValue({ data: [{ id: 'u1' }], error: null })
   h.auth.onAuthStateChange.mockImplementation((listener: AuthListener) => {
     h.listeners.add(listener)
     return { data: { subscription: { unsubscribe: () => h.listeners.delete(listener) } } }
@@ -67,7 +83,7 @@ describe('useSession', () => {
 
     expect(session.ready).toBe(true)
     expect(session.user).toEqual({ id: 'u1', email: 'owner@example.com' })
-    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, canEditPricing: true, suspended: false })
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, canEditPricing: true, suspended: false, displayName: '김영업', can: expect.any(Object) })
     expect(session.loadError).toBeNull()
   })
 
@@ -128,7 +144,7 @@ describe('useSession', () => {
 
     await session.init()
 
-    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, canEditPricing: true, suspended: false })
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, canEditPricing: true, suspended: false, displayName: '김영업', can: expect.any(Object) })
     expect(session.loadError).toBeNull()
   })
 
@@ -144,7 +160,7 @@ describe('useSession', () => {
 
     await session.signIn('owner@example.com', 'secret1')
 
-    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, canEditPricing: true, suspended: false })
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, canEditPricing: true, suspended: false, displayName: '김영업', can: expect.any(Object) })
   })
 
   it('예약된 자동 복구 뒤 SIGNED_OUT이 오면 사용자를 되살리지 않는다', async () => {
@@ -170,7 +186,7 @@ describe('useSession', () => {
     await session.acceptInvite('t')
 
     expect(h.rpc).toHaveBeenCalledWith('invite_accept', { p_token: 't' })
-    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, canEditPricing: true, suspended: false })
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, canEditPricing: true, suspended: false, displayName: '김영업', can: expect.any(Object) })
   })
 
   it('invite_accept의 원문 오류는 ERROR_MESSAGES 문구로 바뀌어 던져진다', async () => {
@@ -237,7 +253,7 @@ describe('useSession', () => {
     await session.acceptInvite('t')
     await slow
 
-    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, canEditPricing: true, suspended: false })
+    expect(session.membership).toEqual({ tenantId: 't1', tenantName: '샘플 업체', role: 'owner', canManageMembers: true, canEditPricing: true, suspended: false, displayName: '김영업', can: expect.any(Object) })
   })
 
   it('(b) 조회 중에 다른 사용자로 로그인하면 이전 사용자의 멤버십이 남지 않는다', async () => {
@@ -257,7 +273,7 @@ describe('useSession', () => {
     await pendingA
 
     expect(session.user?.id).toBe('u2')
-    expect(session.membership).toEqual({ tenantId: 'tB', tenantName: 'B 업체', role: 'staff', canManageMembers: false, canEditPricing: false, suspended: false })
+    expect(session.membership).toEqual({ tenantId: 'tB', tenantName: 'B 업체', role: 'staff', canManageMembers: false, canEditPricing: false, suspended: false, displayName: '김영업', can: expect.any(Object) })
   })
 
   it('(c) 새 조회에 밀린 먼저 호출자도 최신 멤버십이 채워진 뒤에 끝난다', async () => {
@@ -275,7 +291,7 @@ describe('useSession', () => {
     await session.refresh()
     await first
 
-    expect(session.membership).toEqual({ tenantId: 'tNew', tenantName: '최신 업체', role: 'admin', canManageMembers: true, canEditPricing: true, suspended: false })
+    expect(session.membership).toEqual({ tenantId: 'tNew', tenantName: '최신 업체', role: 'admin', canManageMembers: true, canEditPricing: true, suspended: false, displayName: '김영업', can: expect.any(Object) })
   })
 
   it('(d) 밀린 호출자는 먼저 끝난 이전 조회가 아니라 최신 조회가 끝날 때까지 기다린다', async () => {
@@ -304,7 +320,7 @@ describe('useSession', () => {
     await first
     await newest
 
-    expect(session.membership).toEqual({ tenantId: 'tNew', tenantName: '최신 업체', role: 'admin', canManageMembers: true, canEditPricing: true, suspended: false })
+    expect(session.membership).toEqual({ tenantId: 'tNew', tenantName: '최신 업체', role: 'admin', canManageMembers: true, canEditPricing: true, suspended: false, displayName: '김영업', can: expect.any(Object) })
   })
 
   it('덮어쓰기 > 권한 세트 > 역할 순으로 canManageMembers를 정한다', async () => {
@@ -372,6 +388,99 @@ describe('useSession', () => {
 
     expect(session.user).toBeNull()
     expect(session.membership).toBeNull()
+  })
+})
+
+describe('내 이름과 권한 플래그', () => {
+  it('display_name이 null이면 displayName은 빈 문자열이다', async () => {
+    h.profileMaybeSingle.mockResolvedValue({ data: { display_name: null }, error: null })
+    signedInAs(SESSION, MEMBERSHIP_ROW)
+    const session = useSession()
+
+    await session.init()
+
+    expect(session.membership?.displayName).toBe('')
+  })
+
+  it('프로필 조회가 실패하면 멤버십 조회 실패처럼 loadError로 남는다', async () => {
+    h.profileMaybeSingle.mockResolvedValue({ data: null, error: { message: 'boom', code: '' } })
+    signedInAs(SESSION, MEMBERSHIP_ROW)
+    const session = useSession()
+
+    await session.init()
+
+    expect(session.membership).toBeNull()
+    expect(session.loadError).toBe(DEFAULT_ERROR)
+  })
+
+  it('프로필 조회는 본인 id로 거른다', async () => {
+    signedInAs(SESSION, MEMBERSHIP_ROW)
+    await useSession().init()
+
+    expect(h.profileSelect).toHaveBeenCalledWith('display_name')
+    expect(h.profileEq).toHaveBeenCalledWith('id', 'u1')
+  })
+
+  it('사장은 can의 모든 권한이 참이다', async () => {
+    signedInAs(SESSION, MEMBERSHIP_ROW)
+    const session = useSession()
+
+    await session.init()
+
+    expect(Object.keys(session.membership?.can ?? {})).toHaveLength(14)
+    expect(Object.values(session.membership?.can ?? {}).every((v) => v === true)).toBe(true)
+  })
+
+  it('상담사는 cost가 참이고 view_all과 settings는 거짓이다', async () => {
+    signedInAs(SESSION, { role: 'counselor', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } })
+    const session = useSession()
+
+    await session.init()
+
+    expect(session.membership?.can.cost).toBe(true)
+    expect(session.membership?.can.view_all).toBe(false)
+    expect(session.membership?.can.settings).toBe(false)
+  })
+
+  it('덮어쓰기가 can에도 반영된다', async () => {
+    signedInAs(SESSION, { role: 'staff', tenant_id: 't1', perms: { sign: true }, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } })
+    const session = useSession()
+
+    await session.init()
+
+    expect(session.membership?.can.sign).toBe(true)
+  })
+
+  it('saveDisplayName은 앞뒤 공백을 빼고 본인 행을 고친 뒤 membership을 바꾼다', async () => {
+    signedInAs(SESSION, MEMBERSHIP_ROW)
+    const session = useSession()
+    await session.init()
+
+    await session.saveDisplayName('  김영업  ')
+
+    expect(h.update).toHaveBeenCalledWith({ display_name: '김영업' })
+    expect(h.updateEq).toHaveBeenCalledWith('id', 'u1')
+    expect(h.updateSelect).toHaveBeenCalledWith('id')
+    expect(session.membership?.displayName).toBe('김영업')
+  })
+
+  it('saveDisplayName이 0행이면 던지고 membership은 그대로 둔다', async () => {
+    signedInAs(SESSION, MEMBERSHIP_ROW)
+    const session = useSession()
+    await session.init()
+    h.updateSelect.mockResolvedValue({ data: [], error: null })
+
+    await expect(session.saveDisplayName('김영업')).rejects.toThrow(ERROR_MESSAGES.not_found)
+    expect(session.membership?.displayName).toBe('김영업')
+  })
+
+  it('saveDisplayName 오류는 안내 문구로 바뀌어 던져진다', async () => {
+    signedInAs(SESSION, MEMBERSHIP_ROW)
+    const session = useSession()
+    await session.init()
+    h.updateSelect.mockResolvedValue({ data: null, error: { message: 'TypeError: fetch failed', code: '' } })
+
+    await expect(session.saveDisplayName('김영업')).rejects.toThrow(NETWORK_ERROR)
   })
 })
 

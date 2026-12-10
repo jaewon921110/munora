@@ -28,6 +28,12 @@ export const ERROR_MESSAGES: Record<string, string> = {
   '23503': '연결된 항목이 없어졌습니다. 새로고침해 주세요.',
   '23505': '이미 있는 항목입니다.',
   '42501': '이 작업을 할 권한이 없습니다.',
+  // 상담·견적 (서버 RPC 원문 메시지 또는 화면이 직접 쓰는 키)
+  conflict: '다른 사람이 먼저 고쳤습니다. 새로 불러와 주세요.',
+  consult_closed: '종료된 상담입니다. 재개한 뒤 다시 시도해 주세요.',
+  quote_signed: '서명된 견적은 고칠 수 없습니다.',
+  not_found: '대상을 찾을 수 없습니다. 지워졌거나 볼 권한이 없습니다.',
+  invalid_input: '입력값을 확인해 주세요.',
 }
 
 // 인증 링크 오류(주소 해시의 error_code)별 안내. 원문 설명은 쓰지 않는다.
@@ -71,6 +77,11 @@ export const UI = {
     noMembership: '소속 없음 | MUNORA',
     members: '구성원 관리 | MUNORA',
     pricing: '가격 설정 | MUNORA',
+    consults: '상담 | MUNORA',
+    consult: '상담 상세 | MUNORA',
+    quote: '견적 | MUNORA',
+    company: '업체 정보 | MUNORA',
+    profile: '내 이름 | MUNORA',
   },
   common: {
     email: '이메일',
@@ -82,6 +93,29 @@ export const UI = {
     myRolePrefix: '내 역할: ',
     manageMembers: '구성원 관리',
     pricing: '가격 설정',
+    consults: '상담',
+    company: '업체 정보',
+    profile: '내 이름 바꾸기',
+  },
+  profile: {
+    heading: '내 이름',
+    label: '이름',
+    hint: '상담 담당자로 보이는 이름입니다.',
+    maxLength: 30,
+    save: '저장',
+    saving: '저장 중…',
+  },
+  consults: {
+    heading: '상담',
+  },
+  consult: {
+    heading: '상담 상세',
+  },
+  quote: {
+    heading: '견적',
+  },
+  company: {
+    heading: '업체 정보',
   },
   members: {
     heading: '구성원 관리',

@@ -10,12 +10,16 @@ const h = vi.hoisted(() => ({
     onAuthStateChange: vi.fn(),
   },
   maybeSingle: vi.fn(),
+  profileMaybeSingle: vi.fn(),
 }))
 
+// 표 이름에 따라 memberships와 profiles 응답을 나눈다
 vi.mock('./lib/supabase', () => ({
   supabase: {
     auth: h.auth,
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: h.maybeSingle }) }) }),
+    from: (table: string) => ({
+      select: () => ({ eq: () => ({ maybeSingle: table === 'profiles' ? h.profileMaybeSingle : h.maybeSingle }) }),
+    }),
   },
 }))
 
@@ -26,12 +30,19 @@ vi.mock('./pages/InviteAcceptPage.vue', () => ({ default: {} }))
 vi.mock('./pages/NoMembershipPage.vue', () => ({ default: {} }))
 vi.mock('./pages/MembersPage.vue', () => ({ default: {} }))
 vi.mock('./pages/PricingPage.vue', () => ({ default: {} }))
+vi.mock('./pages/ProfilePage.vue', () => ({ default: {} }))
+vi.mock('./pages/ConsultsPage.vue', () => ({ default: {} }))
+vi.mock('./pages/ConsultPage.vue', () => ({ default: {} }))
+vi.mock('./pages/QuotePage.vue', () => ({ default: {} }))
+vi.mock('./pages/CompanyPage.vue', () => ({ default: {} }))
 
 const SESSION = { user: { id: 'u1', email: 'member@example.com' } }
 
-async function visit(path: string, session: unknown, membership: unknown): Promise<string> {
+// displayName이 빈 값이면 이름 관문에 걸린다. 기본은 이름이 있는 행이다.
+async function visit(path: string, session: unknown, membership: unknown, displayName: string | null = '김영업'): Promise<string> {
   h.auth.getSession.mockResolvedValue({ data: { session }, error: null })
   h.maybeSingle.mockResolvedValue({ data: membership, error: null })
+  h.profileMaybeSingle.mockResolvedValue({ data: { display_name: displayName }, error: null })
   const router = createAppRouter(createMemoryHistory())
   await router.push(path)
   return router.currentRoute.value.fullPath
@@ -111,6 +122,49 @@ describe('라우트 가드', () => {
   it('없는 경로는 /로 보낸다', async () => {
     const membership = { role: 'staff', tenant_id: 't1', tenants: { name: '샘플 업체' } }
     expect(await visit('/nope/x', SESSION, membership)).toBe('/')
+  })
+})
+
+describe('상담·견적·내 이름 경로', () => {
+  const OWNER = { role: 'owner', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } }
+  const COUNSELOR = { role: 'counselor', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } }
+
+  it.each(['/consults', '/consults/c1', '/quotes/q1', '/settings/company', '/profile'])('사장은 %s를 그대로 연다', async (path) => {
+    expect(await visit(path, SESSION, OWNER)).toBe(path)
+  })
+
+  it('비로그인은 새 경로에서 /login으로 보낸다', async () => {
+    expect(await visit('/consults', null, null)).toBe('/login')
+    expect(await visit('/quotes/q1', null, null)).toBe('/login')
+    expect(await visit('/settings/company', null, null)).toBe('/login')
+  })
+
+  it('멤버십이 없으면 새 경로는 /no-membership으로 보낸다', async () => {
+    expect(await visit('/consults', SESSION, null)).toBe('/no-membership')
+  })
+
+  it('상담사의 /settings/company는 /로 보낸다', async () => {
+    expect(await visit('/settings/company', SESSION, COUNSELOR)).toBe('/')
+  })
+
+  it.each(['/', '/consults', '/members', '/settings/pricing'])('이름이 비었으면 %s는 /profile로 보낸다', async (path) => {
+    expect(await visit(path, SESSION, OWNER, null)).toBe('/profile')
+  })
+
+  it.each(['/consults/c1', '/quotes/q1', '/settings/company'])('이름이 비었으면 %s도 /profile로 보낸다', async (path) => {
+    expect(await visit(path, SESSION, OWNER, null)).toBe('/profile')
+  })
+
+  it('이름이 있으면 /를 그대로 연다', async () => {
+    expect(await visit('/', SESSION, OWNER, '김영업')).toBe('/')
+  })
+
+  it('이름이 비어도 /profile은 연다', async () => {
+    expect(await visit('/profile', SESSION, OWNER, null)).toBe('/profile')
+  })
+
+  it('이름이 비어도 /no-membership은 가드에 걸리지 않는다(멤버십 없음)', async () => {
+    expect(await visit('/no-membership', SESSION, null, null)).toBe('/no-membership')
   })
 })
 

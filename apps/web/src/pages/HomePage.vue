@@ -44,6 +44,27 @@ async function logout() {
       >
         {{ UI.home.pricing }}
       </RouterLink>
+      <RouterLink
+        v-if="session.membership"
+        class="button-link"
+        to="/consults"
+      >
+        {{ UI.home.consults }}
+      </RouterLink>
+      <RouterLink
+        v-if="session.membership?.can.settings"
+        class="button-link"
+        to="/settings/company"
+      >
+        {{ UI.home.company }}
+      </RouterLink>
+      <RouterLink
+        v-if="session.membership"
+        class="button-link"
+        to="/profile"
+      >
+        {{ UI.home.profile }}
+      </RouterLink>
       <p
         role="alert"
         class="alert"
