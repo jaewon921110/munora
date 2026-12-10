@@ -35,6 +35,7 @@ import {
   isConsultNameValid,
   matchConsult,
   quoteStatusLabel,
+  sameFields,
   toConsult,
   totalLabel,
   trimFields,
@@ -154,6 +155,13 @@ describe('상담 화면 보조 함수', () => {
     ).toEqual({ customerName: '홍길동', customerPhone: '010-1234-5678', siteAddress: '강남', memo: '메모', assigneeId: 'u1' })
   })
 
+  it('두 입력이 같은지는 다섯 칸을 모두 비교한다', () => {
+    const base = { customerName: '홍길동', customerPhone: '010', siteAddress: '강남', memo: '메모', assigneeId: 'u1' }
+    expect(sameFields(base, { ...base })).toBe(true)
+    expect(sameFields(base, { ...base, memo: '다른 메모' })).toBe(false)
+    expect(sameFields(base, { ...base, assigneeId: null })).toBe(false)
+  })
+
   it('합계는 원 단위로 보이고, 없으면 대시로 보인다', () => {
     expect(totalLabel(1234567)).toBe('1,234,567원')
     expect(totalLabel(0)).toBe('0원')
@@ -207,7 +215,7 @@ describe('useConsults', () => {
     }
     await store.open('c1')
 
-    const ok = await store.save({ customerName: '홍길동', customerPhone: '', siteAddress: '', memo: '', assigneeId: null })
+    const ok = await store.save({ customerName: '홍길동', customerPhone: '', siteAddress: '', memo: '', assigneeId: null }, 3)
 
     expect(ok).toBe(false)
     expect(store.error).toBe(ERROR_MESSAGES.conflict)
@@ -230,7 +238,7 @@ describe('useConsults', () => {
     }
     await store.open('c1')
 
-    const ok = await store.save({ customerName: '김철수', customerPhone: '', siteAddress: '', memo: '', assigneeId: null })
+    const ok = await store.save({ customerName: '김철수', customerPhone: '', siteAddress: '', memo: '', assigneeId: null }, 3)
 
     expect(ok).toBe(true)
     expect(store.current?.version).toBe(4)
@@ -271,6 +279,51 @@ describe('useConsults', () => {
     expect(store.current).toBeNull()
     expect(store.quotes).toEqual([])
     expect(store.error).toBe('')
+  })
+
+  it('save는 호출한 쪽이 본 version(baseVersion)으로 거른다. 현재 상담의 version을 쓰지 않는다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => {
+      if (call.ops.some((o) => o.name === 'maybeSingle')) return { data: CONSULT_ROW, error: null }
+      if (call.ops.some((o) => o.name === 'update')) return { data: [], error: null }
+      return { data: [], error: null }
+    }
+    await store.open('c1')
+    // 편집을 시작할 때 본 version은 2였고, 그 뒤 현재 상담은 3으로 다시 읽혔다고 가정
+    const ok = await store.save({ customerName: '홍길동', customerPhone: '', siteAddress: '', memo: '', assigneeId: null }, 2)
+
+    expect(ok).toBe(false)
+    expect(store.error).toBe(ERROR_MESSAGES.conflict)
+    const eqs = h.calls.find((c) => c.ops.some((o) => o.name === 'update'))?.ops.filter((o) => o.name === 'eq').map((o) => o.args)
+    expect(eqs).toEqual([
+      ['id', 'c1'],
+      ['version', 2],
+    ])
+  })
+
+  it('act 중에 사용자가 다른 상담으로 가면 그 상담을 다시 읽거나 비우지 않는다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => (call.ops.some((o) => o.name === 'maybeSingle') ? { data: CONSULT_ROW, error: null } : { data: [], error: null })
+    await store.open('c1')
+    // 종료 RPC가 도는 사이 화면이 c2로 바뀐다
+    h.rpcRespond = () => {
+      store.current = toConsult({ ...CONSULT_ROW, id: 'c2', version: 1 })
+      return { data: null, error: null }
+    }
+    h.log.length = 0
+
+    const closed = await store.act('close')
+    expect(closed).toBe(true)
+    expect(store.current?.id).toBe('c2')
+    expect(h.log.some((l) => l === 'consults:select.eq.maybeSingle')).toBe(false)
+
+    // 삭제는 c1에 대해 불렀는데, 그 사이 화면이 c2로 바뀌는 상황을 다시 만든다
+    store.current = toConsult(CONSULT_ROW)
+    const deleted = await store.act('delete')
+    expect(deleted).toBe(true)
+    expect(store.current?.id).toBe('c2')
   })
 
   it('초안 3개가 가격표 버전 2종이면 가격표 읽기는 2번만 부른다', async () => {

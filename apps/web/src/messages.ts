@@ -166,6 +166,7 @@ export const UI = {
     confirmReopen: '이 상담을 다시 열까요?',
     confirmRemove: '이 상담을 삭제할까요? 되돌릴 수 없습니다.',
     confirmDeleteQuote: '이 초안 견적안을 삭제할까요? 되돌릴 수 없습니다.',
+    confirmLeave: '저장하지 않은 변경이 있습니다. 나가면 고친 내용이 사라집니다. 나갈까요?',
   },
   quote: {
     heading: '견적',

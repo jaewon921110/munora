@@ -142,6 +142,17 @@ export function consultStatusLabel(status: Consult['status']): string {
   return UI.consults.statuses[status]
 }
 
+// 두 입력이 같은지(편집 중인 칸이 저장된 상담과 다른지 확인할 때 쓴다)
+export function sameFields(a: ConsultFields, b: ConsultFields): boolean {
+  return (
+    a.customerName === b.customerName &&
+    a.customerPhone === b.customerPhone &&
+    a.siteAddress === b.siteAddress &&
+    a.memo === b.memo &&
+    a.assigneeId === b.assigneeId
+  )
+}
+
 // 목록의 수정일: 2026.12.05 (로컬 날짜)
 export function dayLabel(iso: string): string {
   const d = new Date(iso)
@@ -360,7 +371,8 @@ export const useConsults = defineStore('consults', () => {
   }
 
   // 상담 수정. version이 맞을 때만 고치고, 0행이면 다른 사람이 먼저 고친 것이다.
-  async function save(v: ConsultFields): Promise<boolean> {
+  // baseVersion은 편집을 시작할 때 본 version이다. 현재 상담의 version을 쓰면 그 뒤 다른 사람의 수정을 덮어쓴다.
+  async function save(v: ConsultFields, baseVersion: number): Promise<boolean> {
     const mine = epoch
     const cur = current.value
     if (cur === null) return false
@@ -370,7 +382,7 @@ export const useConsults = defineStore('consults', () => {
         .from('consults')
         .update(toDbFields(v))
         .eq('id', cur.id)
-        .eq('version', cur.version)
+        .eq('version', baseVersion)
         .select('version')
       if (res.error) throw res.error
       const rows = (res.data ?? []) as { version: number }[]
@@ -379,7 +391,7 @@ export const useConsults = defineStore('consults', () => {
         return false
       }
       if (mine === epoch && current.value?.id === cur.id) {
-        current.value = { ...cur, ...v, version: rows[0].version }
+        current.value = { ...current.value, ...v, version: rows[0].version }
       }
       return true
     } catch (e) {
@@ -397,7 +409,8 @@ export const useConsults = defineStore('consults', () => {
     try {
       const res = await supabase.rpc(`consult_${kind}`, { p_id: cur.id, p_version: cur.version })
       if (res.error) throw res.error
-      if (mine !== epoch) return true
+      // 서버 호출 중 화면이 다른 상담으로 바뀌었으면 그 상담을 다시 읽거나 비우지 않는다
+      if (mine !== epoch || current.value?.id !== cur.id) return true
       if (kind === 'delete') {
         current.value = null
         quotes.value = []

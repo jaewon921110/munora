@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import ConsultForm from '../components/consult/ConsultForm.vue'
 import { consultAbility } from '../lib/consultAbility'
 import { ERROR_MESSAGES, UI } from '../messages'
@@ -9,6 +9,7 @@ import {
   dayLabel,
   isConsultNameValid,
   quoteStatusLabel,
+  sameFields,
   totalLabel,
   trimFields,
   useConsults,
@@ -26,6 +27,32 @@ const editing = ref(false)
 const draft = ref<ConsultFields>({ customerName: '', customerPhone: '', siteAddress: '', memo: '', assigneeId: null })
 // 저장·상태 변경·견적안 작업 중에는 다른 버튼도 누르지 못하게 한다
 const busy = ref(false)
+// 편집을 시작할 때 본 상담 version. 저장은 이 version으로 거른다(그 뒤 다른 사람의 수정을 덮지 않게).
+const editBase = ref(0)
+
+// 저장된 상담을 입력 칸 모양으로 바꾼다
+function savedFields(c: { customerName: string; customerPhone: string; siteAddress: string; memo: string; assigneeId: string | null }): ConsultFields {
+  return { customerName: c.customerName, customerPhone: c.customerPhone, siteAddress: c.siteAddress, memo: c.memo, assigneeId: c.assigneeId }
+}
+
+// 편집 칸이 저장된 상담과 다르면 저장하지 않은 변경이 있다
+const dirty = computed(() => editing.value && consults.current !== null && !sameFields(draft.value, savedFields(consults.current)))
+
+// 저장하지 않은 변경이 있으면 나가기 전에 확인한다(뒤로 가기·다른 상담 링크 포함)
+function confirmLeave(): boolean {
+  return !dirty.value || window.confirm(UI.consult.confirmLeave)
+}
+onBeforeRouteLeave(() => confirmLeave())
+onBeforeRouteUpdate(() => confirmLeave())
+
+// 탭 닫기·새로고침에도 경고한다. 화면을 떠날 때 리스너를 뗀다.
+function onBeforeUnload(e: BeforeUnloadEvent): void {
+  if (!dirty.value) return
+  e.preventDefault()
+  e.returnValue = ''
+}
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
 
 const meId = computed(() => session.user?.id ?? '')
 const ability = computed(() => {
@@ -68,13 +95,8 @@ async function once(task: () => Promise<void>): Promise<void> {
 function startEdit(): void {
   const c = consults.current
   if (c === null) return
-  draft.value = {
-    customerName: c.customerName,
-    customerPhone: c.customerPhone,
-    siteAddress: c.siteAddress,
-    memo: c.memo,
-    assigneeId: c.assigneeId,
-  }
+  draft.value = savedFields(c)
+  editBase.value = c.version
   editing.value = true
 }
 
@@ -85,7 +107,7 @@ function cancelEdit(): void {
 async function save(): Promise<void> {
   if (!draftValid.value) return
   await once(async () => {
-    if (await consults.save(trimFields(draft.value))) editing.value = false
+    if (await consults.save(trimFields(draft.value), editBase.value)) editing.value = false
   })
 }
 
@@ -101,8 +123,11 @@ async function changeStatus(kind: 'close' | 'reopen' | 'delete', message: string
   if (busy.value || !window.confirm(message)) return
   await once(async () => {
     const ok = await consults.act(kind)
-    // 지운 상담은 읽을 수 없으므로 목록으로 간다
-    if (ok && kind === 'delete') await router.replace({ name: 'consults' })
+    // 지운 상담은 읽을 수 없으므로 목록으로 간다(저장 안 한 편집은 버린다)
+    if (ok && kind === 'delete') {
+      editing.value = false
+      await router.replace({ name: 'consults' })
+    }
   })
 }
 
