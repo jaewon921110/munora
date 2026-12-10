@@ -194,10 +194,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
         </p>
       </template>
 
-      <p
-        :id="`${uid}-sign`"
-        class="sign-note"
-      >
+      <p class="sign-note">
         {{ signNote }}
       </p>
 
@@ -210,6 +207,14 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
         {{ UI.quote.sheetClose }}
       </button>
     </div>
+
+    <!-- 설명 대상은 패널 밖에 항상 둔다(패널이 접히면 aria-describedby가 빈 곳을 가리키지 않게) -->
+    <p
+      :id="`${uid}-sign`"
+      class="visually-hidden"
+    >
+      {{ signNote }}
+    </p>
   </section>
 </template>
 
