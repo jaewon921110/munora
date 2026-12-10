@@ -21,6 +21,11 @@ watch(
 </template>
 
 <style>
+/* 고정된 상단 바 아래로 앵커·포커스 대상이 가려지지 않게 한다 */
+html {
+  scroll-padding-top: 72px;
+}
+
 body {
   margin: 0;
   font-family: "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;

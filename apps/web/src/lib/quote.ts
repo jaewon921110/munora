@@ -220,3 +220,28 @@ export function changedDoors(before: QuoteView, after: QuoteView): number[] {
   })
   return changed
 }
+
+// 문 삭제. 지운 문과 원래 자리를 돌려주고, 포커스는 다음 문(없으면 이전 문, 문이 없으면 null)으로 간다. 입력 배열은 바꾸지 않는다.
+export function removeDoor(
+  doors: DoorInput[],
+  index: number,
+): { doors: DoorInput[]; removed: { door: DoorInput; index: number }; focus: number | null } {
+  const rest = doors.filter((_, i) => i !== index)
+  const focus = rest.length === 0 ? null : Math.min(index, rest.length - 1)
+  return { doors: rest, removed: { door: doors[index], index }, focus }
+}
+
+// 지운 문을 원래 자리에 다시 넣는다. 입력 배열은 바꾸지 않는다.
+export function restoreDoor(doors: DoorInput[], removed: { door: DoorInput; index: number }): DoorInput[] {
+  const out = doors.slice()
+  out.splice(removed.index, 0, removed.door)
+  return out
+}
+
+// 칸에 쓴 숫자 글자를 정수로 바꾼다. 빈 칸·숫자가 아닌 글자·음수·소수·상한 초과는 null.
+export function parseCount(text: string, max: number): number | null {
+  const t = text.trim()
+  if (!/^[0-9]+$/.test(t)) return null
+  const n = Number(t)
+  return Number.isSafeInteger(n) && n <= max ? n : null
+}

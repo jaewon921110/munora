@@ -1,6 +1,6 @@
 import { parsePriceList, priceQuote, type DoorInput, type PriceList, type QuoteInput } from '@munora/pricing'
 import { describe, expect, it } from 'vitest'
-import { changedDoors, doorChoices, emptyInput, fitDoor, newDoor, quoteView, stripCost, toInput } from './quote'
+import { changedDoors, doorChoices, emptyInput, fitDoor, newDoor, parseCount, quoteView, removeDoor, restoreDoor, stripCost, toInput } from './quote'
 
 // 시험용 가격표: 상품 2(3연동·여닫이), 그룹 2(필수 단일 색상, 선택 다중 부가), 수량당 그룹 1, 현장 표시 자동 항목 1, 지역 1
 function fixture(): PriceList {
@@ -202,5 +202,62 @@ describe('changedDoors', () => {
   it('단가가 바뀐 상품의 문 번호만 돌려준다', () => {
     const changed = parsePriceList({ ...fx, products: fx.products.map((p) => (p.id === 'p2' ? { ...p, price: 600_000 } : p)) })
     expect(changedDoors(quoteView(fx, base, []), quoteView(changed, base, []))).toEqual([1])
+  })
+})
+
+describe('removeDoor', () => {
+  const doors = [makeDoor('p1', {}, 1000, 2000, '현관'), makeDoor('p2', {}, 900, 2100, '거실'), makeDoor('p1', {}, 800, 2000, '안방')]
+
+  it('가운데 문을 지우면 focus는 같은 번호(다음 문)다', () => {
+    const out = removeDoor(doors, 1)
+    expect(out.focus).toBe(1)
+    expect(out.doors.map((d) => d.label)).toEqual(['현관', '안방'])
+    expect(out.removed).toEqual({ door: doors[1], index: 1 })
+  })
+
+  it('마지막 문을 지우면 focus는 이전 문이다', () => {
+    expect(removeDoor(doors, 2).focus).toBe(1)
+  })
+
+  it('문이 하나뿐이면 focus는 null(문 추가로 간다)', () => {
+    expect(removeDoor([doors[0]], 0)).toEqual({ doors: [], removed: { door: doors[0], index: 0 }, focus: null })
+  })
+
+  it('입력 배열을 바꾸지 않는다', () => {
+    const before = doors.length
+    removeDoor(doors, 0)
+    expect(doors).toHaveLength(before)
+  })
+})
+
+describe('restoreDoor', () => {
+  it('지운 문을 원래 자리에 넣는다', () => {
+    const doors = [makeDoor('p1', {}, 1000, 2000, '현관'), makeDoor('p2', {}, 900, 2100, '거실'), makeDoor('p1', {}, 800, 2000, '안방')]
+    const removed = removeDoor(doors, 1)
+    expect(restoreDoor(removed.doors, removed.removed)).toEqual(doors)
+  })
+
+  it('입력 배열을 바꾸지 않는다', () => {
+    const doors = [makeDoor('p1', {}, 1000, 2000, '현관')]
+    const out = restoreDoor(doors, { door: makeDoor('p2', {}, 900, 2100, '거실'), index: 1 })
+    expect(out.map((d) => d.label)).toEqual(['현관', '거실'])
+    expect(doors).toHaveLength(1)
+  })
+})
+
+describe('parseCount', () => {
+  it('숫자만 있으면 그 값을 돌려준다', () => {
+    expect(parseCount('1200', 100000)).toBe(1200)
+    expect(parseCount(' 7 ', 100000)).toBe(7)
+    expect(parseCount('0', 100000)).toBe(0)
+  })
+
+  it('상한은 그대로 받고 넘으면 null', () => {
+    expect(parseCount('100000', 100000)).toBe(100000)
+    expect(parseCount('100001', 100000)).toBeNull()
+  })
+
+  it.each([[''], ['   '], ['12a'], ['-1'], ['1.5'], ['1,200'], ['+3']])('숫자가 아닌 입력 %j는 null', (text) => {
+    expect(parseCount(text, 100000)).toBeNull()
   })
 })
