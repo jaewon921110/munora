@@ -174,6 +174,7 @@ export const UI = {
     loading: '불러오는 중…',
     loadFailed: '견적을 불러오지 못했습니다.',
     retry: '다시 불러오기',
+    saveRetry: '다시 시도',
     reload: '새로 불러오기',
     // 상단 바 저장 상태(한 곳에만 쓴다)
     status: {

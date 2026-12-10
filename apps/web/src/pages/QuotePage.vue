@@ -263,6 +263,7 @@ onBeforeUnmount(() => {
         <p
           role="status"
           class="status"
+          :class="{ failed: store.state === 'error' || store.state === 'conflict' }"
         >
           {{ statusText }}
         </p>
@@ -272,7 +273,7 @@ onBeforeUnmount(() => {
           class="secondary inline"
           @click="store.flush()"
         >
-          {{ UI.quote.retry }}
+          {{ UI.quote.saveRetry }}
         </button>
       </div>
     </header>
@@ -398,8 +399,11 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </section>
-      <!-- 편집 열: 계약 항목·합계는 다음 작업에서 이 자리에 들어간다 -->
-      <div class="editor-col" />
+      <!-- 편집 열: 펼친 문의 편집 칸이 768px 이상에서 여기로 옮겨 온다. 계약 항목·합계도 이 열에 들어간다. -->
+      <div
+        id="quote-editor"
+        class="editor-col"
+      />
     </div>
 
     <PickSheet
@@ -427,11 +431,15 @@ h2 {
   line-height: 1.3;
 }
 
+/* 휴대폰은 두 줄(뒤로·번호 / 저장 상태), 태블릿 이상은 한 줄 */
 .topbar {
   position: sticky;
   top: 0;
   z-index: 10;
   box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   min-height: 56px;
   margin: 0 -16px;
   padding: 8px 16px;
@@ -441,6 +449,9 @@ h2 {
 
 @media (min-width: 768px) {
   .topbar {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 12px;
     margin: 0 -24px;
     padding: 8px 24px;
   }
@@ -448,11 +459,19 @@ h2 {
 
 .bar-row {
   display: flex;
+  flex: 0 0 100%;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 4px 12px;
   min-height: 40px;
+}
+
+@media (min-width: 768px) {
+  .bar-row {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+  }
 }
 
 .back {
@@ -472,6 +491,11 @@ h2 {
   margin: 0;
   font-size: 14px;
   color: #4a5568;
+}
+
+.status.failed {
+  color: #b42318;
+  font-weight: 600;
 }
 
 .inline {
@@ -525,7 +549,11 @@ h2 {
   margin-top: 0;
 }
 
+/* 되돌리기 줄은 긴 문 목록에서도 화면 아래에 붙어 있는다 */
 .undo {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -535,6 +563,7 @@ h2 {
   padding: 12px;
   border: 1px solid #6b7280;
   border-radius: 10px;
+  background: #fff;
 }
 
 .undo p {

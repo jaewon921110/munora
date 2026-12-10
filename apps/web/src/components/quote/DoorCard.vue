@@ -213,266 +213,274 @@ function moveBy(dir: -1 | 1): void {
       <span class="sum">{{ view.result ? fmt(view.result.subtotal) : UI.quote.noPrice }}</span>
     </button>
 
-    <div
-      v-if="expanded"
-      :id="`${uid}-body`"
-      class="body"
+    <!-- 768px 이상은 펼친 편집 칸을 오른쪽 편집 열로 옮긴다(문 목록 열은 머리 줄만 남는다) -->
+    <Teleport
+      defer
+      to="#quote-editor"
+      :disabled="!wide"
     >
-      <label class="field">
-        <span>{{ UI.quote.fields.label }}</span>
-        <input
-          :id="`door-${index}-label`"
-          type="text"
-          inputmode="text"
-          maxlength="40"
-          :value="door.label"
-          :disabled="readonly"
-          @input="onLabel"
-          @blur="emit('flush')"
-        >
-      </label>
-
-      <div class="field">
-        <span>{{ UI.quote.fields.product }}</span>
-        <button
-          type="button"
-          class="secondary"
-          :disabled="readonly"
-          @click="emit('open-product', $event.currentTarget as HTMLElement)"
-        >
-          {{ productName }}
-        </button>
-      </div>
-
-      <template
-        v-for="{ group, options } in choices.groups"
-        :key="group.id"
+      <div
+        v-if="expanded"
+        :id="`${uid}-body`"
+        class="body"
+        :class="{ panel: wide }"
       >
-        <div class="field">
-          <span>
-            {{ group.name }}
-            <em
-              v-if="group.required"
-              class="req"
-            >{{ UI.quote.required }}</em>
-          </span>
-          <select
-            v-if="modeOf(group.select, options.length) === 'select'"
-            :value="selectedOf(group.id)[0] ?? ''"
+        <label class="field">
+          <span>{{ UI.quote.fields.label }}</span>
+          <input
+            :id="`door-${index}-label`"
+            type="text"
+            inputmode="text"
+            maxlength="40"
+            :value="door.label"
             :disabled="readonly"
-            :aria-label="group.name"
-            @change="onSelectOption(group.id, $event)"
+            @input="onLabel"
+            @blur="emit('flush')"
           >
-            <option value="">
-              {{ UI.quote.unselected }}
-            </option>
-            <option
-              v-for="o in options"
-              :key="o.id"
-              :value="o.id"
-            >
-              {{ o.name }}
-            </option>
-          </select>
-          <div
-            v-else-if="modeOf(group.select, options.length) === 'chips'"
-            class="chips"
-          >
-            <button
-              v-for="o in options"
-              :key="o.id"
-              type="button"
-              class="chip"
-              :aria-pressed="selectedOf(group.id).includes(o.id) ? 'true' : 'false'"
-              :disabled="readonly"
-              @click="toggleChip(group.id, o.id, group.select === 'single')"
-            >
-              <span
-                v-if="selectedOf(group.id).includes(o.id)"
-                aria-hidden="true"
-              >✓</span>
-              {{ o.name }}
-            </button>
-          </div>
+        </label>
+
+        <div class="field">
+          <span>{{ UI.quote.fields.product }}</span>
           <button
-            v-else
             type="button"
             class="secondary"
             :disabled="readonly"
-            @click="openSheet(group.id, $event)"
+            @click="emit('open-product', $event.currentTarget as HTMLElement)"
           >
-            {{ selectedOf(group.id).length === 0 ? UI.quote.openSheet : options.filter((o) => selectedOf(group.id).includes(o.id)).map((o) => o.name).join(', ') }}
+            {{ productName }}
           </button>
         </div>
-      </template>
 
-      <fieldset
-        v-if="choices.flags.length > 0"
-        class="field"
-      >
-        <legend>{{ UI.quote.fields.flags }}</legend>
-        <div class="chips">
-          <label
-            v-for="f in choices.flags"
-            :key="f"
-            class="chip"
-          >
-            <input
-              type="checkbox"
-              :checked="selectedFlags.includes(f)"
-              :disabled="readonly"
-              @change="toggleFlag(f)"
-            >
-            {{ f }}
-          </label>
-        </div>
-      </fieldset>
-
-      <div class="sizes">
-        <div class="field">
-          <label :for="`door-${index}-width`">{{ UI.quote.fields.width }}</label>
-          <span class="unit-row">
-            <input
-              :id="`door-${index}-width`"
-              type="text"
-              inputmode="numeric"
-              :value="widthText"
-              :disabled="readonly"
-              :aria-invalid="widthErr ? 'true' : undefined"
-              :aria-describedby="widthErr ? `door-${index}-width-err` : undefined"
-              @input="onWidth"
-              @blur="onBlurNumber('w')"
-            ><span class="unit">mm</span>
-          </span>
-          <p
-            v-if="widthErr"
-            :id="`door-${index}-width-err`"
-            class="err"
-          >
-            {{ UI.quote.countInvalid }}
-          </p>
-        </div>
-        <div class="field">
-          <label :for="`door-${index}-height`">{{ UI.quote.fields.height }}</label>
-          <span class="unit-row">
-            <input
-              :id="`door-${index}-height`"
-              type="text"
-              inputmode="numeric"
-              :value="heightText"
-              :disabled="readonly"
-              :aria-invalid="heightErr ? 'true' : undefined"
-              :aria-describedby="heightErr ? `door-${index}-height-err` : undefined"
-              @input="onHeight"
-              @blur="onBlurNumber('h')"
-            ><span class="unit">mm</span>
-          </span>
-          <p
-            v-if="heightErr"
-            :id="`door-${index}-height-err`"
-            class="err"
-          >
-            {{ UI.quote.countInvalid }}
-          </p>
-        </div>
-      </div>
-
-      <div
-        v-for="b in choices.qtyBases"
-        :key="b"
-        class="field"
-      >
-        <label :for="`door-${index}-qty-${b}`">{{ UI.quote.fields.qty }} ({{ UI.pricing.basis[b] }})</label>
-        <input
-          :id="`door-${index}-qty-${b}`"
-          type="text"
-          inputmode="numeric"
-          :value="qtyValue(b)"
-          :disabled="readonly"
-          :aria-invalid="qtyErr(b) ? 'true' : undefined"
-          :aria-describedby="qtyErr(b) ? `door-${index}-qty-${b}-err` : `door-${index}-qty-${b}-hint`"
-          @input="onQty(b, $event)"
-          @blur="onBlurNumber(`q-${b}`)"
-        >
-        <p
-          v-if="qtyErr(b)"
-          :id="`door-${index}-qty-${b}-err`"
-          class="err"
-        >
-          {{ UI.quote.countInvalid }}
-        </p>
-        <p
-          v-else
-          :id="`door-${index}-qty-${b}-hint`"
-          class="hint"
-        >
-          {{ UI.quote.qtyHint }}
-        </p>
-      </div>
-
-      <dl
-        v-if="view.result"
-        class="money"
-      >
-        <dt>{{ UI.quote.subtotal }}</dt>
-        <dd>{{ fmt(view.result.subtotal) }}</dd>
         <template
-          v-for="(p, k) in view.result.promos"
-          :key="k"
+          v-for="{ group, options } in choices.groups"
+          :key="group.id"
         >
-          <dt>{{ p.name }}</dt>
-          <dd>{{ fmt(p.amount) }}</dd>
+          <div class="field">
+            <span>
+              {{ group.name }}
+              <em
+                v-if="group.required"
+                class="req"
+              >{{ UI.quote.required }}</em>
+            </span>
+            <select
+              v-if="modeOf(group.select, options.length) === 'select'"
+              :value="selectedOf(group.id)[0] ?? ''"
+              :disabled="readonly"
+              :aria-label="group.name"
+              @change="onSelectOption(group.id, $event)"
+            >
+              <option value="">
+                {{ UI.quote.unselected }}
+              </option>
+              <option
+                v-for="o in options"
+                :key="o.id"
+                :value="o.id"
+              >
+                {{ o.name }}
+              </option>
+            </select>
+            <div
+              v-else-if="modeOf(group.select, options.length) === 'chips'"
+              class="chips"
+            >
+              <button
+                v-for="o in options"
+                :key="o.id"
+                type="button"
+                class="chip"
+                :aria-pressed="selectedOf(group.id).includes(o.id) ? 'true' : 'false'"
+                :disabled="readonly"
+                @click="toggleChip(group.id, o.id, group.select === 'single')"
+              >
+                <span
+                  v-if="selectedOf(group.id).includes(o.id)"
+                  aria-hidden="true"
+                >✓</span>
+                {{ o.name }}
+              </button>
+            </div>
+            <button
+              v-else
+              type="button"
+              class="secondary"
+              :disabled="readonly"
+              @click="openSheet(group.id, $event)"
+            >
+              {{ selectedOf(group.id).length === 0 ? UI.quote.openSheet : options.filter((o) => selectedOf(group.id).includes(o.id)).map((o) => o.name).join(', ') }}
+            </button>
+          </div>
         </template>
-        <dt>{{ UI.quote.net }}</dt>
-        <dd>{{ fmt(view.result.net) }}</dd>
-      </dl>
 
-      <ul
-        v-if="view.issues.length > 0"
-        class="issues"
-      >
-        <li
-          v-for="(issue, k) in view.issues"
-          :key="k"
-          class="err"
+        <fieldset
+          v-if="choices.flags.length > 0"
+          class="field"
         >
-          {{ issue.message }}
-        </li>
-      </ul>
+          <legend>{{ UI.quote.fields.flags }}</legend>
+          <div class="chips">
+            <label
+              v-for="f in choices.flags"
+              :key="f"
+              class="chip"
+            >
+              <input
+                type="checkbox"
+                :checked="selectedFlags.includes(f)"
+                :disabled="readonly"
+                @change="toggleFlag(f)"
+              >
+              {{ f }}
+            </label>
+          </div>
+        </fieldset>
 
-      <div class="door-actions">
-        <button
-          :id="`door-${index}-up`"
-          type="button"
-          class="secondary"
-          :aria-disabled="first ? 'true' : undefined"
-          :aria-label="UI.quote.moveUpLabel(door.label || UI.quote.doorNo(index + 1))"
-          :disabled="readonly"
-          @click="moveBy(-1)"
+        <div class="sizes">
+          <div class="field">
+            <label :for="`door-${index}-width`">{{ UI.quote.fields.width }}</label>
+            <span class="unit-row">
+              <input
+                :id="`door-${index}-width`"
+                type="text"
+                inputmode="numeric"
+                :value="widthText"
+                :disabled="readonly"
+                :aria-invalid="widthErr ? 'true' : undefined"
+                :aria-describedby="widthErr ? `door-${index}-width-err` : undefined"
+                @input="onWidth"
+                @blur="onBlurNumber('w')"
+              ><span class="unit">mm</span>
+            </span>
+            <p
+              v-if="widthErr"
+              :id="`door-${index}-width-err`"
+              class="err"
+            >
+              {{ UI.quote.countInvalid }}
+            </p>
+          </div>
+          <div class="field">
+            <label :for="`door-${index}-height`">{{ UI.quote.fields.height }}</label>
+            <span class="unit-row">
+              <input
+                :id="`door-${index}-height`"
+                type="text"
+                inputmode="numeric"
+                :value="heightText"
+                :disabled="readonly"
+                :aria-invalid="heightErr ? 'true' : undefined"
+                :aria-describedby="heightErr ? `door-${index}-height-err` : undefined"
+                @input="onHeight"
+                @blur="onBlurNumber('h')"
+              ><span class="unit">mm</span>
+            </span>
+            <p
+              v-if="heightErr"
+              :id="`door-${index}-height-err`"
+              class="err"
+            >
+              {{ UI.quote.countInvalid }}
+            </p>
+          </div>
+        </div>
+
+        <div
+          v-for="b in choices.qtyBases"
+          :key="b"
+          class="field"
         >
-          {{ UI.quote.moveUp }}
-        </button>
-        <button
-          :id="`door-${index}-down`"
-          type="button"
-          class="secondary"
-          :aria-disabled="last ? 'true' : undefined"
-          :aria-label="UI.quote.moveDownLabel(door.label || UI.quote.doorNo(index + 1))"
-          :disabled="readonly"
-          @click="moveBy(1)"
+          <label :for="`door-${index}-qty-${b}`">{{ UI.quote.fields.qty }} ({{ UI.pricing.basis[b] }})</label>
+          <input
+            :id="`door-${index}-qty-${b}`"
+            type="text"
+            inputmode="numeric"
+            :value="qtyValue(b)"
+            :disabled="readonly"
+            :aria-invalid="qtyErr(b) ? 'true' : undefined"
+            :aria-describedby="qtyErr(b) ? `door-${index}-qty-${b}-err` : `door-${index}-qty-${b}-hint`"
+            @input="onQty(b, $event)"
+            @blur="onBlurNumber(`q-${b}`)"
+          >
+          <p
+            v-if="qtyErr(b)"
+            :id="`door-${index}-qty-${b}-err`"
+            class="err"
+          >
+            {{ UI.quote.countInvalid }}
+          </p>
+          <p
+            v-else
+            :id="`door-${index}-qty-${b}-hint`"
+            class="hint"
+          >
+            {{ UI.quote.qtyHint }}
+          </p>
+        </div>
+
+        <dl
+          v-if="view.result"
+          class="money"
         >
-          {{ UI.quote.moveDown }}
-        </button>
-        <button
-          type="button"
-          class="secondary danger"
-          :disabled="readonly"
-          @click="emit('remove')"
+          <dt>{{ UI.quote.subtotal }}</dt>
+          <dd>{{ fmt(view.result.subtotal) }}</dd>
+          <template
+            v-for="(p, k) in view.result.promos"
+            :key="k"
+          >
+            <dt>{{ p.name }}</dt>
+            <dd>{{ fmt(p.amount) }}</dd>
+          </template>
+          <dt>{{ UI.quote.net }}</dt>
+          <dd>{{ fmt(view.result.net) }}</dd>
+        </dl>
+
+        <ul
+          v-if="view.issues.length > 0"
+          class="issues"
         >
-          {{ UI.quote.remove }}
-        </button>
+          <li
+            v-for="(issue, k) in view.issues"
+            :key="k"
+            class="err"
+          >
+            {{ issue.message }}
+          </li>
+        </ul>
+
+        <div class="door-actions">
+          <button
+            :id="`door-${index}-up`"
+            type="button"
+            class="secondary"
+            :aria-disabled="first ? 'true' : undefined"
+            :aria-label="UI.quote.moveUpLabel(door.label || UI.quote.doorNo(index + 1))"
+            :disabled="readonly"
+            @click="moveBy(-1)"
+          >
+            {{ UI.quote.moveUp }}
+          </button>
+          <button
+            :id="`door-${index}-down`"
+            type="button"
+            class="secondary"
+            :aria-disabled="last ? 'true' : undefined"
+            :aria-label="UI.quote.moveDownLabel(door.label || UI.quote.doorNo(index + 1))"
+            :disabled="readonly"
+            @click="moveBy(1)"
+          >
+            {{ UI.quote.moveDown }}
+          </button>
+          <button
+            type="button"
+            class="secondary danger"
+            :disabled="readonly"
+            @click="emit('remove')"
+          >
+            {{ UI.quote.remove }}
+          </button>
+        </div>
       </div>
-    </div>
+    </Teleport>
 
     <PickSheet
       v-if="sheetGroupInfo !== null"
@@ -545,6 +553,18 @@ function moveBy(dir: -1 | 1): void {
   flex-direction: column;
   gap: 12px;
   padding: 0 16px 16px;
+}
+
+/* 편집 열로 옮겨 가면 카드 모양으로 감싼다 */
+.body.panel {
+  padding: 16px;
+  border: 1px solid #6b7280;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.door.open {
+  border-color: #7d6451;
 }
 
 .field {
