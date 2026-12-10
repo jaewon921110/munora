@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
 import { UI } from '../messages'
 import { useCompany, type CompanyForm } from '../stores/company'
 import { useSession } from '../stores/session'
@@ -10,9 +10,14 @@ const saved = ref(false)
 // 입력 순서대로 칸을 그린다(UI.company.fields 순서)
 const FIELDS = Object.keys(UI.company.maxLength) as (keyof CompanyForm)[]
 
-onMounted(() => {
-  void company.load()
-})
+// 사용자나 업체가 바뀌면 스토어가 상태를 비우므로 다시 불러온다. 업체가 없으면(멤버십 없음) 부르지 않는다.
+watch(
+  () => `${session.user?.id ?? ''}|${session.membership?.tenantId ?? ''}`,
+  (key) => {
+    if (!key.endsWith('|')) void company.load()
+  },
+  { immediate: true },
+)
 
 async function save() {
   saved.value = false
@@ -32,11 +37,23 @@ async function save() {
       {{ UI.company.suspended }}
     </p>
     <p
-      v-if="company.busy && !company.dirty"
+      v-if="!company.loaded && company.busy"
       class="field-hint"
     >
       {{ UI.company.loading }}
     </p>
+    <template v-if="!company.loaded && !company.busy">
+      <p class="alert">
+        {{ UI.company.loadFailed }}
+      </p>
+      <button
+        type="button"
+        class="secondary"
+        @click="company.load()"
+      >
+        {{ UI.company.reload }}
+      </button>
+    </template>
     <form @submit.prevent="save">
       <div
         v-for="key in FIELDS"
@@ -49,7 +66,7 @@ async function save() {
           v-model="company.form[key]"
           type="text"
           :maxlength="UI.company.maxLength[key]"
-          :disabled="company.readonly"
+          :disabled="!company.loaded || company.readonly"
         >
       </div>
       <p class="field-hint">
@@ -62,7 +79,7 @@ async function save() {
         {{ company.error }}
       </p>
       <p
-        v-if="saved"
+        v-if="saved && !company.dirty"
         role="status"
         class="field-hint"
       >
@@ -71,7 +88,7 @@ async function save() {
       <button
         type="submit"
         class="primary"
-        :disabled="!company.dirty || company.busy || company.readonly"
+        :disabled="!company.loaded || !company.dirty || company.busy || company.readonly"
         :aria-busy="company.busy"
       >
         {{ company.busy ? UI.company.saving : UI.company.save }}

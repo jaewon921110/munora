@@ -144,4 +144,45 @@ describe('useCompany', () => {
     expect(store.form).toEqual(FILLED)
     expect(store.dirty).toBe(false)
   })
+
+  it('불러오기가 실패하면 저장하지 않는다(빈 칸으로 덮어쓰지 않는다)', async () => {
+    h.read.mockResolvedValue({ data: null, error: { code: '08006', message: 'connection failure' } })
+    signIn()
+    const store = useCompany()
+    await store.load()
+    Object.assign(store.form, FILLED)
+
+    await expect(store.save()).resolves.toBe(false)
+
+    expect(store.loaded).toBe(false)
+    expect(h.insert).not.toHaveBeenCalled()
+    expect(h.update).not.toHaveBeenCalled()
+    expect(store.error).not.toBe('')
+  })
+
+  it('불러오는 중에는 저장하지 않는다', async () => {
+    signIn()
+    const store = useCompany()
+    Object.assign(store.form, FILLED)
+
+    await expect(store.save()).resolves.toBe(false)
+
+    expect(h.insert).not.toHaveBeenCalled()
+    expect(h.update).not.toHaveBeenCalled()
+  })
+
+  it('업체가 바뀌면 불러온 상태를 버리고 저장하지 않는다', async () => {
+    h.read.mockResolvedValue({ data: { ...FILLED }, error: null })
+    signIn()
+    const store = useCompany()
+    await store.load()
+    expect(store.loaded).toBe(true)
+
+    signIn({ ...OWNER, tenantId: 't2' })
+    expect(store.loaded).toBe(false)
+    Object.assign(store.form, FILLED)
+    await expect(store.save()).resolves.toBe(false)
+
+    expect(h.update).not.toHaveBeenCalled()
+  })
 })

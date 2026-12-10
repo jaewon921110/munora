@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { supabase } from '../lib/supabase'
-import { messageFor } from '../messages'
+import { messageFor, UI } from '../messages'
 import { useSession } from './session'
 
 export interface CompanyForm {
@@ -24,6 +24,8 @@ export const useCompany = defineStore('company', () => {
   const base = ref<CompanyForm>({ ...EMPTY })
   // 업체 행이 있는지. 없을 때만 저장이 insert로 간다.
   const exists = ref(false)
+  // 이 사용자·업체의 행을 성공적으로 읽었는지. 읽지 못했으면 저장하지 않는다(빈 칸으로 덮어쓰기 방지).
+  const loaded = ref(false)
   const busy = ref(false)
   const error = ref('')
   // 사용자나 업체가 바뀔 때마다 올라간다. 바뀌기 전에 시작한 작업은 화면 상태를 건드리지 못한다.
@@ -43,6 +45,7 @@ export const useCompany = defineStore('company', () => {
     form.value = { ...EMPTY }
     base.value = { ...EMPTY }
     exists.value = false
+    loaded.value = false
     busy.value = false
     error.value = ''
   }
@@ -70,6 +73,7 @@ export const useCompany = defineStore('company', () => {
   async function load(): Promise<void> {
     const mine = epoch
     busy.value = true
+    loaded.value = false
     error.value = ''
     try {
       const res = await supabase.from('tenant_profiles').select(COLS).maybeSingle()
@@ -80,6 +84,7 @@ export const useCompany = defineStore('company', () => {
       exists.value = row !== null
       form.value = { ...next }
       base.value = { ...next }
+      loaded.value = true
     } catch (e) {
       if (mine === epoch) error.value = messageFor(e)
     } finally {
@@ -97,6 +102,11 @@ export const useCompany = defineStore('company', () => {
   async function save(): Promise<boolean> {
     const tenantId = session.membership?.tenantId
     if (readonly.value || busy.value || !tenantId) return false
+    // 불러오지 못했거나 불러오는 중이면 쓰지 않는다. 빈 칸이 실제 정보를 덮어쓰지 않게 한다.
+    if (!loaded.value) {
+      error.value = UI.company.notLoaded
+      return false
+    }
     const mine = epoch
     const values = { ...form.value }
     busy.value = true
@@ -124,5 +134,5 @@ export const useCompany = defineStore('company', () => {
     }
   }
 
-  return { form, dirty, busy, error, readonly, load, save }
+  return { form, dirty, busy, error, loaded, readonly, load, save }
 })
