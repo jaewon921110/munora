@@ -67,6 +67,27 @@ function sameCosts(a: Costs, b: Costs): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i])
 }
 
+// 키 순서와 상관없이 같은 값이면 같은 문자열이 되는 모양(jsonb는 키 순서를 보존하지 않는다)
+function canon(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canon).join(',')}]`
+  if (v !== null && typeof v === 'object') {
+    const o = v as Record<string, unknown>
+    const keys = Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canon(o[k])}`).join(',')}}`
+  }
+  return JSON.stringify(v) ?? 'null'
+}
+
+// 서버에 지금 저장된 버전과 입력(원가 제외, 같은 모양으로 맞춤)
+async function readStored(quoteId: string): Promise<{ version: number; input: QuoteInput } | null> {
+  const res = await supabase.from('quotes').select('version, input').eq('id', quoteId).maybeSingle()
+  if (res.error) throw res.error
+  const row = res.data as { version: number; input: unknown } | null
+  return row === null ? null : { version: row.version, input: stripCost(toInput(row.input)) }
+}
+
 function notFound(): Error {
   return Object.assign(new Error('not_found'), { code: 'not_found' })
 }
@@ -90,6 +111,8 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
   const state = ref<SaveState>('saved')
   const savedAt = ref<Date | null>(null)
   const loading = ref(false)
+  // 가격표를 바꾸는 중이면 참이다. 이때는 편집을 받지 않는다(화면은 입력을 잠근다).
+  const repricing = ref(false)
   const error = ref('')
   // 지금 가격표의 버전 번호. 견적안이 쓰는 버전과 다르면 더 새 가격표가 있다.
   const latestVersionId = ref<string | null>(null)
@@ -151,6 +174,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     clearTimer()
     clearView()
     loading.value = false
+    repricing.value = false
     error.value = ''
   }
 
@@ -229,18 +253,30 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
             .select('version')
           if (res.error) throw res.error
           const rows = (res.data ?? []) as { version: number }[]
-          if (rows.length === 0) {
-            markConflict(rec)
-            return false
+          let version: number
+          if (rows.length > 0) {
+            version = rows[0].version
+          } else {
+            // 0행: 다른 사람이 고쳤거나, 우리 저장이 서버에는 됐는데 응답이 유실됐을 수 있다.
+            // 지금 저장된 내용이 보내려던 내용과 같으면 우리 저장으로 보고 그 버전을 이어 쓴다.
+            if (mine !== epoch) return false
+            const stored = await readStored(rec.head.id)
+            if (mine !== epoch) return false
+            if (stored === null || canon(stored.input) !== canon(snap)) {
+              markConflict(rec)
+              return false
+            }
+            version = stored.version
           }
           rec.savedJson = json
           rec.savedCustom = custom
           rec.savedCosts = base
-          patchHead(rec, { version: rows[0].version })
+          patchHead(rec, { version })
           wrote = true
         }
 
         if (costsDirty) {
+          if (mine !== epoch) return false
           await writeCosts(rec.head.id, costsNow)
           rec.savedCosts = costsNow
           wrote = true
@@ -271,7 +307,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
   // 편집을 적용하고 잠시 뒤 저장을 예약한다. 읽기 전용·충돌·읽는 중이면 무시한다.
   function change(edit: (input: QuoteInput, costs: Costs) => void): void {
     const rec = active
-    if (rec === null || loading.value || readonly.value || rec.conflict) return
+    if (rec === null || loading.value || repricing.value || readonly.value || rec.conflict) return
     edit(input.value, costs.value)
     setCosts(rec, fitCosts(costs.value, input.value.custom.length))
     if (state.value !== 'saving') state.value = 'dirty'
@@ -287,10 +323,11 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
   async function load(quoteId: string): Promise<void> {
     const mine = epoch
     const seq = ++loadSeq
-    await flush()
-    if (mine !== epoch || seq !== loadSeq) return
+    // 읽기 시작 순간부터 편집을 막는다. 이미 받은 편집은 아래 flush가 보낸다.
     loading.value = true
     error.value = ''
+    await flush()
+    if (mine !== epoch || seq !== loadSeq) return
     try {
       const q = await supabase.from('quotes').select(QUOTE_COLS).eq('id', quoteId).maybeSingle()
       if (q.error) throw q.error
@@ -356,10 +393,12 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
   // 최신 가격표로 바꾼다. 없는 옵션은 빼고, 없는 지역은 비우고, 새 버전으로 저장한다. 금액이 달라진 문 번호를 돌려준다.
   async function reprice(): Promise<number[]> {
     const rec = active
-    if (rec === null || loading.value || readonly.value || rec.conflict) return []
-    if (!(await flush())) return []
+    if (rec === null || loading.value || repricing.value || readonly.value || rec.conflict) return []
     const mine = epoch
-    return enqueue(async () => {
+    repricing.value = true
+    try {
+      if (!(await flush())) return []
+      return await enqueue(async () => {
       if (mine !== epoch || rec !== active || rec.conflict) return []
       try {
         const res = await supabase.rpc('price_list_current')
@@ -380,12 +419,10 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         const nextInput: QuoteInput = { ...rec.input, doors, areaId }
         const changed = changedDoors(before, quoteView(latest, nextInput, rec.costs))
 
+        // 쓰는 동안 편집은 막혀 있다(repricing). 서버 쓰기가 성공한 뒤에만 화면과 기록을 바꾼다.
         const snap = stripCost(nextInput)
         const json = JSON.stringify(snap)
         const custom = JSON.stringify(snap.custom)
-        // 새 입력을 먼저 화면에 올린다. 쓰는 동안 친 값은 이 새 입력에 쌓이고, 아래 저장이 보낸다.
-        rec.input = nextInput
-        input.value = nextInput
         const up = await supabase
           .from('quotes')
           .update({ input: snap, price_list_version_id: next.id })
@@ -393,19 +430,20 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
           .eq('version', rec.head.version)
           .select('version')
         if (up.error) throw up.error
+        if (mine !== epoch || rec !== active) return []
         const rows = (up.data ?? []) as { version: number }[]
         if (rows.length === 0) {
           markConflict(rec)
           return []
         }
+        rec.input = nextInput
+        input.value = nextInput
         rec.savedJson = json
         rec.savedCustom = custom
         rec.doc = latest
         patchHead(rec, { version: rows[0].version, priceListVersionId: next.id })
-        if (active === rec) {
-          doc.value = latest
-          savedAt.value = new Date()
-        }
+        doc.value = latest
+        savedAt.value = new Date()
         await saveRec(rec, mine)
         return changed
       } catch (e) {
@@ -415,7 +453,10 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         }
         return []
       }
-    })
+      })
+    } finally {
+      if (mine === epoch) repricing.value = false
+    }
   }
 
   // 작업 한 건을 대기열 끝에 넣는다. 앞선 작업이 실패해도 뒤 작업은 돈다.
@@ -437,6 +478,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     state,
     savedAt,
     loading,
+    repricing,
     error,
     readonly,
     view,
