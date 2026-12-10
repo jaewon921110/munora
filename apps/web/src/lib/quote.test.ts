@@ -2,7 +2,7 @@ import { parsePriceList, priceQuote, type DoorInput, type PriceList, type QuoteI
 import { describe, expect, it } from 'vitest'
 import {
   changedDoors, doorChoices, dropCustomAt, emptyInput, firstProblem, fitDoor, newDoor, parseCostDraft, parseCount, parseQtyDraft,
-  parseRange, parseSizeDraft, quoteView, removeDoor, restoreDoor, signBlocker, stripCost, toInput,
+  parseRange, parseSizeDraft, quoteView, removeDoor, restoreDoor, shiftDrafts, signBlocker, stripCost, toInput,
 } from './quote'
 import { UI } from '../messages'
 
@@ -349,6 +349,13 @@ describe('firstProblem', () => {
   it('문과 상관없는 계약 항목 문제는 door를 null로 준다', () => {
     const input = { ...base, doors: [makeDoor()], custom: [{ name: '', qty: 1, price: 0 }] }
     expect(firstProblem(quoteView(fx, input, []), input.doors)).toEqual({ door: null, message: UI.quote.issues.custom })
+  })
+})
+
+describe('shiftDrafts', () => {
+  it('지운 줄의 칸 글자는 버리고, 뒤 줄 번호는 한 칸 당기고, 할인 칸은 그대로 둔다', () => {
+    const drafts = { discount: 'x', '0:qty': 'a', '1:price': 'b', '2:cost': 'c' }
+    expect(shiftDrafts(drafts, 1)).toEqual({ discount: 'x', '0:qty': 'a', '1:cost': 'c' })
   })
 })
 

@@ -276,6 +276,22 @@ export function dropCustomAt(custom: QuoteInput['custom'], costs: Costs, index: 
   costs.splice(index, 1)
 }
 
+// 직접 입력 줄을 하나 지운 뒤 칸 글자 키를 맞춘다. 지운 줄의 글자는 버리고, 뒤 줄 번호는 한 칸 당기고, 할인 칸은 그대로 둔다.
+export function shiftDrafts(drafts: Record<string, string>, removed: number): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [key, text] of Object.entries(drafts)) {
+    const m = /^(\d+):(.+)$/.exec(key)
+    if (m === null) {
+      out[key] = text
+      continue
+    }
+    const i = Number(m[1])
+    if (i === removed) continue
+    out[i > removed ? `${i - 1}:${m[2]}` : key] = text
+  }
+  return out
+}
+
 // 서명 화면으로 넘어가기 전 상태. dirty는 저장 안 된 변경이 있다는 뜻이다.
 export interface SignState {
   dirty: boolean

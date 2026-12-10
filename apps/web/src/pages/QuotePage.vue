@@ -122,6 +122,7 @@ function removeAt(index: number): void {
     input.doors = r.doors
   })
   setUndo({ door: r.removed.door, index: r.removed.index })
+  clearPriceChanged()
   expanded.value = r.focus
   void nextTick(() => focusDoor(r.focus))
 }
@@ -133,6 +134,7 @@ function restore(): void {
     input.doors = restoreDoor(input.doors, u)
   })
   dropUndo()
+  clearPriceChanged()
   expanded.value = u.index
   void nextTick(() => focusDoor(u.index))
 }
@@ -161,7 +163,15 @@ function closeCustomer(): void {
 // 새 가격표로 다시 계산한다. 금액이 바뀐 문 번호를 기억해 표시한다.
 async function reprice(): Promise<void> {
   if (locked.value || !window.confirm(UI.quote.reprice.confirm)) return
-  priceChanged.value = await store.reprice()
+  // 기다리는 동안 견적이 바뀔 수 있다. 같은 견적일 때만 결과(문 번호)를 쓴다.
+  const before = store.quote?.id
+  const changed = await store.reprice()
+  if (store.quote?.id === before) priceChanged.value = changed
+}
+
+// 문 목록 순서·개수가 바뀌면 문 번호로 붙인 '가격표 변경' 표시와 안내를 지운다
+function clearPriceChanged(): void {
+  priceChanged.value = []
 }
 
 // 첫 문제로 간다: 문 문제면 그 문을 펴고 위치 칸으로, 계약 항목 문제면 계약 항목 머리로
@@ -184,6 +194,7 @@ function moveAt(index: number, dir: -1 | 1): void {
     ;[d[index], d[target]] = [d[target], d[index]]
   })
   dropUndo()
+  clearPriceChanged()
   expanded.value = target
   void nextTick(() => focusId(`door-${target}-${dir < 0 ? 'up' : 'down'}`))
 }
@@ -235,6 +246,7 @@ function addDoor(productId: string): boolean {
     input.doors.push(newDoor(productId, n + 1))
   })
   if (store.input.doors.length !== n + 1) return false
+  clearPriceChanged()
   expanded.value = n
   return true
 }

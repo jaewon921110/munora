@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { QUOTE_LIMITS, type PriceList, type QuoteInput } from '@munora/pricing'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { MONEY_MAX, dropCustomAt, parseCostDraft, parseCount, parseRange, type Costs } from '../../lib/quote'
+import { MONEY_MAX, dropCustomAt, parseCostDraft, parseCount, parseRange, shiftDrafts, type Costs } from '../../lib/quote'
 import { UI } from '../../messages'
 
 // 계약 항목: 출장 지역, 직접 입력 줄(이름·수량·단가, 원가는 can.cost일 때만), 상담자 할인율.
@@ -47,6 +47,13 @@ function textOf(key: string, applied: string): string {
 
 const discountBad = computed(() => isBad('discount'))
 const draftBad = computed(() => Object.keys(drafts.value).some((key) => isBad(key)))
+// 입력 객체가 바뀌면(불러오기·다시 계산) 칸 글자를 버린다. 편집은 같은 객체를 고치므로 여기서 지워지지 않는다.
+watch(
+  () => props.input,
+  () => {
+    drafts.value = {}
+  },
+)
 watch(draftBad, (bad) => emit('draft', bad), { immediate: true })
 onBeforeUnmount(() => emit('draft', false))
 
@@ -111,7 +118,7 @@ function addRow(): void {
 
 // 줄을 지우면 칸 글자도 버린다(줄 번호가 바뀌므로). 원가는 같은 자리에서 함께 지운다.
 function removeRow(i: number): void {
-  drafts.value = {}
+  drafts.value = shiftDrafts(drafts.value, i)
   emit('edit', (input, costs) => {
     dropCustomAt(input.custom, costs, i)
   })
