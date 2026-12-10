@@ -713,11 +713,11 @@ h2 {
   font-weight: 600;
 }
 
-/* 휴대폰은 아래 고정 합계 띠(56px + 안전 영역) 높이만큼 여백을 둔다 */
+/* 휴대폰은 아래 고정 합계 띠(접힌 높이 73px = 줄 72px + 테두리 1px, + 안전 영역) 높이만큼 여백을 둔다 */
 .quote-body {
   display: grid;
   gap: 24px;
-  padding-bottom: calc(56px + env(safe-area-inset-bottom));
+  padding-bottom: calc(73px + env(safe-area-inset-bottom));
 }
 
 .editor-col {
@@ -805,7 +805,7 @@ h2 {
 /* 되돌리기 줄은 긴 문 목록에서도 화면 아래에 붙어 있는다 */
 .undo {
   position: sticky;
-  bottom: calc(56px + env(safe-area-inset-bottom));
+  bottom: calc(73px + env(safe-area-inset-bottom));
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
