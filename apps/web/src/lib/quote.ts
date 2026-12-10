@@ -255,3 +255,58 @@ export function parseSizeDraft(text: string): number | null {
 export function parseQtyDraft(text: string): number | 'clear' | null {
   return text.trim() === '' ? 'clear' : parseCount(text, QUOTE_LIMITS.maxMm)
 }
+
+// 직접 입력 단가·원가 상한(DB 원가 규칙 0~1조). 임시 상수이며 이 한 곳에서만 바꾼다.
+export const MONEY_MAX = 1_000_000_000_000
+
+// 최솟값 이상 상한 이하의 정수 글자. 아니면 null.
+export function parseRange(text: string, min: number, max: number): number | null {
+  const n = parseCount(text, max)
+  return n !== null && n >= min ? n : null
+}
+
+// 원가 칸 글자. 빈 칸은 'clear'(원가 없음 → 추정), 0~MONEY_MAX 정수는 그 값, 나머지는 null.
+export function parseCostDraft(text: string): number | 'clear' | null {
+  return text.trim() === '' ? 'clear' : parseCount(text, MONEY_MAX)
+}
+
+// 직접 입력 줄을 지운다. 원가도 같은 자리에서 지워 줄이 어긋나지 않게 하고, 두 배열을 제자리에서 바꾼다.
+export function dropCustomAt(custom: QuoteInput['custom'], costs: Costs, index: number): void {
+  custom.splice(index, 1)
+  costs.splice(index, 1)
+}
+
+// 서명 화면으로 넘어가기 전 상태. dirty는 저장 안 된 변경이 있다는 뜻이다.
+export interface SignState {
+  dirty: boolean
+  conflict: boolean
+  view: QuoteView | null
+  canSign: boolean
+  readonly: boolean
+}
+
+// 서명을 막는 이유 문구. 모두 통과하면 ''.
+export function signBlocker(s: SignState): string {
+  if (s.dirty) return UI.quote.sign.dirty
+  if (s.conflict) return UI.quote.sign.conflict
+  if (s.view === null || s.view.total === null) return UI.quote.sign.noTotal
+  if (!s.canSign) return UI.quote.sign.noPermission
+  if (s.readonly) return UI.quote.sign.readonly
+  return ''
+}
+
+export interface Problem {
+  // 문제가 있는 문 번호(0부터). 계약 항목 문제면 null.
+  door: number | null
+  message: string
+}
+
+// 첫 문제: 문 문제를 문 순서대로 먼저 보고, 없으면 계약 항목 문제를 본다. 문제가 없으면 null.
+export function firstProblem(view: QuoteView, doors: DoorInput[]): Problem | null {
+  const i = view.doors.findIndex((d) => d.issues.length > 0)
+  if (i >= 0) {
+    return { door: i, message: UI.quote.problem(i + 1, doors[i].label.trim(), view.doors[i].issues[0].message) }
+  }
+  const q = view.issues[0]
+  return q === undefined ? null : { door: null, message: q.message }
+}

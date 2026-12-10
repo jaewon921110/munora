@@ -16,6 +16,8 @@ const props = defineProps<{
   expanded: boolean
   first: boolean
   last: boolean
+  // 새 가격표로 다시 계산해서 금액이 바뀐 문
+  changed?: boolean
 }>()
 const emit = defineEmits<{
   toggle: []
@@ -204,7 +206,7 @@ function moveBy(dir: -1 | 1): void {
 <template>
   <li
     class="door"
-    :class="{ open: expanded }"
+    :class="{ open: expanded, repriced: changed }"
   >
     <button
       :id="`door-${index}-head`"
@@ -214,7 +216,10 @@ function moveBy(dir: -1 | 1): void {
       :aria-controls="`${uid}-body`"
       @click="emit('toggle')"
     >
-      <span class="title">{{ UI.quote.headTitle(index + 1, door.label) }}</span>
+      <span class="title">{{ UI.quote.headTitle(index + 1, door.label) }}<span
+        v-if="changed"
+        class="sr-only"
+      > {{ UI.quote.reprice.repricedTag }}</span></span>
       <span class="sub">{{ productName }} · {{ UI.quote.sizeText(sizeOf(door.context.widthMm), sizeOf(door.context.heightMm)) }} {{ UI.quote.unitMm }}</span>
       <span class="sum">{{ view.result ? fmt(view.result.subtotal) : UI.quote.noPrice }}</span>
       <span
@@ -583,6 +588,24 @@ function moveBy(dir: -1 | 1): void {
 
 .door.open {
   border-color: #7d6451;
+}
+
+/* 새 가격표로 금액이 바뀐 문: 배경과 왼쪽 선으로 표시한다(글자는 낭독용 문장이 맡는다) */
+.door.repriced {
+  background: #f6e7d2;
+  box-shadow: inset 3px 0 0 #7d6451;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .field {

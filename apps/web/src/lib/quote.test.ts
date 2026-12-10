@@ -1,6 +1,10 @@
 import { parsePriceList, priceQuote, type DoorInput, type PriceList, type QuoteInput } from '@munora/pricing'
 import { describe, expect, it } from 'vitest'
-import { changedDoors, doorChoices, emptyInput, fitDoor, newDoor, parseCount, parseQtyDraft, parseSizeDraft, quoteView, removeDoor, restoreDoor, stripCost, toInput } from './quote'
+import {
+  changedDoors, doorChoices, dropCustomAt, emptyInput, firstProblem, fitDoor, newDoor, parseCostDraft, parseCount, parseQtyDraft,
+  parseRange, parseSizeDraft, quoteView, removeDoor, restoreDoor, signBlocker, stripCost, toInput,
+} from './quote'
+import { UI } from '../messages'
 
 // 시험용 가격표: 상품 2(3연동·여닫이), 그룹 2(필수 단일 색상, 선택 다중 부가), 수량당 그룹 1, 현장 표시 자동 항목 1, 지역 1
 function fixture(): PriceList {
@@ -285,5 +289,79 @@ describe('parseQtyDraft', () => {
     expect(parseQtyDraft('3')).toBe(3)
     expect(parseQtyDraft('0')).toBe(0)
     expect(parseQtyDraft('3개')).toBeNull()
+  })
+})
+
+describe('parseRange', () => {
+  it('최솟값 이상 상한 이하의 정수만 받는다', () => {
+    expect(parseRange('1', 1, 10)).toBe(1)
+    expect(parseRange('0', 1, 10)).toBeNull()
+    expect(parseRange('11', 1, 10)).toBeNull()
+    expect(parseRange('2.5', 1, 10)).toBeNull()
+  })
+})
+
+describe('parseCostDraft', () => {
+  it('빈 칸은 원가 없음(clear), 0~상한 정수는 그 값, 나머지는 null', () => {
+    expect(parseCostDraft(' ')).toBe('clear')
+    expect(parseCostDraft('0')).toBe(0)
+    expect(parseCostDraft('1000000000000')).toBe(1_000_000_000_000)
+    expect(parseCostDraft('1000000000001')).toBeNull()
+    expect(parseCostDraft('-1')).toBeNull()
+  })
+})
+
+describe('signBlocker', () => {
+  const view = quoteView(fx, base, [])
+  const ok = { dirty: false, conflict: false, view, canSign: true, readonly: false }
+
+  it('모두 통과하면 빈 문구', () => {
+    expect(signBlocker(ok)).toBe('')
+  })
+
+  it('이유마다 서로 다른 비어 있지 않은 문구', () => {
+    const reasons = [
+      signBlocker({ ...ok, dirty: true }),
+      signBlocker({ ...ok, conflict: true }),
+      signBlocker({ ...ok, view: quoteView(fx, emptyInput(), []) }),
+      signBlocker({ ...ok, canSign: false }),
+      signBlocker({ ...ok, readonly: true }),
+    ]
+    for (const r of reasons) expect(r).not.toBe('')
+    expect(new Set(reasons).size).toBe(reasons.length)
+  })
+})
+
+describe('firstProblem', () => {
+  it('문제가 없으면 null', () => {
+    expect(firstProblem(quoteView(fx, base, []), base.doors)).toBeNull()
+  })
+
+  it('문 문제는 그 문의 번호(0부터)와 위치 이름을 붙인 문장을 돌려준다', () => {
+    const doors = [makeDoor(), makeDoor('p2', {}, 900, 2100, '거실')]
+    const input = { ...base, doors }
+    expect(firstProblem(quoteView(fx, input, []), doors)).toEqual({
+      door: 1,
+      message: UI.quote.problem(2, '거실', UI.quote.issues.required('색상')),
+    })
+  })
+
+  it('문과 상관없는 계약 항목 문제는 door를 null로 준다', () => {
+    const input = { ...base, doors: [makeDoor()], custom: [{ name: '', qty: 1, price: 0 }] }
+    expect(firstProblem(quoteView(fx, input, []), input.doors)).toEqual({ door: null, message: UI.quote.issues.custom })
+  })
+})
+
+describe('dropCustomAt', () => {
+  it('직접 입력과 원가를 같은 자리에서 함께 지운다', () => {
+    const custom = [
+      { name: 'a', qty: 1, price: 1 },
+      { name: 'b', qty: 1, price: 2 },
+      { name: 'c', qty: 1, price: 3 },
+    ]
+    const costs: (number | null)[] = [10, 20, null]
+    dropCustomAt(custom, costs, 1)
+    expect(custom.map((c) => c.name)).toEqual(['a', 'c'])
+    expect(costs).toEqual([10, null])
   })
 })

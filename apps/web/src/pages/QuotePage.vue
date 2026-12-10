@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { QUOTE_LIMITS, type DoorInput } from '@munora/pricing'
+import { QUOTE_LIMITS, type DoorInput, type QuoteInput } from '@munora/pricing'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
+import ContractFields from '../components/quote/ContractFields.vue'
+import CustomerView from '../components/quote/CustomerView.vue'
 import DoorCard from '../components/quote/DoorCard.vue'
 import PickSheet, { type SheetItem } from '../components/quote/PickSheet.vue'
-import { fitDoor, newDoor, removeDoor, restoreDoor } from '../lib/quote'
+import TotalBar from '../components/quote/TotalBar.vue'
+import { fitDoor, firstProblem, newDoor, removeDoor, restoreDoor, signBlocker, type Costs } from '../lib/quote'
 import { ERROR_MESSAGES, UI } from '../messages'
 import { useQuoteEditor } from '../stores/quoteEditor'
 import { useSession } from '../stores/session'
@@ -23,6 +26,25 @@ const ready = computed(() => store.quote !== null && store.quote.id === quoteId.
 const current = computed(() => (store.quote !== null && store.quote.id === quoteId.value ? store.quote : null))
 // 입력을 잠그는 조건. change()도 같은 조건에서 버린다.
 const locked = computed(() => store.loading || store.repricing || store.readonly || store.state === 'conflict')
+const canCost = computed(() => session.membership?.can.cost === true)
+
+// 합계 띠와 고객 보기
+const customer = ref(false)
+const customerNotice = ref('')
+const problem = computed(() => (store.view === null ? null : firstProblem(store.view, store.input.doors)))
+const signReason = computed(() =>
+  signBlocker({
+    dirty: store.state === 'dirty' || store.state === 'saving' || store.state === 'error',
+    conflict: store.state === 'conflict',
+    view: store.view,
+    canSign: session.membership?.can.sign === true,
+    readonly: store.readonly,
+  }),
+)
+const signNote = computed(() => signReason.value || UI.quote.sign.ready)
+
+// 새 가격표로 다시 계산해서 금액이 바뀐 문 번호. 견적이 바뀌면 지운다.
+const priceChanged = ref<number[]>([])
 
 // 잠긴 이유 한 줄. 견적·상담·업체 정보가 모두 있을 때만 보인다.
 const reason = computed(() => {
@@ -115,6 +137,45 @@ function restore(): void {
   void nextTick(() => focusDoor(u.index))
 }
 
+// 계약 항목 편집: 문 편집과 같이 잠금을 보고, 되돌리기 기록을 버린다.
+function editContract(fn: (input: QuoteInput, costs: Costs) => void): void {
+  if (locked.value) return
+  dropUndo()
+  store.change(fn)
+}
+
+// 고객 보기로 바꾼다. 숫자 칸 글자가 남아 있으면 바꾸지 않는다(문 카드가 사라지면 글자가 사라진다). 바꾸기 전에 저장한다.
+async function openCustomer(): Promise<void> {
+  if (hasDraftError.value) {
+    customerNotice.value = UI.quote.customerBlocked
+    return
+  }
+  customerNotice.value = ''
+  await store.flush()
+  customer.value = true
+}
+function closeCustomer(): void {
+  customer.value = false
+}
+
+// 새 가격표로 다시 계산한다. 금액이 바뀐 문 번호를 기억해 표시한다.
+async function reprice(): Promise<void> {
+  if (locked.value || !window.confirm(UI.quote.reprice.confirm)) return
+  priceChanged.value = await store.reprice()
+}
+
+// 첫 문제로 간다: 문 문제면 그 문을 펴고 위치 칸으로, 계약 항목 문제면 계약 항목 머리로
+function goProblem(): void {
+  const p = problem.value
+  if (p === null) return
+  if (p.door === null) {
+    focusId('contract-title')
+    return
+  }
+  expanded.value = p.door
+  void nextTick(() => focusId(`door-${p.door}-label`))
+}
+
 function moveAt(index: number, dir: -1 | 1): void {
   const target = index + dir
   if (locked.value || target < 0 || target >= store.input.doors.length) return
@@ -147,7 +208,9 @@ const selectedProduct = computed<string[]>(() => {
 
 // 숫자 칸에 숫자가 아닌 글자가 남아 있는 문이 있는지(카드가 알려 준다). 떠나기 전에 확인한다.
 const draftBad = ref<Record<number, boolean>>({})
-const hasDraftError = computed(() => Object.values(draftBad.value).some(Boolean))
+// 계약 항목의 숫자 칸도 같은 방식으로 알린다
+const contractBad = ref(false)
+const hasDraftError = computed(() => Object.values(draftBad.value).some(Boolean) || contractBad.value)
 function setDraftBad(index: number, bad: boolean): void {
   draftBad.value = { ...draftBad.value, [index]: bad }
 }
@@ -223,6 +286,9 @@ watch(
   () => {
     expanded.value = null
     dropUndo()
+    priceChanged.value = []
+    customer.value = false
+    customerNotice.value = ''
   },
 )
 
@@ -266,6 +332,14 @@ onBeforeUnmount(() => {
           v-if="current !== null"
           class="quote-no"
         >{{ current.quoteNo }}</span>
+        <button
+          v-if="ready && !customer"
+          type="button"
+          class="secondary inline"
+          @click="openCustomer"
+        >
+          {{ UI.quote.customerOpen }}
+        </button>
       </div>
       <div
         v-if="current !== null"
@@ -288,6 +362,22 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </header>
+
+    <div
+      v-if="customer"
+      class="customer-band"
+    >
+      <p>
+        {{ UI.quote.customerBand }} ·
+        <button
+          type="button"
+          class="band-exit"
+          @click="closeCustomer"
+        >
+          {{ UI.quote.customerExit }}
+        </button>
+      </p>
+    </div>
 
     <h1 tabindex="-1">
       {{ UI.quote.heading }}
@@ -348,76 +438,148 @@ onBeforeUnmount(() => {
     >
       {{ reason }}
     </p>
+    <p
+      v-if="customerNotice !== ''"
+      class="notice"
+    >
+      {{ customerNotice }}
+    </p>
+    <div
+      v-if="ready && store.newerPriceList && !store.readonly && !customer"
+      class="reprice"
+    >
+      <button
+        type="button"
+        class="primary"
+        :disabled="locked"
+        @click="reprice"
+      >
+        {{ UI.quote.reprice.offer }}
+      </button>
+    </div>
+    <div
+      v-if="ready && priceChanged.length > 0"
+      class="reprice-done"
+      aria-live="polite"
+    >
+      <p>{{ UI.quote.reprice.changed(priceChanged.length) }}</p>
+      <button
+        type="button"
+        class="secondary inline"
+        @click="priceChanged = []"
+      >
+        {{ UI.quote.reprice.ack }}
+      </button>
+    </div>
 
     <div
       v-if="ready"
       class="quote-body"
     >
-      <section
-        class="doors-col"
-        aria-labelledby="quote-doors-title"
-      >
-        <h2 id="quote-doors-title">
-          {{ UI.quote.doorsTitle }}
-        </h2>
-        <p
-          v-if="store.input.doors.length === 0"
-          class="notice"
+      <template v-if="!customer">
+        <section
+          class="doors-col"
+          aria-labelledby="quote-doors-title"
         >
-          {{ UI.quote.emptyDoors }}
-        </p>
-        <ol class="doors">
-          <DoorCard
-            v-for="(door, i) in store.input.doors"
-            :key="i"
-            :index="i"
-            :door="door"
-            :view="store.view!.doors[i]"
+          <h2 id="quote-doors-title">
+            {{ UI.quote.doorsTitle }}
+          </h2>
+          <p
+            v-if="store.input.doors.length === 0"
+            class="notice"
+          >
+            {{ UI.quote.emptyDoors }}
+          </p>
+          <ol class="doors">
+            <DoorCard
+              v-for="(door, i) in store.input.doors"
+              :key="i"
+              :index="i"
+              :door="door"
+              :view="store.view!.doors[i]"
+              :doc="store.doc!"
+              :readonly="locked"
+              :expanded="expanded === i"
+              :first="i === 0"
+              :last="i === store.input.doors.length - 1"
+              :changed="priceChanged.includes(i)"
+              @toggle="toggle(i)"
+              @edit="(fn) => editDoor(i, fn)"
+              @remove="removeAt(i)"
+              @move="(dir) => moveAt(i, dir)"
+              @open-product="(el) => openProduct(i, el)"
+              @flush="store.flush()"
+              @draft="(bad) => setDraftBad(i, bad)"
+            />
+          </ol>
+          <button
+            id="quote-add-door"
+            type="button"
+            class="primary"
+            :disabled="!canAdd"
+            @click="openAdd"
+          >
+            {{ UI.quote.addDoor }}
+          </button>
+          <div aria-live="polite">
+            <div
+              v-if="undo !== null"
+              class="undo"
+            >
+              <p>{{ UI.quote.removed(undo.index + 1, undo.door.label) }}</p>
+              <button
+                type="button"
+                class="secondary inline"
+                :disabled="locked"
+                @click="restore"
+              >
+                {{ UI.quote.undo }}
+              </button>
+            </div>
+          </div>
+        </section>
+        <!-- 편집 열: 펼친 문의 편집 칸이 768px 이상에서 여기로 옮겨 온다(빈 목적지로 둔다). 계약 항목과 합계 띠가 열 아래에 붙는다. -->
+        <div class="editor-col">
+          <div id="quote-editor" />
+          <ContractFields
+            :input="store.input"
+            :costs="store.costs"
             :doc="store.doc!"
             :readonly="locked"
-            :expanded="expanded === i"
-            :first="i === 0"
-            :last="i === store.input.doors.length - 1"
-            @toggle="toggle(i)"
-            @edit="(fn) => editDoor(i, fn)"
-            @remove="removeAt(i)"
-            @move="(dir) => moveAt(i, dir)"
-            @open-product="(el) => openProduct(i, el)"
+            :can-cost="canCost"
+            @edit="editContract"
             @flush="store.flush()"
-            @draft="(bad) => setDraftBad(i, bad)"
+            @draft="(bad) => (contractBad = bad)"
           />
-        </ol>
-        <button
-          id="quote-add-door"
-          type="button"
-          class="primary"
-          :disabled="!canAdd"
-          @click="openAdd"
-        >
-          {{ UI.quote.addDoor }}
-        </button>
-        <div aria-live="polite">
-          <div
-            v-if="undo !== null"
-            class="undo"
-          >
-            <p>{{ UI.quote.removed(undo.index + 1, undo.door.label) }}</p>
-            <button
-              type="button"
-              class="secondary inline"
-              :disabled="locked"
-              @click="restore"
-            >
-              {{ UI.quote.undo }}
-            </button>
-          </div>
+          <TotalBar
+            :view="store.view!"
+            :doc="store.doc!"
+            :can-cost="canCost"
+            :customer="false"
+            :sign-note="signNote"
+            :problem="problem"
+            @problem="goProblem"
+          />
         </div>
-      </section>
-      <!-- 편집 열: 펼친 문의 편집 칸이 768px 이상에서 여기로 옮겨 온다. 계약 항목·합계도 이 열에 들어간다. -->
+      </template>
       <div
-        id="quote-editor"
-        class="editor-col"
-      />
+        v-else
+        class="customer-col"
+      >
+        <CustomerView
+          :doc="store.doc!"
+          :input="store.input"
+          :view="store.view!"
+        />
+        <TotalBar
+          :view="store.view!"
+          :doc="store.doc!"
+          :can-cost="false"
+          :customer="true"
+          :sign-note="signNote"
+          :problem="null"
+        />
+      </div>
     </div>
 
     <PickSheet
@@ -539,15 +701,80 @@ h2 {
   font-weight: 600;
 }
 
+/* 휴대폰은 아래 고정 합계 띠(56px + 안전 영역) 높이만큼 여백을 둔다 */
 .quote-body {
   display: grid;
   gap: 24px;
+  padding-bottom: calc(56px + env(safe-area-inset-bottom));
+}
+
+.editor-col {
+  min-width: 0;
+}
+
+.customer-col {
+  min-width: 0;
+}
+
+.customer-band {
+  margin: 0 -16px;
+  padding: 12px 16px;
+  color: #fff;
+  background: #101c2e;
+}
+
+.customer-band p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.band-exit {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  color: #fff;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.reprice,
+.reprice-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.reprice-done p {
+  margin: 0;
+  color: #101c2e;
+  font-weight: 600;
+}
+
+.reprice button.primary {
+  min-height: 48px;
+  width: 100%;
+  margin-top: 0;
 }
 
 @media (min-width: 768px) {
   .quote-body {
     grid-template-columns: 264px minmax(0, 1fr);
     align-items: start;
+    padding-bottom: 0;
+  }
+
+  .customer-col {
+    grid-column: 1 / -1;
+  }
+
+  .customer-band {
+    margin: 0 -24px;
+    padding: 12px 24px;
   }
 }
 
@@ -566,7 +793,7 @@ h2 {
 /* 되돌리기 줄은 긴 문 목록에서도 화면 아래에 붙어 있는다 */
 .undo {
   position: sticky;
-  bottom: 0;
+  bottom: calc(56px + env(safe-area-inset-bottom));
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
@@ -588,5 +815,11 @@ h2 {
   width: auto;
   min-width: 96px;
   margin-top: 0;
+}
+
+@media (min-width: 768px) {
+  .undo {
+    bottom: 0;
+  }
 }
 </style>

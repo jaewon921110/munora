@@ -1,0 +1,451 @@
+<script setup lang="ts">
+import { QUOTE_LIMITS, type PriceList, type QuoteInput } from '@munora/pricing'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { MONEY_MAX, dropCustomAt, parseCostDraft, parseCount, parseRange, type Costs } from '../../lib/quote'
+import { UI } from '../../messages'
+
+// 계약 항목: 출장 지역, 직접 입력 줄(이름·수량·단가, 원가는 can.cost일 때만), 상담자 할인율.
+// 편집은 모두 page에 올린다(edit에 입력과 원가를 바꾸는 함수를 넘긴다).
+const props = defineProps<{
+  input: QuoteInput
+  costs: Costs
+  doc: PriceList
+  readonly: boolean
+  canCost: boolean
+}>()
+const emit = defineEmits<{
+  edit: [fn: (input: QuoteInput, costs: Costs) => void]
+  flush: []
+  draft: [bad: boolean]
+}>()
+
+const MAX_CUSTOM = QUOTE_LIMITS.maxCustom
+const fmt = (n: number) => `${n.toLocaleString('ko-KR')}${UI.pricing.unitWon}`
+
+type Field = 'qty' | 'price' | 'cost'
+
+// 칸 글자. 숫자가 아닌 글자는 여기에 남고 오류로 본다. 적용된 값(마지막 유효 값)은 입력에 그대로 있다.
+// 키: 'discount' 또는 `${줄 번호}:${필드}`
+const drafts = ref<Record<string, string>>({})
+
+function parseField(field: Field, text: string): number | 'clear' | null {
+  if (field === 'qty') return parseRange(text, 1, QUOTE_LIMITS.maxMm)
+  if (field === 'price') return parseRange(text, 0, MONEY_MAX)
+  return parseCostDraft(text)
+}
+
+function isBad(key: string): boolean {
+  const text = drafts.value[key]
+  if (text === undefined) return false
+  if (key === 'discount') return parseCount(text, 100) === null
+  return parseField(key.split(':')[1] as Field, text) === null
+}
+
+function textOf(key: string, applied: string): string {
+  return drafts.value[key] ?? applied
+}
+
+const discountBad = computed(() => isBad('discount'))
+const draftBad = computed(() => Object.keys(drafts.value).some((key) => isBad(key)))
+watch(draftBad, (bad) => emit('draft', bad), { immediate: true })
+onBeforeUnmount(() => emit('draft', false))
+
+// 적용된 값 글자와 오류 문장(빈 원가는 '아직 입력하지 않은 칸')
+function qtyError(i: number): string {
+  return UI.quote.countInvalidKept(String(props.input.custom[i].qty))
+}
+function priceError(i: number): string {
+  return UI.quote.countInvalidKept(fmt(props.input.custom[i].price))
+}
+function costError(i: number): string {
+  const c = props.costs[i]
+  return c == null ? UI.quote.countInvalidEmpty : UI.quote.countInvalidKept(fmt(c))
+}
+
+function setArea(e: Event): void {
+  const v = (e.target as HTMLSelectElement).value
+  emit('edit', (input) => {
+    input.areaId = v === '' ? null : v
+  })
+  emit('flush')
+}
+
+function setDiscount(e: Event): void {
+  const text = (e.target as HTMLInputElement).value
+  drafts.value = { ...drafts.value, discount: text }
+  const n = parseCount(text, 100)
+  if (n === null) return
+  emit('edit', (input) => {
+    input.discountPct = n
+  })
+}
+
+function setName(i: number, e: Event): void {
+  const text = (e.target as HTMLInputElement).value
+  emit('edit', (input) => {
+    input.custom[i].name = text
+  })
+}
+
+// 수량·단가·원가 칸. 맞는 글자만 입력에 넣는다. 원가 빈 칸은 원가 없음(null)이다.
+function setNumber(i: number, field: Field, e: Event): void {
+  const key = `${i}:${field}`
+  const text = (e.target as HTMLInputElement).value
+  drafts.value = { ...drafts.value, [key]: text }
+  const parsed = parseField(field, text)
+  if (parsed === null) return
+  emit('edit', (input, costs) => {
+    if (field === 'qty' && typeof parsed === 'number') input.custom[i].qty = parsed
+    else if (field === 'price' && typeof parsed === 'number') input.custom[i].price = parsed
+    else if (field === 'cost') costs[i] = parsed === 'clear' ? null : parsed
+  })
+}
+
+function addRow(): void {
+  emit('edit', (input, costs) => {
+    input.custom.push({ name: '', qty: 1, price: 0 })
+    costs.push(null)
+  })
+  emit('flush')
+}
+
+// 줄을 지우면 칸 글자도 버린다(줄 번호가 바뀌므로). 원가는 같은 자리에서 함께 지운다.
+function removeRow(i: number): void {
+  drafts.value = {}
+  emit('edit', (input, costs) => {
+    dropCustomAt(input.custom, costs, i)
+  })
+  emit('flush')
+}
+</script>
+
+<template>
+  <section
+    class="contract"
+    aria-labelledby="contract-title"
+  >
+    <h2
+      id="contract-title"
+      tabindex="-1"
+    >
+      {{ UI.quote.contract.title }}
+    </h2>
+
+    <div class="field">
+      <label for="contract-area">{{ UI.quote.contract.area }}</label>
+      <select
+        id="contract-area"
+        :value="input.areaId ?? ''"
+        :disabled="readonly"
+        @change="setArea"
+      >
+        <option value="">
+          {{ UI.quote.contract.areaNone }}
+        </option>
+        <option
+          v-for="a in doc.areas"
+          :key="a.id"
+          :value="a.id"
+        >
+          {{ a.name }} ({{ fmt(a.fee) }})
+        </option>
+      </select>
+    </div>
+
+    <div class="custom">
+      <h3>{{ UI.quote.contract.custom }}</h3>
+      <p
+        v-if="input.custom.length === 0"
+        class="notice"
+      >
+        {{ UI.quote.contract.customEmpty }}
+      </p>
+      <ol class="lines">
+        <li
+          v-for="(line, i) in input.custom"
+          :key="i"
+          class="line"
+        >
+          <div class="field">
+            <label :for="`custom-${i}-name`">{{ UI.quote.contract.customName }}</label>
+            <input
+              :id="`custom-${i}-name`"
+              type="text"
+              maxlength="60"
+              :value="line.name"
+              :disabled="readonly"
+              @input="setName(i, $event)"
+              @blur="emit('flush')"
+            >
+          </div>
+          <div class="nums">
+            <div class="field">
+              <label :for="`custom-${i}-qty`">{{ UI.quote.contract.customQty }}</label>
+              <input
+                :id="`custom-${i}-qty`"
+                type="text"
+                inputmode="numeric"
+                :value="textOf(`${i}:qty`, String(line.qty))"
+                :disabled="readonly"
+                :aria-invalid="isBad(`${i}:qty`) ? 'true' : undefined"
+                :aria-describedby="isBad(`${i}:qty`) ? `custom-${i}-qty-err` : undefined"
+                @input="setNumber(i, 'qty', $event)"
+                @blur="emit('flush')"
+              >
+              <p
+                v-if="isBad(`${i}:qty`)"
+                :id="`custom-${i}-qty-err`"
+                class="err"
+              >
+                {{ qtyError(i) }}
+              </p>
+            </div>
+            <div class="field">
+              <label :for="`custom-${i}-price`">{{ UI.quote.contract.customPrice }}</label>
+              <span class="unit-row">
+                <input
+                  :id="`custom-${i}-price`"
+                  type="text"
+                  inputmode="numeric"
+                  :value="textOf(`${i}:price`, String(line.price))"
+                  :disabled="readonly"
+                  :aria-invalid="isBad(`${i}:price`) ? 'true' : undefined"
+                  :aria-describedby="isBad(`${i}:price`) ? `custom-${i}-price-err` : undefined"
+                  @input="setNumber(i, 'price', $event)"
+                  @blur="emit('flush')"
+                ><span class="unit">{{ UI.pricing.unitWon }}</span>
+              </span>
+              <p
+                v-if="isBad(`${i}:price`)"
+                :id="`custom-${i}-price-err`"
+                class="err"
+              >
+                {{ priceError(i) }}
+              </p>
+            </div>
+            <div
+              v-if="canCost"
+              class="field"
+            >
+              <label :for="`custom-${i}-cost`">{{ UI.quote.contract.customCost }}</label>
+              <span class="unit-row">
+                <input
+                  :id="`custom-${i}-cost`"
+                  type="text"
+                  inputmode="numeric"
+                  :value="textOf(`${i}:cost`, costs[i] == null ? '' : String(costs[i]))"
+                  :disabled="readonly"
+                  :aria-invalid="isBad(`${i}:cost`) ? 'true' : undefined"
+                  :aria-describedby="isBad(`${i}:cost`) ? `custom-${i}-cost-err` : `custom-${i}-cost-hint`"
+                  @input="setNumber(i, 'cost', $event)"
+                  @blur="emit('flush')"
+                ><span class="unit">{{ UI.pricing.unitWon }}</span>
+              </span>
+              <p
+                v-if="isBad(`${i}:cost`)"
+                :id="`custom-${i}-cost-err`"
+                class="err"
+              >
+                {{ costError(i) }}
+              </p>
+              <p
+                v-else
+                :id="`custom-${i}-cost-hint`"
+                class="hint"
+              >
+                {{ UI.quote.contract.customCostHint }}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="secondary danger"
+            :disabled="readonly"
+            @click="removeRow(i)"
+          >
+            {{ UI.quote.contract.customRemove }}
+          </button>
+        </li>
+      </ol>
+      <button
+        type="button"
+        class="secondary"
+        :disabled="readonly || input.custom.length >= MAX_CUSTOM"
+        @click="addRow"
+      >
+        {{ UI.quote.contract.customAdd }}
+      </button>
+    </div>
+
+    <div class="field">
+      <label for="contract-discount">{{ UI.quote.contract.discount }}</label>
+      <span class="unit-row">
+        <input
+          id="contract-discount"
+          type="text"
+          inputmode="numeric"
+          :value="textOf('discount', String(input.discountPct))"
+          :disabled="readonly"
+          :aria-invalid="discountBad ? 'true' : undefined"
+          :aria-describedby="discountBad ? 'contract-discount-err' : undefined"
+          @input="setDiscount"
+          @blur="emit('flush')"
+        ><span class="unit">{{ UI.quote.contract.unitPct }}</span>
+      </span>
+      <p
+        v-if="discountBad"
+        id="contract-discount-err"
+        class="err"
+      >
+        {{ UI.quote.countInvalidKept(`${input.discountPct}${UI.quote.contract.unitPct}`) }}
+      </p>
+      <p
+        v-else-if="input.discountPct > doc.settings.maxDiscountPct"
+        class="hint"
+      >
+        {{ UI.quote.contract.discountCap(doc.settings.maxDiscountPct) }}
+      </p>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.contract {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+}
+
+h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.field > label {
+  font-size: 14px;
+  color: #4a5568;
+}
+
+.lines {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.line {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #6b7280;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.nums {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 768px) {
+  .nums {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+input[type='text'],
+select,
+.secondary {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  color: #101c2e;
+  background: #fff;
+}
+
+input[aria-invalid='true'] {
+  border-color: #b42318;
+}
+
+input:focus-visible,
+select:focus-visible,
+.secondary:focus-visible {
+  outline: 2px solid #7d6451;
+  outline-offset: 2px;
+}
+
+.secondary {
+  width: auto;
+  min-height: 48px;
+  padding: 0 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.danger {
+  color: #b42318;
+  border-color: #b42318;
+}
+
+input[inputmode='numeric'] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+input:disabled,
+select:disabled,
+.secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.unit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.unit {
+  color: #4a5568;
+  white-space: nowrap;
+}
+
+.err {
+  margin: 0;
+  color: #b42318;
+  font-size: 14px;
+}
+
+.hint,
+.notice {
+  margin: 0;
+  color: #4a5568;
+  font-size: 14px;
+}
+</style>
