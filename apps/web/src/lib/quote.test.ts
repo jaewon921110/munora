@@ -1,6 +1,6 @@
 import { parsePriceList, priceQuote, type DoorInput, type PriceList, type QuoteInput } from '@munora/pricing'
 import { describe, expect, it } from 'vitest'
-import { changedDoors, doorChoices, emptyInput, fitDoor, newDoor, parseCount, quoteView, removeDoor, restoreDoor, stripCost, toInput } from './quote'
+import { changedDoors, doorChoices, emptyInput, fitDoor, newDoor, parseCount, parseQtyDraft, parseSizeDraft, quoteView, removeDoor, restoreDoor, stripCost, toInput } from './quote'
 
 // 시험용 가격표: 상품 2(3연동·여닫이), 그룹 2(필수 단일 색상, 선택 다중 부가), 수량당 그룹 1, 현장 표시 자동 항목 1, 지역 1
 function fixture(): PriceList {
@@ -259,5 +259,31 @@ describe('parseCount', () => {
 
   it.each([[''], ['   '], ['12a'], ['-1'], ['1.5'], ['1,200'], ['+3']])('숫자가 아닌 입력 %j는 null', (text) => {
     expect(parseCount(text, 100000)).toBeNull()
+  })
+})
+describe('parseSizeDraft', () => {
+  it('빈 칸(공백 포함)은 0 = 미입력으로 본다', () => {
+    expect(parseSizeDraft('')).toBe(0)
+    expect(parseSizeDraft('   ')).toBe(0)
+  })
+
+  it('숫자는 그 값, 숫자가 아니거나 상한을 넘으면 null', () => {
+    expect(parseSizeDraft('1200')).toBe(1200)
+    expect(parseSizeDraft('12a')).toBeNull()
+    expect(parseSizeDraft('-1')).toBeNull()
+    expect(parseSizeDraft('100001')).toBeNull()
+  })
+})
+
+describe('parseQtyDraft', () => {
+  it('빈 칸은 키를 지우는 값(clear)이다', () => {
+    expect(parseQtyDraft('')).toBe('clear')
+    expect(parseQtyDraft(' ')).toBe('clear')
+  })
+
+  it('숫자는 그 값(0 포함), 숫자가 아니면 null', () => {
+    expect(parseQtyDraft('3')).toBe(3)
+    expect(parseQtyDraft('0')).toBe(0)
+    expect(parseQtyDraft('3개')).toBeNull()
   })
 })

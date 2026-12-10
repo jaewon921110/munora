@@ -19,12 +19,14 @@ const quoteId = computed(() => String(route.params.id))
 
 // 지금 화면에 보이는 견적이 이 주소의 견적인가. 저장소는 하나라서 이전 견적이 남아 있을 수 있다.
 const ready = computed(() => store.quote !== null && store.quote.id === quoteId.value && store.doc !== null)
+// 지금 화면이 보여 줄 견적 머리 정보. 다른 견적을 읽는 중이면 null(이전 견적을 보이지 않는다).
+const current = computed(() => (store.quote !== null && store.quote.id === quoteId.value ? store.quote : null))
 // 입력을 잠그는 조건. change()도 같은 조건에서 버린다.
 const locked = computed(() => store.loading || store.repricing || store.readonly || store.state === 'conflict')
 
 // 잠긴 이유 한 줄. 견적·상담·업체 정보가 모두 있을 때만 보인다.
 const reason = computed(() => {
-  const q = store.quote
+  const q = current.value
   const c = store.consult
   const m = session.membership
   if (!store.readonly || q === null || c === null || m === null) return null
@@ -35,7 +37,7 @@ const reason = computed(() => {
 })
 
 const backTo = computed(() =>
-  store.quote !== null ? { name: 'consult', params: { id: store.quote.consultId } } : { name: 'consults' },
+  current.value !== null ? { name: 'consult', params: { id: current.value.consultId } } : { name: 'consults' },
 )
 
 // 저장 상태 글자(상단 바 한 곳). 대기 중인 저장은 '저장 중'으로 본다.
@@ -48,6 +50,8 @@ const statusText = computed(() => {
     case 'saving':
     case 'dirty':
       return UI.quote.status.saving
+    case 'conflict':
+      return UI.quote.status.conflict
     case 'saved':
       return store.savedAt === null ? UI.quote.status.saved : UI.quote.status.savedAt(hhmm(store.savedAt))
     default:
@@ -141,6 +145,13 @@ const selectedProduct = computed<string[]>(() => {
   return id === undefined ? [] : [id]
 })
 
+// 숫자 칸에 숫자가 아닌 글자가 남아 있는 문이 있는지(카드가 알려 준다). 떠나기 전에 확인한다.
+const draftBad = ref<Record<number, boolean>>({})
+const hasDraftError = computed(() => Object.values(draftBad.value).some(Boolean))
+function setDraftBad(index: number, bad: boolean): void {
+  draftBad.value = { ...draftBad.value, [index]: bad }
+}
+
 const canAdd = computed(() => !locked.value && store.input.doors.length < MAX_DOORS)
 
 function openAdd(e: Event): void {
@@ -194,7 +205,7 @@ function onSheetClose(): void {
 
 // 나가기 전에 저장을 보낸다. 저장이 안 되면(실패·충돌·대기 중 오류) 확인한다.
 async function confirmLeave(): Promise<boolean> {
-  if (await store.flush()) return true
+  if ((await store.flush()) && !hasDraftError.value) return true
   return window.confirm(UI.quote.confirmLeave)
 }
 onBeforeRouteLeave(async () => confirmLeave())
@@ -223,7 +234,7 @@ function onOnline(): void {
   if (store.state === 'error') void store.flush()
 }
 function onBeforeUnload(e: BeforeUnloadEvent): void {
-  if (store.state === 'saved') return
+  if (store.state === 'saved' && !hasDraftError.value) return
   e.preventDefault()
   e.returnValue = ''
 }
@@ -252,12 +263,12 @@ onBeforeUnmount(() => {
           {{ UI.quote.back }}
         </RouterLink>
         <span
-          v-if="store.quote !== null"
+          v-if="current !== null"
           class="quote-no"
-        >{{ store.quote.quoteNo }}</span>
+        >{{ current.quoteNo }}</span>
       </div>
       <div
-        v-if="store.quote !== null"
+        v-if="current !== null"
         class="bar-row"
       >
         <p
@@ -307,7 +318,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div
-      v-if="store.state === 'conflict'"
+      v-if="store.state === 'conflict' && current !== null"
       class="alert-box"
     >
       <p
@@ -373,6 +384,7 @@ onBeforeUnmount(() => {
             @move="(dir) => moveAt(i, dir)"
             @open-product="(el) => openProduct(i, el)"
             @flush="store.flush()"
+            @draft="(bad) => setDraftBad(i, bad)"
           />
         </ol>
         <button
@@ -384,19 +396,21 @@ onBeforeUnmount(() => {
         >
           {{ UI.quote.addDoor }}
         </button>
-        <div
-          v-if="undo !== null"
-          class="undo"
-        >
-          <p>{{ UI.quote.removed(undo.index + 1, undo.door.label) }}</p>
-          <button
-            type="button"
-            class="secondary inline"
-            :disabled="locked"
-            @click="restore"
+        <div aria-live="polite">
+          <div
+            v-if="undo !== null"
+            class="undo"
           >
-            {{ UI.quote.undo }}
-          </button>
+            <p>{{ UI.quote.removed(undo.index + 1, undo.door.label) }}</p>
+            <button
+              type="button"
+              class="secondary inline"
+              :disabled="locked"
+              @click="restore"
+            >
+              {{ UI.quote.undo }}
+            </button>
+          </div>
         </div>
       </section>
       <!-- 편집 열: 펼친 문의 편집 칸이 768px 이상에서 여기로 옮겨 온다. 계약 항목·합계도 이 열에 들어간다. -->

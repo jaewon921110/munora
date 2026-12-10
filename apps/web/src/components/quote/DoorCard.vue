@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { QUOTE_LIMITS, type DoorInput, type PriceList, type QtyBasis } from '@munora/pricing'
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import type { DoorInput, PriceList, QtyBasis } from '@munora/pricing'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import PickSheet, { type SheetItem } from './PickSheet.vue'
-import { doorChoices, parseCount, type DoorView } from '../../lib/quote'
+import { doorChoices, parseQtyDraft, parseSizeDraft, type DoorView } from '../../lib/quote'
 import { useMedia } from '../../lib/useMedia'
 import { UI } from '../../messages'
 
@@ -24,6 +24,7 @@ const emit = defineEmits<{
   move: [dir: -1 | 1]
   'open-product': [el: HTMLElement]
   flush: []
+  draft: [bad: boolean]
 }>()
 
 const uid = useId()
@@ -33,21 +34,18 @@ const productName = computed(() => props.doc.products.find((p) => p.id === props
 const fmt = (n: number) => `${n.toLocaleString('ko-KR')}${UI.pricing.unitWon}`
 const selectedFlags = computed(() => props.door.context.flags)
 
-// 숫자 칸 글자. 0은 빈 칸으로 보인다(새 문).
+// 숫자 칸 글자. 0은 빈 칸으로 보인다(새 문, 미입력).
 function numText(n: number): string {
   return n === 0 ? '' : String(n)
 }
 const widthText = ref('')
 const heightText = ref('')
 const qtyDraft = ref<Partial<Record<QtyBasis, string>>>({})
-// 칸을 떠난 적이 있는 칸만 빈 칸을 오류로 본다
-const touched = ref<Record<string, boolean>>({})
 
 function syncDrafts(): void {
   widthText.value = numText(props.door.context.widthMm)
   heightText.value = numText(props.door.context.heightMm)
   qtyDraft.value = {}
-  touched.value = {}
 }
 syncDrafts()
 
@@ -56,13 +54,13 @@ watch(() => props.door, syncDrafts)
 watch(
   () => props.door.context.widthMm,
   (v) => {
-    if (parseCount(widthText.value, QUOTE_LIMITS.maxMm) !== v) widthText.value = numText(v)
+    if (parseSizeDraft(widthText.value) !== v) widthText.value = numText(v)
   },
 )
 watch(
   () => props.door.context.heightMm,
   (v) => {
-    if (parseCount(heightText.value, QUOTE_LIMITS.maxMm) !== v) heightText.value = numText(v)
+    if (parseSizeDraft(heightText.value) !== v) heightText.value = numText(v)
   },
 )
 
@@ -73,19 +71,27 @@ function qtyValue(b: QtyBasis): string {
   return v === undefined ? '' : String(v)
 }
 
-// 숫자 칸 오류: 숫자가 아니거나 상한을 넘는 글자. 빈 칸은 칸을 떠난 뒤에만 오류다(수량의 빈 칸은 유효)
-function countError(key: string, text: string, allowEmpty: boolean): boolean {
-  const t = text.trim()
-  if (parseCount(t, QUOTE_LIMITS.maxMm) !== null) return false
-  if (t === '') return allowEmpty ? false : touched.value[key] === true
-  return true
+// 숫자가 아닌 글자는 오류이고, 그동안 적용된 값(마지막으로 유효했던 값)은 그대로 둔다(R12)
+const widthBad = computed(() => parseSizeDraft(widthText.value) === null)
+const heightBad = computed(() => parseSizeDraft(heightText.value) === null)
+const qtyBad = (b: QtyBasis) => parseQtyDraft(qtyValue(b)) === null
+const widthKept = computed(() => (props.door.context.widthMm === 0 ? UI.quote.noValue : `${props.door.context.widthMm} ${UI.quote.unitMm}`))
+const heightKept = computed(() => (props.door.context.heightMm === 0 ? UI.quote.noValue : `${props.door.context.heightMm} ${UI.quote.unitMm}`))
+function sizeOf(n: number): string {
+  return n === 0 ? UI.quote.noValue : String(n)
 }
-const widthErr = computed(() => countError('w', widthText.value, false))
-const heightErr = computed(() => countError('h', heightText.value, false))
-const qtyErr = (b: QtyBasis) => countError(`q-${b}`, qtyValue(b), true)
+function qtyKept(b: QtyBasis): string {
+  const v = props.door.context.qty[b]
+  return v === undefined ? UI.quote.qtyDefault : String(v)
+}
+
+// 칸 글자 중 하나라도 숫자가 아니면 참. 페이지가 나가기·닫기 확인에 쓴다.
+const draftBad = computed(() => widthBad.value || heightBad.value || choices.value.qtyBases.some((b) => qtyBad(b)))
+watch(draftBad, (bad) => emit('draft', bad), { immediate: true })
+onBeforeUnmount(() => emit('draft', false))
 
 function setSize(key: 'widthMm' | 'heightMm', text: string): void {
-  const n = parseCount(text, QUOTE_LIMITS.maxMm)
+  const n = parseSizeDraft(text)
   if (n === null) return
   emit('edit', (d) => {
     d.context[key] = n
@@ -103,25 +109,19 @@ function onHeight(e: Event): void {
 function onQty(b: QtyBasis, e: Event): void {
   const text = (e.target as HTMLInputElement).value
   qtyDraft.value = { ...qtyDraft.value, [b]: text }
-  const t = text.trim()
-  if (t === '') {
+  const q = parseQtyDraft(text)
+  if (q === null) return
+  if (q === 'clear') {
     // 빈 칸은 키를 지운다(상품 문짝 수를 쓴다)
     emit('edit', (d) => {
       d.context.qty = Object.fromEntries(Object.entries(d.context.qty).filter(([k]) => k !== b)) as typeof d.context.qty
     })
     return
   }
-  const n = parseCount(t, QUOTE_LIMITS.maxMm)
-  if (n === null) return
   emit('edit', (d) => {
-    d.context.qty = { ...d.context.qty, [b]: n }
+    d.context.qty = { ...d.context.qty, [b]: q }
   })
 }
-function onBlurNumber(key: string): void {
-  touched.value = { ...touched.value, [key]: true }
-  emit('flush')
-}
-
 function onLabel(e: Event): void {
   const text = (e.target as HTMLInputElement).value
   emit('edit', (d) => {
@@ -208,8 +208,8 @@ function moveBy(dir: -1 | 1): void {
       :aria-controls="`${uid}-body`"
       @click="emit('toggle')"
     >
-      <span class="title">{{ UI.quote.doorNo(index + 1) }} · {{ door.label || '—' }}</span>
-      <span class="sub">{{ productName }} · {{ door.context.widthMm || '—' }} × {{ door.context.heightMm || '—' }} mm</span>
+      <span class="title">{{ UI.quote.headTitle(index + 1, door.label) }}</span>
+      <span class="sub">{{ productName }} · {{ UI.quote.sizeText(sizeOf(door.context.widthMm), sizeOf(door.context.heightMm)) }} {{ UI.quote.unitMm }}</span>
       <span class="sum">{{ view.result ? fmt(view.result.subtotal) : UI.quote.noPrice }}</span>
     </button>
 
@@ -345,18 +345,18 @@ function moveBy(dir: -1 | 1): void {
                 inputmode="numeric"
                 :value="widthText"
                 :disabled="readonly"
-                :aria-invalid="widthErr ? 'true' : undefined"
-                :aria-describedby="widthErr ? `door-${index}-width-err` : undefined"
+                :aria-invalid="widthBad ? 'true' : undefined"
+                :aria-describedby="widthBad ? `door-${index}-width-err` : undefined"
                 @input="onWidth"
-                @blur="onBlurNumber('w')"
-              ><span class="unit">mm</span>
+                @blur="emit('flush')"
+              ><span class="unit">{{ UI.quote.unitMm }}</span>
             </span>
             <p
-              v-if="widthErr"
+              v-if="widthBad"
               :id="`door-${index}-width-err`"
               class="err"
             >
-              {{ UI.quote.countInvalid }}
+              {{ UI.quote.countInvalidKept(widthKept) }}
             </p>
           </div>
           <div class="field">
@@ -368,18 +368,18 @@ function moveBy(dir: -1 | 1): void {
                 inputmode="numeric"
                 :value="heightText"
                 :disabled="readonly"
-                :aria-invalid="heightErr ? 'true' : undefined"
-                :aria-describedby="heightErr ? `door-${index}-height-err` : undefined"
+                :aria-invalid="heightBad ? 'true' : undefined"
+                :aria-describedby="heightBad ? `door-${index}-height-err` : undefined"
                 @input="onHeight"
-                @blur="onBlurNumber('h')"
-              ><span class="unit">mm</span>
+                @blur="emit('flush')"
+              ><span class="unit">{{ UI.quote.unitMm }}</span>
             </span>
             <p
-              v-if="heightErr"
+              v-if="heightBad"
               :id="`door-${index}-height-err`"
               class="err"
             >
-              {{ UI.quote.countInvalid }}
+              {{ UI.quote.countInvalidKept(heightKept) }}
             </p>
           </div>
         </div>
@@ -396,17 +396,17 @@ function moveBy(dir: -1 | 1): void {
             inputmode="numeric"
             :value="qtyValue(b)"
             :disabled="readonly"
-            :aria-invalid="qtyErr(b) ? 'true' : undefined"
-            :aria-describedby="qtyErr(b) ? `door-${index}-qty-${b}-err` : `door-${index}-qty-${b}-hint`"
+            :aria-invalid="qtyBad(b) ? 'true' : undefined"
+            :aria-describedby="qtyBad(b) ? `door-${index}-qty-${b}-err` : `door-${index}-qty-${b}-hint`"
             @input="onQty(b, $event)"
-            @blur="onBlurNumber(`q-${b}`)"
+            @blur="emit('flush')"
           >
           <p
-            v-if="qtyErr(b)"
+            v-if="qtyBad(b)"
             :id="`door-${index}-qty-${b}-err`"
             class="err"
           >
-            {{ UI.quote.countInvalid }}
+            {{ UI.quote.countInvalidKept(qtyKept(b)) }}
           </p>
           <p
             v-else
@@ -453,7 +453,7 @@ function moveBy(dir: -1 | 1): void {
             type="button"
             class="secondary"
             :aria-disabled="first ? 'true' : undefined"
-            :aria-label="UI.quote.moveUpLabel(door.label || UI.quote.doorNo(index + 1))"
+            :aria-label="UI.quote.moveUpLabel(UI.quote.headTitle(index + 1, door.label))"
             :disabled="readonly"
             @click="moveBy(-1)"
           >
@@ -464,7 +464,7 @@ function moveBy(dir: -1 | 1): void {
             type="button"
             class="secondary"
             :aria-disabled="last ? 'true' : undefined"
-            :aria-label="UI.quote.moveDownLabel(door.label || UI.quote.doorNo(index + 1))"
+            :aria-label="UI.quote.moveDownLabel(UI.quote.headTitle(index + 1, door.label))"
             :disabled="readonly"
             @click="moveBy(1)"
           >

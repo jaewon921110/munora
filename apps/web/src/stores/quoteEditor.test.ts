@@ -464,6 +464,20 @@ describe('useQuoteEditor 자동 저장', () => {
     expect(store.quote?.id).toBe('q2')
   })
 
+  it('다른 견적을 여는 중에는 이전 견적의 화면 상태를 비운다(응답을 기다리는 동안)', async () => {
+    const store = await openQuote()
+    expect(store.quote?.id).toBe('q1')
+    // q2의 견적 행 읽기는 끝나지 않는다
+    h.respond = (call) =>
+      call.table === 'quotes' && eqOf(call, 'id') === 'q2' ? new Promise<Result>(() => {}) : defaultRespond(call)
+    void store.load('q2')
+    await settle()
+    expect(store.loading).toBe(true)
+    expect(store.quote).toBeNull()
+    expect(store.consult).toBeNull()
+    expect(store.doc).toBeNull()
+    expect(store.state).toBe('saved')
+  })
   it('reprice 쓰기가 실패하면 화면 입력과 가격표 버전은 그대로 두고, 이후 저장은 원래 옵션을 보낸다', async () => {
     dbInput = {
       ...dbInput,

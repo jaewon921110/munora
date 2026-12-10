@@ -343,6 +343,8 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     error.value = ''
     await flush()
     if (mine !== epoch || seq !== loadSeq) return
+    // 다른 견적이면 지금 화면의 이전 견적을 먼저 비운다. 새 견적을 읽는 동안 이전 머리 정보·상태가 보이지 않게 한다.
+    if (active !== null && active.head.id !== quoteId) clearView()
     try {
       const q = await supabase.from('quotes').select(QUOTE_COLS).eq('id', quoteId).maybeSingle()
       if (q.error) throw q.error

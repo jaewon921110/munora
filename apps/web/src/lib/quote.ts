@@ -245,3 +245,13 @@ export function parseCount(text: string, max: number): number | null {
   const n = Number(t)
   return Number.isSafeInteger(n) && n <= max ? n : null
 }
+
+// 폭·높이 칸 글자를 mm로 바꾼다. 빈 칸(공백 포함)은 0 = 미입력(R12). 숫자가 아니거나 상한을 넘으면 null.
+export function parseSizeDraft(text: string): number | null {
+  return text.trim() === '' ? 0 : parseCount(text, QUOTE_LIMITS.maxMm)
+}
+
+// 수량 칸 글자. 빈 칸은 'clear'(키를 지워 상품 문짝 수를 쓴다), 숫자가 아니면 null.
+export function parseQtyDraft(text: string): number | 'clear' | null {
+  return text.trim() === '' ? 'clear' : parseCount(text, QUOTE_LIMITS.maxMm)
+}
