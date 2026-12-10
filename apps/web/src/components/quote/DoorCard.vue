@@ -80,6 +80,12 @@ const heightKept = computed(() => (props.door.context.heightMm === 0 ? UI.quote.
 function sizeOf(n: number): string {
   return n === 0 ? UI.quote.noValue : String(n)
 }
+// 0(미입력)이면 '지금 적용된 값' 대신 미입력 문장을 쓴다
+const widthError = computed(() => (props.door.context.widthMm === 0 ? UI.quote.countInvalidEmpty : UI.quote.countInvalidKept(widthKept.value)))
+const heightError = computed(() => (props.door.context.heightMm === 0 ? UI.quote.countInvalidEmpty : UI.quote.countInvalidKept(heightKept.value)))
+function qtyError(b: QtyBasis): string {
+  return UI.quote.countInvalidKept(qtyKept(b))
+}
 function qtyKept(b: QtyBasis): string {
   const v = props.door.context.qty[b]
   return v === undefined ? UI.quote.qtyDefault : String(v)
@@ -211,6 +217,10 @@ function moveBy(dir: -1 | 1): void {
       <span class="title">{{ UI.quote.headTitle(index + 1, door.label) }}</span>
       <span class="sub">{{ productName }} · {{ UI.quote.sizeText(sizeOf(door.context.widthMm), sizeOf(door.context.heightMm)) }} {{ UI.quote.unitMm }}</span>
       <span class="sum">{{ view.result ? fmt(view.result.subtotal) : UI.quote.noPrice }}</span>
+      <span
+        v-if="draftBad"
+        class="draft-hint"
+      >{{ UI.quote.draftInvalidHint }}</span>
     </button>
 
     <!-- 768px 이상은 펼친 편집 칸을 오른쪽 편집 열로 옮긴다(문 목록 열은 머리 줄만 남는다) -->
@@ -356,7 +366,7 @@ function moveBy(dir: -1 | 1): void {
               :id="`door-${index}-width-err`"
               class="err"
             >
-              {{ UI.quote.countInvalidKept(widthKept) }}
+              {{ widthError }}
             </p>
           </div>
           <div class="field">
@@ -379,7 +389,7 @@ function moveBy(dir: -1 | 1): void {
               :id="`door-${index}-height-err`"
               class="err"
             >
-              {{ UI.quote.countInvalidKept(heightKept) }}
+              {{ heightError }}
             </p>
           </div>
         </div>
@@ -406,7 +416,7 @@ function moveBy(dir: -1 | 1): void {
             :id="`door-${index}-qty-${b}-err`"
             class="err"
           >
-            {{ UI.quote.countInvalidKept(qtyKept(b)) }}
+            {{ qtyError(b) }}
           </p>
           <p
             v-else
@@ -536,6 +546,14 @@ function moveBy(dir: -1 | 1): void {
   color: #4a5568;
   font-size: 14px;
   overflow-wrap: anywhere;
+}
+
+.draft-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #b42318;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .sum {

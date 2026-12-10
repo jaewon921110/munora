@@ -189,6 +189,8 @@ export const UI = {
     qtyDefault: '상품 문짝 수',
     // 숫자가 아닌 글자를 쳤을 때: 지금 적용된 값을 함께 알린다
     countInvalidKept: (prev: string) => `숫자만 입력해 주세요. 지금 적용된 값은 ${prev}입니다.`,
+    countInvalidEmpty: '숫자만 입력해 주세요. 아직 입력하지 않은 칸입니다.',
+    draftInvalidHint: '숫자 칸을 확인해 주세요',
     headTitle: (n: number, label: string) => (label.trim() === '' ? `문 ${n}` : `문 ${n} · ${label}`),
     sizeText: (w: string, h: string) => `${w} × ${h}`,
     emptyDoors: '문을 추가해 견적을 시작하세요.',
