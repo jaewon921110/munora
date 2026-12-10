@@ -110,6 +110,16 @@ let dbStatus = 'draft'
 let dbInput: QuoteInput
 let dbCosts: Costs | null = null
 let dbVersion = 1
+let dbPriceList = 'v1'
+
+// 객체 키 순서만 뒤집는다(jsonb는 키 순서를 보존하지 않으므로 서버가 이렇게 돌려줄 수 있다)
+function reverseKeys(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(reverseKeys)
+  if (v !== null && typeof v === 'object') {
+    return Object.fromEntries(Object.keys(v).reverse().map((k) => [k, reverseKeys((v as Record<string, unknown>)[k])]))
+  }
+  return v
+}
 
 function makeDoor(productId: string, options: Record<string, string[]>, label: string) {
   return { label, productId, options, context: { widthMm: 1200, heightMm: 2300, qty: {}, flags: [] } }
@@ -122,7 +132,7 @@ function quoteRow(id: string) {
     consult_id: 'c1',
     status: dbStatus,
     version: dbVersion,
-    price_list_version_id: 'v1',
+    price_list_version_id: dbPriceList,
     input: dbInput,
   }
 }
@@ -193,6 +203,7 @@ beforeEach(() => {
   dbStatus = 'draft'
   dbCosts = null
   dbVersion = 1
+  dbPriceList = 'v1'
   dbInput = {
     doors: [makeDoor('p1', { color: ['c1'] }, '현관'), makeDoor('p2', { color: ['c1'] }, '거실')],
     areaId: 'r1',
@@ -617,5 +628,143 @@ describe('useQuoteEditor 자동 저장', () => {
     })
     expect(await store.flush()).toBe(false)
     expect(store.state).toBe('conflict')
+  })
+
+  it('원가 쓰기(update) 중 사용자가 바뀌면 원가 행을 새로 넣지 않는다', async () => {
+    const store = await openQuote()
+    let release!: (r: Result) => void
+    h.respond = (call) =>
+      call.table === 'quote_costs' && has(call, 'update') ? new Promise<Result>((r) => (release = r)) : defaultRespond(call)
+    store.change((_i, c) => {
+      c[0] = 5000
+    })
+    const job = store.flush()
+    await settle()
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    release({ data: [], error: null })
+    expect(await job).toBe(false)
+    expect(h.calls.filter((c) => c.table === 'quote_costs' && has(c, 'insert'))).toHaveLength(0)
+  })
+
+  it('앞선 저장이 진행 중일 때 사용자가 바뀌면 뒤에 기다리던 저장을 보내지 않는다', async () => {
+    const store = await openQuote()
+    let release!: (r: Result) => void
+    h.respond = (call) =>
+      call.table === 'quotes' && has(call, 'update') ? new Promise<Result>((r) => (release = r)) : defaultRespond(call)
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    const first = store.flush()
+    await settle()
+    store.change((i) => {
+      i.discountPct = 4
+    })
+    const queued = store.flush()
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    release({ data: [{ version: 2 }], error: null })
+    await first
+    expect(await queued).toBe(false)
+    expect(updates('quotes')).toHaveLength(1)
+    expect(store.quote).toBeNull()
+  })
+
+  it('저장 응답이 유실돼 서버가 키 순서만 다르게 돌려줘도 같은 내용으로 보고 재시도가 saved로 끝난다', async () => {
+    dbInput = {
+      ...dbInput,
+      doors: [makeDoor('p1', { color: ['c1'], extra: ['x1'] }, '현관'), makeDoor('p2', { color: ['c1'] }, '거실')],
+    }
+    const store = await openQuote()
+    let first = true
+    h.respond = (call) => {
+      if (call.table === 'quotes' && has(call, 'update')) {
+        if (first) {
+          first = false
+          dbVersion = 2
+          dbInput = reverseKeys((payloadOf(call) as { input: QuoteInput }).input) as QuoteInput
+          return { data: null, error: { message: 'lost' } }
+        }
+        return { data: [], error: null }
+      }
+      return defaultRespond(call)
+    }
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    expect(await store.flush()).toBe(false)
+    expect(await store.flush()).toBe(true)
+    expect(store.state).toBe('saved')
+  })
+
+  it('저장 0행이고 입력은 같아도 서버 가격표가 다르면 충돌이다', async () => {
+    const store = await openQuote()
+    h.respond = (call) => {
+      if (call.table === 'quotes' && has(call, 'update')) return { data: [], error: null }
+      return defaultRespond(call)
+    }
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    // 다른 사람이 같은 입력으로 가격표만 새로 바꿔 저장했다
+    dbVersion = 2
+    dbPriceList = 'v2'
+    dbInput = { ...dbInput, discountPct: 3 }
+    expect(await store.flush()).toBe(false)
+    expect(store.state).toBe('conflict')
+  })
+
+  it('reprice 0행이고 서버 가격표가 다르면 충돌이다', async () => {
+    dbInput = {
+      ...dbInput,
+      doors: [makeDoor('p1', { color: ['c1'], extra: ['x1'] }, '현관'), makeDoor('p2', { color: ['c1'] }, '거실')],
+    }
+    h.rpcRespond = (name) => {
+      if (name === 'price_list_version_for_quote') return { data: { id: 'v1', seq: 1, doc: FX }, error: null }
+      if (name === 'price_list_current') return { data: { id: 'v2', seq: 2, doc: LATEST }, error: null }
+      return { data: null, error: null }
+    }
+    const store = await openQuote()
+    h.respond = (call) => {
+      if (call.table === 'quotes' && has(call, 'update')) {
+        // 서버에는 다른 사람이 v3 가격표로 바꿔 둔 견적이 있다
+        dbVersion = 2
+        dbPriceList = 'v3'
+        return { data: [], error: null }
+      }
+      return defaultRespond(call)
+    }
+    expect(await store.reprice()).toEqual([])
+    expect(store.state).toBe('conflict')
+  })
+
+  it('reprice 응답이 유실돼 서버에는 적용됐으면 재시도가 충돌 없이 끝난다', async () => {
+    dbInput = {
+      ...dbInput,
+      doors: [makeDoor('p1', { color: ['c1'], extra: ['x1'] }, '현관'), makeDoor('p2', { color: ['c1'] }, '거실')],
+    }
+    h.rpcRespond = (name) => {
+      if (name === 'price_list_version_for_quote') return { data: { id: 'v1', seq: 1, doc: FX }, error: null }
+      if (name === 'price_list_current') return { data: { id: 'v2', seq: 2, doc: LATEST }, error: null }
+      return { data: null, error: null }
+    }
+    const store = await openQuote()
+    let first = true
+    h.respond = (call) => {
+      const isReprice = call.table === 'quotes' && has(call, 'update') && 'price_list_version_id' in (payloadOf(call) as object)
+      if (isReprice) {
+        if (first) {
+          first = false
+          dbVersion = 2
+          dbPriceList = 'v2'
+          dbInput = (payloadOf(call) as { input: QuoteInput }).input
+          return { data: null, error: { message: 'lost' } }
+        }
+        return { data: [], error: null }
+      }
+      return defaultRespond(call)
+    }
+    expect(await store.reprice()).toEqual([])
+    expect(await store.reprice()).toEqual([0])
+    expect(store.state).not.toBe('conflict')
+    expect(store.quote?.priceListVersionId).toBe('v2')
   })
 })

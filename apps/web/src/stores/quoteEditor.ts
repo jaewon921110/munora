@@ -81,11 +81,22 @@ function canon(v: unknown): string {
 }
 
 // 서버에 지금 저장된 버전과 입력(원가 제외, 같은 모양으로 맞춤)
-async function readStored(quoteId: string): Promise<{ version: number; input: QuoteInput } | null> {
-  const res = await supabase.from('quotes').select('version, input').eq('id', quoteId).maybeSingle()
+async function readStored(
+  quoteId: string,
+): Promise<{ version: number; input: QuoteInput; priceListVersionId: string } | null> {
+  const res = await supabase.from('quotes').select('version, input, price_list_version_id').eq('id', quoteId).maybeSingle()
   if (res.error) throw res.error
-  const row = res.data as { version: number; input: unknown } | null
-  return row === null ? null : { version: row.version, input: stripCost(toInput(row.input)) }
+  const row = res.data as { version: number; input: unknown; price_list_version_id: string } | null
+  return row === null
+    ? null
+    : { version: row.version, input: stripCost(toInput(row.input)), priceListVersionId: row.price_list_version_id }
+}
+
+// 0행 뒤 확인: 서버의 입력과 가격표가 우리가 보내려던 것과 같으면 우리 쓰기가 먼저 된 것이므로 그 버전을 돌려준다. 아니면 null(충돌).
+async function matchStored(quoteId: string, snap: QuoteInput, priceListVersionId: string): Promise<number | null> {
+  const stored = await readStored(quoteId)
+  if (stored === null || stored.priceListVersionId !== priceListVersionId) return null
+  return canon(stored.input) === canon(snap) ? stored.version : null
 }
 
 function notFound(): Error {
@@ -93,12 +104,15 @@ function notFound(): Error {
 }
 
 // 원가 행을 쓴다. 행이 없으면(갱신 0행) 새로 넣는다. upsert는 권한이 없어 쓰지 않는다.
-async function writeCosts(quoteId: string, custom: Costs): Promise<void> {
+// 갱신과 넣기 사이에 alive()가 거짓이면(사용자·업체가 바뀌었으면) 넣지 않는다. 넣었으면 true.
+async function writeCosts(quoteId: string, custom: Costs, alive: () => boolean): Promise<boolean> {
   const res = await supabase.from('quote_costs').update({ custom }).eq('quote_id', quoteId).select('quote_id')
   if (res.error) throw res.error
-  if (((res.data ?? []) as unknown[]).length > 0) return
+  if (((res.data ?? []) as unknown[]).length > 0) return true
+  if (!alive()) return false
   const ins = await supabase.from('quote_costs').insert({ quote_id: quoteId, custom })
   if (ins.error) throw ins.error
+  return true
 }
 
 export const useQuoteEditor = defineStore('quoteEditor', () => {
@@ -245,6 +259,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         if (active === rec) state.value = 'saving'
 
         if (inputDirty) {
+          if (mine !== epoch) return false
           const res = await supabase
             .from('quotes')
             .update({ input: snap })
@@ -260,13 +275,13 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
             // 0행: 다른 사람이 고쳤거나, 우리 저장이 서버에는 됐는데 응답이 유실됐을 수 있다.
             // 지금 저장된 내용이 보내려던 내용과 같으면 우리 저장으로 보고 그 버전을 이어 쓴다.
             if (mine !== epoch) return false
-            const stored = await readStored(rec.head.id)
+            const matched = await matchStored(rec.head.id, snap, rec.head.priceListVersionId)
             if (mine !== epoch) return false
-            if (stored === null || canon(stored.input) !== canon(snap)) {
+            if (matched === null) {
               markConflict(rec)
               return false
             }
-            version = stored.version
+            version = matched
           }
           rec.savedJson = json
           rec.savedCustom = custom
@@ -277,7 +292,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
 
         if (costsDirty) {
           if (mine !== epoch) return false
-          await writeCosts(rec.head.id, costsNow)
+          if (!(await writeCosts(rec.head.id, costsNow, () => mine === epoch))) return false
           rec.savedCosts = costsNow
           wrote = true
         }
@@ -432,16 +447,25 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         if (up.error) throw up.error
         if (mine !== epoch || rec !== active) return []
         const rows = (up.data ?? []) as { version: number }[]
-        if (rows.length === 0) {
-          markConflict(rec)
-          return []
+        let version: number
+        if (rows.length > 0) {
+          version = rows[0].version
+        } else {
+          // 0행: 응답이 유실됐을 수 있다. 서버의 입력과 가격표가 이 쓰기와 같으면 우리 쓰기로 보고 이어 간다.
+          const matched = await matchStored(rec.head.id, snap, next.id)
+          if (mine !== epoch || rec !== active) return []
+          if (matched === null) {
+            markConflict(rec)
+            return []
+          }
+          version = matched
         }
         rec.input = nextInput
         input.value = nextInput
         rec.savedJson = json
         rec.savedCustom = custom
         rec.doc = latest
-        patchHead(rec, { version: rows[0].version, priceListVersionId: next.id })
+        patchHead(rec, { version, priceListVersionId: next.id })
         doc.value = latest
         savedAt.value = new Date()
         await saveRec(rec, mine)
