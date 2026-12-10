@@ -252,30 +252,43 @@ export const useConsults = defineStore('consults', () => {
     }
   }
 
+  // 같은 종류의 읽기가 겹치면 가장 나중에 시작한 호출만 상태를 쓴다(늦게 온 이전 응답은 버린다).
+  let listSeq = 0
+  let openSeq = 0
+
   async function loadList(): Promise<void> {
     const mine = epoch
+    const seq = ++listSeq
+    const newest = () => mine === epoch && seq === listSeq
     loading.value = true
     error.value = ''
     try {
       const [rows, mem] = await Promise.all([readAllConsults(), readMembers()])
-      if (mine !== epoch) return
+      if (!newest()) return
       list.value = rows
       members.value = mem
     } catch (e) {
-      if (mine === epoch) error.value = messageFor(e)
+      if (newest()) error.value = messageFor(e)
     } finally {
-      if (mine === epoch) loading.value = false
+      if (newest()) loading.value = false
     }
   }
 
   async function open(id: string): Promise<void> {
     const mine = epoch
+    const seq = ++openSeq
+    const newest = () => mine === epoch && seq === openSeq
+    // 다른 상담을 여는 동안에는 이전 상담을 비워, 새 상담을 읽는 중에 이전 상담을 고치지 못하게 한다
+    if (current.value !== null && current.value.id !== id) {
+      current.value = null
+      quotes.value = []
+    }
     loading.value = true
     error.value = ''
     try {
       const res = await supabase.from('consults').select(CONSULT_COLS).eq('id', id).maybeSingle()
       if (res.error) throw res.error
-      if (mine !== epoch) return
+      if (!newest()) return
       if (res.data === null) {
         current.value = null
         quotes.value = []
@@ -284,14 +297,14 @@ export const useConsults = defineStore('consults', () => {
       }
       const consult = toConsult(res.data as ConsultRow)
       const [qs, mem] = await Promise.all([readQuotes(consult), readMembers()])
-      if (mine !== epoch) return
+      if (!newest()) return
       current.value = consult
       quotes.value = qs
       members.value = mem
     } catch (e) {
-      if (mine === epoch) error.value = messageFor(e)
+      if (newest()) error.value = messageFor(e)
     } finally {
-      if (mine === epoch) loading.value = false
+      if (newest()) loading.value = false
     }
   }
 

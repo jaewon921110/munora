@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
   // 순서 확인용 기록: 표 읽기·쓰기와 RPC를 호출된 순서대로 남긴다
   log: [] as string[],
   // 표 응답을 정한다(기본은 빈 응답)
-  respond: (() => ({ data: null, error: null })) as (call: { table: string; ops: { name: string; args: unknown[] }[] }) => Result,
+  respond: (() => ({ data: null, error: null })) as (call: { table: string; ops: { name: string; args: unknown[] }[] }) => Result | Promise<Result>,
   // RPC 응답을 정한다
   rpcRespond: (() => ({ data: null, error: null })) as (name: string, args: unknown) => Result,
 }))
@@ -354,6 +354,84 @@ describe('useConsults', () => {
       { userId: 'u1', name: '김사장' },
       { userId: 'u2', name: '이름 미등록 · 영업팀' },
     ])
+  })
+
+  it('늦게 도착한 이전 상담 응답은 나중에 연 상담을 덮지 못한다', async () => {
+    signIn()
+    const store = useConsults()
+    let releaseA!: (v: Result) => void
+    const pendingA = new Promise<Result>((resolve) => {
+      releaseA = resolve
+    })
+    h.respond = (call) => {
+      if (call.ops.some((o) => o.name === 'maybeSingle')) {
+        if (call.ops.find((o) => o.name === 'eq')?.args[1] === 'c1') return pendingA
+        return { data: { ...CONSULT_ROW, id: 'c2' }, error: null }
+      }
+      return { data: [], error: null }
+    }
+
+    const first = store.open('c1')
+    await store.open('c2')
+    releaseA({ data: { ...CONSULT_ROW, id: 'c1' }, error: null })
+    await first
+
+    expect(store.current?.id).toBe('c2')
+    expect(store.loading).toBe(false)
+  })
+
+  it('다른 상담을 여는 동안에는 이전 상담을 비워 편집하지 못하게 한다', async () => {
+    signIn()
+    const store = useConsults()
+    let releaseB!: (v: Result) => void
+    const pendingB = new Promise<Result>((resolve) => {
+      releaseB = resolve
+    })
+    h.respond = (call) => {
+      if (call.ops.some((o) => o.name === 'maybeSingle')) {
+        if (call.ops.find((o) => o.name === 'eq')?.args[1] === 'c2') return pendingB
+        return { data: CONSULT_ROW, error: null }
+      }
+      return { data: [], error: null }
+    }
+    await store.open('c1')
+    expect(store.current?.id).toBe('c1')
+
+    const second = store.open('c2')
+
+    expect(store.current).toBeNull()
+    expect(store.quotes).toEqual([])
+    expect(store.loading).toBe(true)
+    releaseB({ data: { ...CONSULT_ROW, id: 'c2' }, error: null })
+    await second
+    expect(store.current?.id).toBe('c2')
+  })
+
+  it('늦게 도착한 이전 목록 응답은 나중 목록을 덮지 못한다', async () => {
+    signIn()
+    const store = useConsults()
+    let releaseA!: (v: Result) => void
+    const pendingA = new Promise<Result>((resolve) => {
+      releaseA = resolve
+    })
+    let first = true
+    h.respond = (call) => {
+      if (call.table !== 'consults') return { data: [], error: null }
+      if (first) {
+        first = false
+        return pendingA
+      }
+      const from = Number(call.ops.find((o) => o.name === 'range')?.args[0] ?? 0)
+      return { data: from === 0 ? [{ ...CONSULT_ROW, id: 'b' }] : [], error: null }
+    }
+
+    const a = store.loadList()
+    await store.loadList()
+    releaseA({ data: [{ ...CONSULT_ROW, id: 'a' }], error: null })
+    await a
+
+    expect(store.list.map((c) => c.id)).toEqual(['b'])
+    expect(store.loading).toBe(false)
   })
 
   it('사용자가 바뀌면 이전 상태를 비운다', async () => {
