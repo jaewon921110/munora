@@ -458,7 +458,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div
-      v-if="ready && priceChanged.length > 0"
+      v-if="ready && priceChanged.length > 0 && !customer"
       class="reprice-done"
       aria-live="polite"
     >

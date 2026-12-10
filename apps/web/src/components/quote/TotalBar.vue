@@ -32,6 +32,11 @@ function toggle(): void {
 function close(): void {
   manual.value = false
 }
+// 첫 문제 버튼을 누르면 휴대폰에서는 패널을 접는다(펼친 패널이 문의 위치 칸을 가리지 않게)
+function onProblem(): void {
+  if (!wide.value) manual.value = false
+  emit('problem')
+}
 
 const fmt = (n: number) => `${n.toLocaleString('ko-KR')}${UI.pricing.unitWon}`
 const total = computed(() => props.view.total)
@@ -119,7 +124,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
             v-for="row in doorRows"
             :key="row.key"
           >
-            <dt>{{ row.label }} {{ UI.quote.total.subtotal }}</dt>
+            <dt>{{ row.label }} ({{ UI.quote.subtotal }})</dt>
             <dd>{{ fmt(row.amount) }}</dd>
           </template>
           <template
@@ -177,7 +182,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
           v-if="problem !== null"
           type="button"
           class="problem"
-          @click="emit('problem')"
+          @click="onProblem"
         >
           {{ problem.message }}
         </button>
@@ -185,7 +190,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
           v-else-if="total === null"
           class="cost"
         >
-          {{ UI.quote.total.noProblemHint }}
+          {{ UI.quote.emptyDoors }}
         </p>
       </template>
 

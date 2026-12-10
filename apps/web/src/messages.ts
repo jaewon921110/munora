@@ -272,7 +272,6 @@ export const UI = {
     },
     total: {
       title: '합계',
-      subtotal: '문별 소계',
       areaFee: '출장비',
       customSum: '직접 입력',
       discount: (pct: number) => `할인 (${pct}%)`,
@@ -288,7 +287,6 @@ export const UI = {
       warnCostEstimated: (n: number) => `⚠ 원가 ${n}줄을 추정했습니다.`,
       warnDiscountOver: '⚠ 할인율이 기준을 넘었습니다.',
       warnDiscountExceeds: (n: number) => `⚠ 할인이 금액을 넘어 ${n}개 문이 0원이 되었습니다.`,
-      noProblemHint: '문제를 고치면 합계가 나옵니다.',
     },
     reprice: {
       offer: '새 가격표가 있습니다 · 최신 가격으로 다시 계산',

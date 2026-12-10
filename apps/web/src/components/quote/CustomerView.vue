@@ -107,6 +107,17 @@ h3 {
   line-height: 1.3;
 }
 
+/* 휴대폰: 아래 고정 합계 띠가 서명 이유 문장까지 덮으므로 여백을 더 둔다 */
+.customer {
+  padding-bottom: 48px;
+}
+
+@media (min-width: 768px) {
+  .customer {
+    padding-bottom: 0;
+  }
+}
+
 .doors {
   list-style: none;
   margin: 0 0 24px;
