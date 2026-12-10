@@ -13,7 +13,7 @@ export type Costs = (number | null)[]
 const QTY_KEYS: QtyBasis[] = ['leaves', 'handle_leaves', 'panes']
 
 export interface Issue {
-  code: 'label' | 'product' | 'width' | 'height' | 'required' | 'option' | 'custom' | 'area' | 'engine'
+  code: 'label' | 'product' | 'width' | 'height' | 'required' | 'option' | 'custom' | 'area' | 'limit' | 'engine'
   message: string
   groupId?: string
 }
@@ -133,9 +133,12 @@ function engineIssue(doc: PriceList, error: unknown): Issue {
         const name = doc.groups.find((g) => g.id === error.detail)?.name ?? ''
         return { code: 'required', groupId: error.detail ?? '', message: UI.quote.issues.required(name) }
       }
+      case 'too_many_options': {
+        const name = doc.groups.find((g) => g.id === error.detail)?.name ?? ''
+        return { code: 'option', groupId: error.detail ?? '', message: UI.quote.issues.tooMany(name) }
+      }
       case 'unknown_option':
       case 'option_not_allowed':
-      case 'too_many_options':
         return { code: 'option', message: UI.quote.issues.option }
     }
   }
@@ -174,6 +177,12 @@ function doorView(doc: PriceList, d: DoorInput): DoorView {
 export function quoteView(doc: PriceList, input: QuoteInput, costs: Costs): QuoteView {
   const doors = input.doors.map((d) => doorView(doc, d))
   const issues: Issue[] = []
+  if (input.doors.length > QUOTE_LIMITS.maxDoors) {
+    issues.push({ code: 'limit', message: UI.quote.issues.limit.doors(QUOTE_LIMITS.maxDoors) })
+  }
+  if (input.custom.length > QUOTE_LIMITS.maxCustom) {
+    issues.push({ code: 'limit', message: UI.quote.issues.limit.custom(QUOTE_LIMITS.maxCustom) })
+  }
   const customBad = input.custom.some((c) => {
     const name = c.name.trim()
     return name.length === 0 || name.length > QUOTE_LIMITS.customNameMax || !Number.isInteger(c.qty) || c.qty < 1

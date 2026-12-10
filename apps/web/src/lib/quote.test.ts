@@ -121,6 +121,28 @@ describe('quoteView', () => {
     expect(view.issues).toEqual([expect.objectContaining({ code: 'custom' })])
     expect(view.total).toBeNull()
   })
+
+  it('단일 선택 그룹에서 두 개를 고르면 옵션 문제(한 개만 고를 수 있다는 문구)이다', () => {
+    const view = quoteView(fx, { ...base, doors: [makeDoor('p1', { color: ['c1', 'c2'] })] }, [])
+    expect(view.doors[0].issues).toEqual([
+      { code: 'option', groupId: 'color', message: '색상 옵션은 한 개만 고를 수 있습니다.' },
+    ])
+    expect(view.total).toBeNull()
+  })
+
+  it('문이 31개면 상한 문제이고 계산 오류가 아니며 합계가 없다', () => {
+    const doors = Array.from({ length: 31 }, () => makeDoor())
+    const view = quoteView(fx, { ...base, doors }, [])
+    expect(view.issues).toEqual([{ code: 'limit', message: '문은 30개까지 넣을 수 있습니다.' }])
+    expect(view.total).toBeNull()
+  })
+
+  it('직접 입력이 31개면 상한 문제이고 합계가 없다', () => {
+    const custom = Array.from({ length: 31 }, () => ({ name: '보강', qty: 1, price: 1000 }))
+    const view = quoteView(fx, { ...base, custom }, [])
+    expect(view.issues).toEqual([{ code: 'limit', message: '직접 입력 항목은 30개까지 넣을 수 있습니다.' }])
+    expect(view.total).toBeNull()
+  })
 })
 
 describe('stripCost', () => {

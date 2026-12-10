@@ -121,6 +121,11 @@ export const UI = {
       product: '가격표에 없는 상품입니다. 상품을 다시 골라 주세요.',
       required: (name: string) => `${name} 옵션을 하나 이상 골라 주세요.`,
       option: '고른 옵션을 이 상품에서 쓸 수 없습니다. 옵션을 다시 골라 주세요.',
+      tooMany: (name: string) => `${name} 옵션은 한 개만 고를 수 있습니다.`,
+      limit: {
+        doors: (max: number) => `문은 ${max}개까지 넣을 수 있습니다.`,
+        custom: (max: number) => `직접 입력 항목은 ${max}개까지 넣을 수 있습니다.`,
+      },
       custom: '직접 입력 항목은 이름(1~60자)과 수량(1 이상)을 채워 주세요.',
       area: '가격표에 없는 출장 지역입니다. 지역을 다시 골라 주세요.',
       engine: '금액을 계산하지 못했습니다. 입력을 확인해 주세요.',
