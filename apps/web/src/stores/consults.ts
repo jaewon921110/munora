@@ -1,0 +1,445 @@
+import type { PriceList } from '@munora/pricing'
+import type { Role } from '@munora/schema'
+import { defineStore } from 'pinia'
+import { ref, watch } from 'vue'
+import { emptyInput, quoteView, toInput } from '../lib/quote'
+import { supabase } from '../lib/supabase'
+import { ERROR_MESSAGES, ROLE_LABELS, UI, messageFor } from '../messages'
+import { useSession } from './session'
+
+export interface Consult {
+  id: string
+  customerName: string
+  customerPhone: string
+  siteAddress: string
+  memo: string
+  assigneeId: string | null
+  createdBy: string
+  status: 'open' | 'signed' | 'closed'
+  signedQuoteId: string | null
+  version: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type ConsultFields = Pick<Consult, 'customerName' | 'customerPhone' | 'siteAddress' | 'memo' | 'assigneeId'>
+
+export interface QuoteRow {
+  id: string
+  quoteNo: string
+  status: string
+  total: number | null
+  replaced: boolean
+  createdAt: string
+}
+
+export interface Member {
+  userId: string
+  name: string
+}
+
+// 상담 표 행(snake_case). 견적 편집 스토어도 같은 열 목록을 쓴다.
+export interface ConsultRow {
+  id: string
+  customer_name: string
+  customer_phone: string
+  site_address: string
+  memo: string
+  assignee_id: string | null
+  created_by: string
+  status: string
+  signed_quote_id: string | null
+  version: number
+  created_at: string
+  updated_at: string
+}
+
+export const CONSULT_COLS =
+  'id, customer_name, customer_phone, site_address, memo, assignee_id, created_by, status, signed_quote_id, version, created_at, updated_at'
+
+export function toConsult(row: ConsultRow): Consult {
+  return {
+    id: row.id,
+    customerName: row.customer_name,
+    customerPhone: row.customer_phone,
+    siteAddress: row.site_address,
+    memo: row.memo,
+    assigneeId: row.assignee_id,
+    createdBy: row.created_by,
+    status: row.status as Consult['status'],
+    signedQuoteId: row.signed_quote_id,
+    version: row.version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+interface QuoteDbRow {
+  id: string
+  quote_no: string
+  status: string
+  input: unknown
+  price_list_version_id: string
+  created_at: string
+}
+
+interface VersionRpc {
+  id: string
+  seq: number
+  doc: PriceList
+}
+
+// 입력 칸 값을 표 열 이름으로 바꾼다. 상태·번호·작성자 열은 서버가 정하므로 여기 없다.
+function toDbFields(v: ConsultFields) {
+  return {
+    customer_name: v.customerName,
+    customer_phone: v.customerPhone,
+    site_address: v.siteAddress,
+    memo: v.memo,
+    assignee_id: v.assigneeId,
+  }
+}
+
+// 상담 목록 검색: 이름·주소는 부분 일치(대소문자 무시), 연락처는 하이픈을 빼고 맞춘다. 상태가 ''이면 전부.
+export function matchConsult(c: Consult, query: string, status: '' | Consult['status']): boolean {
+  if (status !== '' && c.status !== status) return false
+  const q = query.trim().toLowerCase()
+  if (q === '') return true
+  if (c.customerName.toLowerCase().includes(q) || c.siteAddress.toLowerCase().includes(q)) return true
+  const digits = q.replace(/-/g, '')
+  return digits !== '' && c.customerPhone.replace(/-/g, '').includes(digits)
+}
+
+export const useConsults = defineStore('consults', () => {
+  const session = useSession()
+  const list = ref<Consult[]>([])
+  const current = ref<Consult | null>(null)
+  const quotes = ref<QuoteRow[]>([])
+  const members = ref<Member[]>([])
+  const loading = ref(false)
+  const error = ref('')
+  // 사용자나 업체가 바뀔 때마다 올라간다. 바뀌기 전에 시작한 읽기는 상태를 건드리지 못한다(pricing 스토어와 같은 방식).
+  let epoch = 0
+  // 마지막으로 본 업체. 일시적인 undefined는 업체 변경이 아니므로 무시한다.
+  let tenantSeen: string | null = session.membership?.tenantId ?? null
+
+  function reset(): void {
+    epoch += 1
+    list.value = []
+    current.value = null
+    quotes.value = []
+    members.value = []
+    loading.value = false
+    error.value = ''
+  }
+
+  watch(
+    () => session.user?.id,
+    () => {
+      tenantSeen = null
+      reset()
+    },
+    { flush: 'sync' },
+  )
+
+  watch(
+    () => session.membership?.tenantId,
+    (tenant) => {
+      if (tenant === undefined) return
+      if (tenantSeen !== null && tenant !== tenantSeen) reset()
+      tenantSeen = tenant
+    },
+    { flush: 'sync' },
+  )
+
+  // 상담 목록을 끝까지 읽는다. 서버 max_rows가 1000보다 작을 수 있으므로 빈 응답이 올 때까지 받은 행 수만큼 민다.
+  async function readAllConsults(): Promise<Consult[]> {
+    const rows: ConsultRow[] = []
+    let from = 0
+    for (;;) {
+      const res = await supabase
+        .from('consults')
+        .select(CONSULT_COLS)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, from + 999)
+      if (res.error) throw res.error
+      const page = (res.data ?? []) as ConsultRow[]
+      if (page.length === 0) break
+      rows.push(...page)
+      from += page.length
+    }
+    return rows.map(toConsult)
+  }
+
+  // 구성원 전원과 이름. 두 표 사이에 외래키가 없어 embed 대신 따로 읽어 합친다.
+  async function readMembers(): Promise<Member[]> {
+    const m = await supabase.from('memberships').select('user_id, role')
+    if (m.error) throw m.error
+    const rows = (m.data ?? []) as { user_id: string; role: Role }[]
+    if (rows.length === 0) return []
+    const p = await supabase.from('profiles').select('id, display_name').in(
+      'id',
+      rows.map((r) => r.user_id),
+    )
+    if (p.error) throw p.error
+    const names = new Map(((p.data ?? []) as { id: string; display_name: string | null }[]).map((r) => [r.id, r.display_name?.trim() ?? '']))
+    return rows.map((r) => {
+      const name = names.get(r.user_id) ?? ''
+      return { userId: r.user_id, name: name === '' ? UI.consults.unnamed(ROLE_LABELS[r.role]) : name }
+    })
+  }
+
+  // 견적안 목록과 합계. 서명본은 저장된 합계를, 나머지는 가격표 버전별로 한 번만 읽어 다시 계산한다.
+  async function readQuotes(consult: Consult): Promise<QuoteRow[]> {
+    const res = await supabase
+      .from('quotes')
+      .select('id, quote_no, status, input, price_list_version_id, created_at')
+      .eq('consult_id', consult.id)
+      .order('created_at', { ascending: true })
+    if (res.error) throw res.error
+    const rows = (res.data ?? []) as QuoteDbRow[]
+    if (rows.length === 0) return []
+
+    const signedIds = rows.filter((r) => r.status === 'signed').map((r) => r.id)
+    const signedTotal = new Map<string, number | null>()
+    if (signedIds.length > 0) {
+      const s = await supabase.from('quote_signatures').select('quote_id, total:snapshot->result->total').in('quote_id', signedIds)
+      if (s.error) throw s.error
+      for (const r of (s.data ?? []) as { quote_id: string; total: unknown }[]) {
+        signedTotal.set(r.quote_id, typeof r.total === 'number' ? r.total : null)
+      }
+    }
+
+    // 초안: 가격표 버전마다 대표 견적안 하나로 읽는다(고정 버전 읽기는 견적안 id를 받는다)
+    const docs = new Map<string, PriceList>()
+    for (const r of rows) {
+      if (r.status === 'signed' || docs.has(r.price_list_version_id)) continue
+      const v = await supabase.rpc('price_list_version_for_quote', { p_quote_id: r.id })
+      if (v.error) throw v.error
+      const doc = (v.data as VersionRpc | null)?.doc
+      // 가격표를 못 찾으면 not_found로 알린다(messageFor가 code로 안내 문구를 고른다)
+      if (doc === undefined) throw Object.assign(new Error('not_found'), { code: 'not_found' })
+      docs.set(r.price_list_version_id, doc)
+    }
+
+    return rows.map((r) => {
+      const signed = r.status === 'signed'
+      const doc = docs.get(r.price_list_version_id)
+      const total = signed
+        ? (signedTotal.get(r.id) ?? null)
+        : doc
+          ? (quoteView(doc, toInput(r.input), []).total?.total ?? null)
+          : null
+      return {
+        id: r.id,
+        quoteNo: r.quote_no,
+        status: r.status,
+        total,
+        replaced: signed && r.id !== consult.signedQuoteId,
+        createdAt: r.created_at,
+      }
+    })
+  }
+
+  // 견적안 목록만 다시 읽는다. 실패하면 오류 문구를 남기고 끝낸다(부른 쪽은 이미 쓰기가 끝났다).
+  async function refreshQuotes(consult: Consult, mine: number): Promise<void> {
+    try {
+      const rows = await readQuotes(consult)
+      if (mine === epoch && current.value?.id === consult.id) quotes.value = rows
+    } catch (e) {
+      if (mine === epoch) error.value = messageFor(e)
+    }
+  }
+
+  async function loadList(): Promise<void> {
+    const mine = epoch
+    loading.value = true
+    error.value = ''
+    try {
+      const [rows, mem] = await Promise.all([readAllConsults(), readMembers()])
+      if (mine !== epoch) return
+      list.value = rows
+      members.value = mem
+    } catch (e) {
+      if (mine === epoch) error.value = messageFor(e)
+    } finally {
+      if (mine === epoch) loading.value = false
+    }
+  }
+
+  async function open(id: string): Promise<void> {
+    const mine = epoch
+    loading.value = true
+    error.value = ''
+    try {
+      const res = await supabase.from('consults').select(CONSULT_COLS).eq('id', id).maybeSingle()
+      if (res.error) throw res.error
+      if (mine !== epoch) return
+      if (res.data === null) {
+        current.value = null
+        quotes.value = []
+        error.value = messageFor({ code: 'not_found' })
+        return
+      }
+      const consult = toConsult(res.data as ConsultRow)
+      const [qs, mem] = await Promise.all([readQuotes(consult), readMembers()])
+      if (mine !== epoch) return
+      current.value = consult
+      quotes.value = qs
+      members.value = mem
+    } catch (e) {
+      if (mine === epoch) error.value = messageFor(e)
+    } finally {
+      if (mine === epoch) loading.value = false
+    }
+  }
+
+  async function create(v: ConsultFields): Promise<string | null> {
+    error.value = ''
+    try {
+      const res = await supabase.from('consults').insert(toDbFields(v)).select('id').single()
+      if (res.error) throw res.error
+      return (res.data as { id: string }).id
+    } catch (e) {
+      error.value = messageFor(e)
+      return null
+    }
+  }
+
+  // 상담 수정. version이 맞을 때만 고치고, 0행이면 다른 사람이 먼저 고친 것이다.
+  async function save(v: ConsultFields): Promise<boolean> {
+    const mine = epoch
+    const cur = current.value
+    if (cur === null) return false
+    error.value = ''
+    try {
+      const res = await supabase
+        .from('consults')
+        .update(toDbFields(v))
+        .eq('id', cur.id)
+        .eq('version', cur.version)
+        .select('version')
+      if (res.error) throw res.error
+      const rows = (res.data ?? []) as { version: number }[]
+      if (rows.length === 0) {
+        error.value = ERROR_MESSAGES.conflict
+        return false
+      }
+      if (mine === epoch && current.value?.id === cur.id) {
+        current.value = { ...cur, ...v, version: rows[0].version }
+      }
+      return true
+    } catch (e) {
+      if (mine === epoch) error.value = messageFor(e)
+      return false
+    }
+  }
+
+  // 종료·재개·삭제. 종료·재개는 상담을 다시 읽고, 삭제는 지운 상담을 읽을 수 없으므로 비운다.
+  async function act(kind: 'close' | 'reopen' | 'delete'): Promise<boolean> {
+    const mine = epoch
+    const cur = current.value
+    if (cur === null) return false
+    error.value = ''
+    try {
+      const res = await supabase.rpc(`consult_${kind}`, { p_id: cur.id, p_version: cur.version })
+      if (res.error) throw res.error
+      if (mine !== epoch) return true
+      if (kind === 'delete') {
+        current.value = null
+        quotes.value = []
+        return true
+      }
+      await open(cur.id)
+      return true
+    } catch (e) {
+      if (mine === epoch) error.value = messageFor(e)
+      return false
+    }
+  }
+
+  // 현재 가격표로 빈 견적안을 만든다. 가격표가 없으면 만들지 않는다.
+  async function createQuote(): Promise<string | null> {
+    const mine = epoch
+    const cur = current.value
+    if (cur === null) return null
+    error.value = ''
+    try {
+      const pl = await supabase.rpc('price_list_current')
+      if (pl.error) throw pl.error
+      const version = pl.data as VersionRpc | null
+      if (version === null) {
+        error.value = UI.consults.noPriceList
+        return null
+      }
+      const res = await supabase
+        .from('quotes')
+        .insert({ consult_id: cur.id, price_list_version_id: version.id, input: emptyInput() })
+        .select('id')
+        .single()
+      if (res.error) throw res.error
+      const id = (res.data as { id: string }).id
+      await refreshQuotes(cur, mine)
+      return id
+    } catch (e) {
+      if (mine === epoch) error.value = messageFor(e)
+      return null
+    }
+  }
+
+  // 서명된 견적안으로 새 초안을 만든다(서버가 입력·가격표·원가를 복사한다).
+  async function requote(quoteId: string): Promise<string | null> {
+    const mine = epoch
+    const cur = current.value
+    if (cur === null) return null
+    error.value = ''
+    try {
+      const res = await supabase.rpc('quote_requote', { p_quote_id: quoteId })
+      if (res.error) throw res.error
+      await refreshQuotes(cur, mine)
+      return typeof res.data === 'string' ? res.data : null
+    } catch (e) {
+      if (mine === epoch) error.value = messageFor(e)
+      return null
+    }
+  }
+
+  // 초안 견적안 삭제. 지운 행이 없으면(권한 없음·이미 지움) 실패로 본다.
+  async function deleteQuote(quoteId: string): Promise<boolean> {
+    const mine = epoch
+    const cur = current.value
+    if (cur === null) return false
+    error.value = ''
+    try {
+      const res = await supabase.from('quotes').delete().eq('id', quoteId).select('id')
+      if (res.error) throw res.error
+      if (((res.data ?? []) as unknown[]).length === 0) {
+        error.value = messageFor({ code: 'not_found' })
+        return false
+      }
+      await refreshQuotes(cur, mine)
+      return true
+    } catch (e) {
+      if (mine === epoch) error.value = messageFor(e)
+      return false
+    }
+  }
+
+  return {
+    list,
+    current,
+    quotes,
+    members,
+    loading,
+    error,
+    loadList,
+    open,
+    create,
+    save,
+    act,
+    createQuote,
+    requote,
+    deleteQuote,
+  }
+})

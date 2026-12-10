@@ -107,6 +107,9 @@ export const UI = {
   },
   consults: {
     heading: '상담',
+    // 이름을 아직 정하지 않은 구성원의 표시 이름(역할 이름을 붙인다)
+    unnamed: (role: string) => `이름 미등록 · ${role}`,
+    noPriceList: '적용된 가격표가 없습니다. 가격 설정에서 먼저 적용해 주세요.',
   },
   consult: {
     heading: '상담 상세',

@@ -1,0 +1,404 @@
+import { createPinia, setActivePinia } from 'pinia'
+import type { PriceList } from '@munora/pricing'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { emptyInput } from '../lib/quote'
+import { ERROR_MESSAGES } from '../messages'
+
+interface Op {
+  name: string
+  args: unknown[]
+}
+
+type Result = { data: unknown; error: unknown }
+
+const h = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  from: vi.fn(),
+  // 표 호출 기록(테이블과 연결된 메서드 순서)
+  calls: [] as { table: string; ops: { name: string; args: unknown[] }[] }[],
+  // 순서 확인용 기록: 표 읽기·쓰기와 RPC를 호출된 순서대로 남긴다
+  log: [] as string[],
+  // 표 응답을 정한다(기본은 빈 응답)
+  respond: (() => ({ data: null, error: null })) as (call: { table: string; ops: { name: string; args: unknown[] }[] }) => Result,
+  // RPC 응답을 정한다
+  rpcRespond: (() => ({ data: null, error: null })) as (name: string, args: unknown) => Result,
+}))
+
+vi.mock('../lib/supabase', () => ({
+  supabase: { auth: {}, rpc: h.rpc, from: h.from },
+}))
+
+import { CONSULT_COLS, matchConsult, toConsult, useConsults, type Consult } from './consults'
+import { useSession, type SessionMembership } from './session'
+
+// 체인을 흉내 낸다. 메서드는 기록만 하고, await하면 h.respond가 정한 응답을 준다.
+function builder(table: string) {
+  const call = { table, ops: [] as Op[] }
+  h.calls.push(call)
+  const chain: Record<string, unknown> = {}
+  const step =
+    (name: string) =>
+    (...args: unknown[]) => {
+      call.ops.push({ name, args })
+      return chain
+    }
+  for (const name of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'order', 'range']) chain[name] = step(name)
+  const run = (): Promise<Result> => {
+    h.log.push(`${table}:${call.ops.map((o) => o.name).join('.')}`)
+    return Promise.resolve(h.respond(call))
+  }
+  chain.single = () => {
+    call.ops.push({ name: 'single', args: [] })
+    return run()
+  }
+  chain.maybeSingle = () => {
+    call.ops.push({ name: 'maybeSingle', args: [] })
+    return run()
+  }
+  chain.then = (res: (v: Result) => unknown, rej: (e: unknown) => unknown) => run().then(res, rej)
+  return chain
+}
+
+// 호출 중 특정 표의 특정 메서드가 들어간 호출을 찾는다
+function callsOn(table: string, method: string): { table: string; ops: Op[] }[] {
+  return h.calls.filter((c) => c.table === table && c.ops.some((o) => o.name === method))
+}
+
+function argsOf(call: { ops: Op[] }, method: string): unknown[] {
+  return call.ops.find((o) => o.name === method)?.args ?? []
+}
+
+const ALL = Object.fromEntries(
+  ['cost', 'sign', 'end_consult', 'end_done', 'reopen', 'delete', 'delete_signed', 'crew', 'view_all', 'edit_all', 'members', 'settings', 'stats', 'finance'].map(
+    (k) => [k, true],
+  ),
+)
+
+function membership(over: Partial<SessionMembership> = {}): SessionMembership {
+  return {
+    tenantId: 't1',
+    tenantName: '샘플 업체',
+    role: 'owner',
+    canManageMembers: true,
+    canEditPricing: true,
+    suspended: false,
+    displayName: '김사장',
+    can: ALL as SessionMembership['can'],
+    ...over,
+  }
+}
+
+const CONSULT_ROW = {
+  id: 'c1',
+  customer_name: '홍길동',
+  customer_phone: '010-1234-5678',
+  site_address: '서울시 강남구',
+  memo: '',
+  assignee_id: null,
+  created_by: 'u1',
+  status: 'open',
+  signed_quote_id: null,
+  version: 3,
+  created_at: '2026-12-01T00:00:00Z',
+  updated_at: '2026-12-01T00:00:00Z',
+}
+
+const PRICE_DOC = {} as unknown as PriceList
+
+// 로그인 상태(사장, 업체 t1)를 세션 스토어에 직접 넣는다. 초기화 조회는 이 시험의 대상이 아니다.
+function signIn(over: Partial<SessionMembership> = {}, userId = 'u1') {
+  const session = useSession()
+  session.user = { id: userId, email: `${userId}@example.com` }
+  session.membership = membership(over)
+  return session
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  h.calls.length = 0
+  h.log.length = 0
+  h.respond = () => ({ data: null, error: null })
+  h.rpcRespond = () => ({ data: null, error: null })
+  setActivePinia(createPinia())
+  h.from.mockImplementation((table: string) => builder(table))
+  h.rpc.mockImplementation(async (name: string, args: unknown) => {
+    h.log.push(`rpc:${name}`)
+    return h.rpcRespond(name, args)
+  })
+})
+
+describe('matchConsult', () => {
+  const c: Consult = toConsult(CONSULT_ROW)
+
+  it('이름·연락처·주소를 부분 일치로 찾고 대소문자를 가리지 않는다', () => {
+    expect(matchConsult(c, '길동', '')).toBe(true)
+    expect(matchConsult(c, '강남', '')).toBe(true)
+    expect(matchConsult({ ...c, customerName: 'Kim' }, 'kim', '')).toBe(true)
+  })
+
+  it('연락처는 하이픈을 무시하고 맞춘다', () => {
+    expect(matchConsult(c, '01012345678', '')).toBe(true)
+    expect(matchConsult(c, '0101-2345', '')).toBe(true)
+    expect(matchConsult(c, '9999', '')).toBe(false)
+  })
+
+  it('상태 필터와 빈 검색어를 처리한다', () => {
+    expect(matchConsult(c, '', '')).toBe(true)
+    expect(matchConsult(c, '', 'open')).toBe(true)
+    expect(matchConsult(c, '', 'closed')).toBe(false)
+    expect(matchConsult(c, '홍', 'closed')).toBe(false)
+  })
+})
+
+describe('useConsults', () => {
+  it('save는 version으로 거르고, 0행이면 충돌 문구를 낸다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => {
+      if (call.table === 'consults' && call.ops.some((o) => o.name === 'maybeSingle')) return { data: CONSULT_ROW, error: null }
+      if (call.table === 'consults' && call.ops.some((o) => o.name === 'update')) return { data: [], error: null }
+      return { data: [], error: null }
+    }
+    await store.open('c1')
+
+    const ok = await store.save({ customerName: '홍길동', customerPhone: '', siteAddress: '', memo: '', assigneeId: null })
+
+    expect(ok).toBe(false)
+    expect(store.error).toBe(ERROR_MESSAGES.conflict)
+    const upd = callsOn('consults', 'update')[0]
+    expect(argsOf(upd, 'eq')).toEqual(['id', 'c1'])
+    expect(h.calls.find((c) => c.ops.some((o) => o.name === 'update'))?.ops.filter((o) => o.name === 'eq').map((o) => o.args)).toEqual([
+      ['id', 'c1'],
+      ['version', 3],
+    ])
+    expect(upd.ops.some((o) => o.name === 'select' && o.args[0] === 'version')).toBe(true)
+  })
+
+  it('save가 성공하면 돌려받은 version으로 현재 상담을 고친다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => {
+      if (call.ops.some((o) => o.name === 'maybeSingle')) return { data: CONSULT_ROW, error: null }
+      if (call.ops.some((o) => o.name === 'update')) return { data: [{ version: 4 }], error: null }
+      return { data: [], error: null }
+    }
+    await store.open('c1')
+
+    const ok = await store.save({ customerName: '김철수', customerPhone: '', siteAddress: '', memo: '', assigneeId: null })
+
+    expect(ok).toBe(true)
+    expect(store.current?.version).toBe(4)
+    expect(store.current?.customerName).toBe('김철수')
+  })
+
+  it('act("close")는 consult_close를 p_version과 함께 부르고 다시 읽는다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => (call.ops.some((o) => o.name === 'maybeSingle') ? { data: CONSULT_ROW, error: null } : { data: [], error: null })
+    await store.open('c1')
+    h.log.length = 0
+
+    const ok = await store.act('close')
+
+    expect(ok).toBe(true)
+    expect(h.rpc).toHaveBeenCalledWith('consult_close', { p_id: 'c1', p_version: 3 })
+    // 종료 뒤에 상담을 다시 읽어야 한다
+    const rpcAt = h.log.indexOf('rpc:consult_close')
+    const rereadAt = h.log.findIndex((l) => l === 'consults:select.eq.maybeSingle')
+    expect(rpcAt).toBeGreaterThanOrEqual(0)
+    expect(rereadAt).toBeGreaterThan(rpcAt)
+  })
+
+  it('act("delete")는 다시 읽지 않고 비우며 오류를 지운다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => (call.ops.some((o) => o.name === 'maybeSingle') ? { data: CONSULT_ROW, error: null } : { data: [], error: null })
+    await store.open('c1')
+    store.error = '이전 오류'
+    h.log.length = 0
+
+    const ok = await store.act('delete')
+
+    expect(ok).toBe(true)
+    expect(h.rpc).toHaveBeenCalledWith('consult_delete', { p_id: 'c1', p_version: 3 })
+    expect(h.log).toEqual(['rpc:consult_delete'])
+    expect(store.current).toBeNull()
+    expect(store.quotes).toEqual([])
+    expect(store.error).toBe('')
+  })
+
+  it('초안 3개가 가격표 버전 2종이면 가격표 읽기는 2번만 부른다', async () => {
+    signIn()
+    const store = useConsults()
+    const drafts = [
+      { id: 'q1', quote_no: '2026-0001', status: 'draft', input: emptyInput(), price_list_version_id: 'v1', created_at: '2026-12-01T00:00:00Z' },
+      { id: 'q2', quote_no: '2026-0002', status: 'draft', input: emptyInput(), price_list_version_id: 'v1', created_at: '2026-12-01T00:00:01Z' },
+      { id: 'q3', quote_no: '2026-0003', status: 'draft', input: emptyInput(), price_list_version_id: 'v2', created_at: '2026-12-01T00:00:02Z' },
+    ]
+    h.respond = (call) => {
+      if (call.ops.some((o) => o.name === 'maybeSingle')) return { data: CONSULT_ROW, error: null }
+      if (call.table === 'quotes') return { data: drafts, error: null }
+      return { data: [], error: null }
+    }
+    h.rpcRespond = (name) =>
+      name === 'price_list_version_for_quote' ? { data: { id: 'v', seq: 1, doc: PRICE_DOC }, error: null } : { data: null, error: null }
+
+    await store.open('c1')
+
+    const versionCalls = h.rpc.mock.calls.filter((c) => c[0] === 'price_list_version_for_quote')
+    expect(versionCalls).toHaveLength(2)
+    expect(store.quotes.map((q) => q.quoteNo)).toEqual(['2026-0001', '2026-0002', '2026-0003'])
+  })
+
+  it('서명본 조회는 합계 열만 고르고 doc_html이나 전체 열(*)을 읽지 않는다', async () => {
+    signIn()
+    const store = useConsults()
+    const signed = [{ id: 'q1', quote_no: '2026-0001', status: 'signed', input: emptyInput(), price_list_version_id: 'v1', created_at: '2026-12-01T00:00:00Z' }]
+    h.respond = (call) => {
+      if (call.ops.some((o) => o.name === 'maybeSingle')) return { data: { ...CONSULT_ROW, status: 'signed', signed_quote_id: 'q1' }, error: null }
+      if (call.table === 'quotes') return { data: signed, error: null }
+      if (call.table === 'quote_signatures') return { data: [{ quote_id: 'q1', total: 1_100_000 }], error: null }
+      return { data: [], error: null }
+    }
+
+    await store.open('c1')
+
+    const sig = callsOn('quote_signatures', 'select')[0]
+    const cols = String(argsOf(sig, 'select')[0])
+    expect(cols).toBe('quote_id, total:snapshot->result->total')
+    expect(cols).not.toContain('doc_html')
+    expect(cols).not.toContain('*')
+    expect(store.quotes[0]).toMatchObject({ id: 'q1', total: 1_100_000, replaced: false })
+  })
+
+  it('createQuote는 현재 가격표 번호와 빈 입력으로 견적안을 만든다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => {
+      if (call.ops.some((o) => o.name === 'maybeSingle')) return { data: CONSULT_ROW, error: null }
+      if (call.ops.some((o) => o.name === 'insert')) return { data: { id: 'new1' }, error: null }
+      return { data: [], error: null }
+    }
+    h.rpcRespond = (name) => (name === 'price_list_current' ? { data: { id: 'v2', seq: 2, doc: PRICE_DOC }, error: null } : { data: null, error: null })
+    await store.open('c1')
+
+    const id = await store.createQuote()
+
+    expect(id).toBe('new1')
+    const ins = callsOn('quotes', 'insert')[0]
+    expect(argsOf(ins, 'insert')[0]).toEqual({ consult_id: 'c1', price_list_version_id: 'v2', input: emptyInput() })
+  })
+
+  it('가격표가 없으면 견적안을 만들지 않고 안내한다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => (call.ops.some((o) => o.name === 'maybeSingle') ? { data: CONSULT_ROW, error: null } : { data: [], error: null })
+    h.rpcRespond = (name) => (name === 'price_list_current' ? { data: null, error: null } : { data: null, error: null })
+    await store.open('c1')
+
+    const id = await store.createQuote()
+
+    expect(id).toBeNull()
+    expect(callsOn('quotes', 'insert')).toHaveLength(0)
+    expect(store.error).toBe('적용된 가격표가 없습니다. 가격 설정에서 먼저 적용해 주세요.')
+  })
+
+  it('목록은 빈 응답이 올 때까지 범위를 밀어 가며 모두 읽는다', async () => {
+    signIn()
+    const store = useConsults()
+    const pages: Record<number, Record<string, unknown>[]> = {
+      0: [{ ...CONSULT_ROW, id: 'a' }, { ...CONSULT_ROW, id: 'b' }],
+      2: [{ ...CONSULT_ROW, id: 'c' }],
+      3: [],
+    }
+    h.respond = (call) => {
+      if (call.table === 'consults') {
+        const from = Number(argsOf({ ops: call.ops.filter((o) => o.name === 'range') }, 'range')[0])
+        return { data: pages[from] ?? [], error: null }
+      }
+      return { data: [], error: null }
+    }
+
+    await store.loadList()
+
+    expect(store.list.map((c) => c.id)).toEqual(['a', 'b', 'c'])
+    const ranges = callsOn('consults', 'range').map((c) => argsOf(c, 'range'))
+    expect(ranges).toEqual([
+      [0, 999],
+      [2, 1001],
+      [3, 1002],
+    ])
+    expect(callsOn('consults', 'select')[0].ops.find((o) => o.name === 'select')?.args[0]).toBe(CONSULT_COLS)
+  })
+
+  it('구성원 이름: 이름이 있으면 그 이름, 없으면 역할 이름으로 쓴다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => {
+      if (call.table === 'memberships') {
+        return {
+          data: [
+            { user_id: 'u1', role: 'owner' },
+            { user_id: 'u2', role: 'counselor' },
+          ],
+          error: null,
+        }
+      }
+      if (call.table === 'profiles') return { data: [{ id: 'u1', display_name: '김사장' }], error: null }
+      return { data: [], error: null }
+    }
+
+    await store.loadList()
+
+    expect(store.members).toEqual([
+      { userId: 'u1', name: '김사장' },
+      { userId: 'u2', name: '이름 미등록 · 영업팀' },
+    ])
+  })
+
+  it('사용자가 바뀌면 이전 상태를 비운다', async () => {
+    const session = signIn()
+    const store = useConsults()
+    // 첫 페이지에만 한 건을 주고, 그 뒤는 빈 응답으로 끝낸다
+    h.respond = (call) => {
+      const from = Number(call.ops.find((o) => o.name === 'range')?.args[0] ?? 0)
+      return { data: call.table === 'consults' && from === 0 ? [{ ...CONSULT_ROW }] : [], error: null }
+    }
+    await store.loadList()
+    expect(store.list).toHaveLength(1)
+
+    session.user = { id: 'u9', email: 'u9@example.com' }
+
+    expect(store.list).toEqual([])
+    expect(store.current).toBeNull()
+  })
+
+  it('requote는 재견적 RPC를 부르고 견적안을 다시 읽는다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => (call.ops.some((o) => o.name === 'maybeSingle') ? { data: CONSULT_ROW, error: null } : { data: [], error: null })
+    h.rpcRespond = (name) => (name === 'quote_requote' ? { data: 'nq1', error: null } : { data: null, error: null })
+    await store.open('c1')
+
+    const id = await store.requote('q1')
+
+    expect(id).toBe('nq1')
+    expect(h.rpc).toHaveBeenCalledWith('quote_requote', { p_quote_id: 'q1' })
+  })
+
+  it('deleteQuote는 0행이면 실패하고 안내한다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => {
+      if (call.ops.some((o) => o.name === 'maybeSingle')) return { data: CONSULT_ROW, error: null }
+      if (call.ops.some((o) => o.name === 'delete')) return { data: [], error: null }
+      return { data: [], error: null }
+    }
+    await store.open('c1')
+
+    const ok = await store.deleteQuote('q1')
+
+    expect(ok).toBe(false)
+    expect(store.error).toBe(ERROR_MESSAGES.not_found)
+  })
+})
