@@ -99,6 +99,18 @@ describe('splitResult', () => {
     expect(r.doors.map((d) => d.label)).toEqual(result.doors.map((d) => d.label))
   })
 
+  it('스냅샷 경고에 원가 추정 경고가 없다', () => {
+    const input = { ...golden(), discountPct: 10 }
+    const estimated = priceQuote(qdoc(), input)
+    expect(estimated.warnings.some((w) => w.code === 'cost_estimated')).toBe(true)
+    const { snapshot } = splitResult(input, estimated, 'none')
+    const warnings = (snapshot.result as { warnings: { code: string }[] }).warnings
+    expect(warnings.some((w) => w.code === 'cost_estimated')).toBe(false)
+    expect(warnings.some((w) => w.code === 'discount_over_threshold')).toBe(true)
+    // 원본 결과의 경고는 그대로다.
+    expect(estimated.warnings.some((w) => w.code === 'cost_estimated')).toBe(true)
+  })
+
   it('costs.total은 결과의 cost 합과 같다', () => {
     const { costs } = splitResult(input, result, 'missing')
     expect(costs.total).toBe(result.cost)

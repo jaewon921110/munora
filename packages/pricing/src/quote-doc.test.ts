@@ -26,6 +26,8 @@ describe('renderQuoteDoc', () => {
       expect(html).toContain(s)
   })
 
+  it('화면에서는 본문 글자를 키운다', () => expect(renderQuoteDoc(data())).toContain('@media screen{body{font-size:15px}}'))
+
   it('원가는 넣지 않는다', () => {
     const html = renderQuoteDoc(data())
     expect(html).not.toContain('978,000')
