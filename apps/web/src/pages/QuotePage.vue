@@ -450,6 +450,13 @@ onBeforeUnmount(() => {
     >
       {{ reason }}
     </p>
+    <RouterLink
+      v-if="current !== null && current.status === 'signed'"
+      :to="{ name: 'quote-signed', params: { id: quoteId } }"
+      class="signed-link"
+    >
+      {{ UI.quote.viewSigned }}
+    </RouterLink>
     <p
       v-if="customerNotice !== ''"
       class="notice"
@@ -697,6 +704,15 @@ h2 {
 .notice {
   margin: 0 0 12px;
   color: #4a5568;
+}
+
+.signed-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 12px;
+  color: #7d6451;
+  font-weight: 600;
 }
 
 .alert-box {

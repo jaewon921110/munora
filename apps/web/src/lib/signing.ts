@@ -51,6 +51,12 @@ export function kstDate(now: Date): string {
   return new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10)
 }
 
+// 서명 시각 문구: 2026-12-11 14:32 (KST). 서버 kstStamp와 같은 계산이다.
+export function kstStamp(iso: string): string {
+  const k = new Date(new Date(iso).getTime() + 9 * 60 * 60 * 1000).toISOString()
+  return `${k.slice(0, 10)} ${k.slice(11, 16)}`
+}
+
 export interface SignedCopy { docHtml: string; signedAt: string; signerName: string }
 
 export async function readSigned(quoteId: string): Promise<SignedCopy | null> {
