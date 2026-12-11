@@ -34,6 +34,8 @@ vi.mock('./pages/ProfilePage.vue', () => ({ default: {} }))
 vi.mock('./pages/ConsultsPage.vue', () => ({ default: {} }))
 vi.mock('./pages/ConsultPage.vue', () => ({ default: {} }))
 vi.mock('./pages/QuotePage.vue', () => ({ default: {} }))
+vi.mock('./pages/SignedQuotePage.vue', () => ({ default: {} }))
+vi.mock('./pages/QuoteSignPage.vue', () => ({ default: {} }))
 vi.mock('./pages/CompanyPage.vue', () => ({ default: {} }))
 
 const SESSION = { user: { id: 'u1', email: 'member@example.com' } }
@@ -163,6 +165,43 @@ describe('상담·견적·내 이름 경로', () => {
     expect(await visit('/profile', SESSION, OWNER, null)).toBe('/profile')
   })
 
+describe('서명본 경로', () => {
+  const STAFF_NO_SIGN = { role: 'staff', tenant_id: 't1', perms: { sign: false }, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } }
+
+  it('서명본은 sign 권한 없이도 연다', async () => {
+    expect(await visit('/quotes/q1/signed', SESSION, STAFF_NO_SIGN)).toBe('/quotes/q1/signed')
+  })
+
+  it('이름이 없으면 서명본도 /profile로 보낸다', async () => {
+    const OWNER = { role: 'owner', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } }
+    expect(await visit('/quotes/q1/signed', SESSION, OWNER, null)).toBe('/profile')
+  })
+
+  it('로그인하지 않으면 /login', async () => {
+    expect(await visit('/quotes/q1/signed', null, null)).toBe('/login')
+  })
+})
+
+describe('서명 화면 경로', () => {
+  const OWNER = { role: 'owner', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } }
+  const STAFF_NO_SIGN = { role: 'staff', tenant_id: 't1', perms: { sign: false }, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } }
+
+  it('서명 권한이 없으면 서명 화면 대신 견적으로 보낸다', async () => {
+    expect(await visit('/quotes/q1/sign', SESSION, STAFF_NO_SIGN)).toBe('/quotes/q1?customer=1')
+  })
+
+  it('이름이 없으면 서명 화면도 /profile로 보낸다', async () => {
+    expect(await visit('/quotes/q1/sign', SESSION, OWNER, null)).toBe('/profile')
+  })
+
+  it('로그인하지 않으면 /login', async () => {
+    expect(await visit('/quotes/q1/sign', null, null)).toBe('/login')
+  })
+
+  it('서명 권한이 있으면 서명 화면을 연다', async () => {
+    expect(await visit('/quotes/q1/sign', SESSION, OWNER)).toBe('/quotes/q1/sign')
+  })
+})
   it('이름이 비어도 /no-membership은 가드에 걸리지 않는다(멤버십 없음)', async () => {
     expect(await visit('/no-membership', SESSION, null, null)).toBe('/no-membership')
   })

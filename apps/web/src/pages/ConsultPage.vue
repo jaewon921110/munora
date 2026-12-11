@@ -315,7 +315,7 @@ async function removeQuote(quoteId: string): Promise<void> {
             <div class="row-main">
               <RouterLink
                 class="quote-link"
-                :to="{ name: 'quote', params: { id: q.id } }"
+                :to="{ name: q.status === 'signed' ? 'quote-signed' : 'quote', params: { id: q.id } }"
               >
                 {{ q.quoteNo }}
               </RouterLink>

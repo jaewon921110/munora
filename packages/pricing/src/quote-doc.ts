@@ -27,7 +27,8 @@ const dims = (w: number, h: number): string => `${groupDigits(w)} × ${groupDigi
 
 const STYLE = [
   '@page{size:A4;margin:14mm}',
-  'body{margin:0;font-family:"Malgun Gothic",sans-serif;font-size:12px;color:#111;white-space:pre-line}',
+  'body{margin:0;font-family:"Malgun Gothic",sans-serif;font-size:12px;color:#111;white-space:pre-line;overflow-wrap:anywhere}',
+  '@media screen{body{font-size:15px}}',
   'h1{font-size:24px;text-align:center;margin:0 0 8px}',
   'h2{font-size:14px;margin:14px 0 2px}',
   '.meta{color:#555;margin-bottom:4px}',

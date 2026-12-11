@@ -2,13 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { priceQuote } from '../../../packages/pricing/src/index.ts'
 import { qdoc, golden } from '../../../packages/pricing/src/quote.fixture.ts'
 import { dbErrorCode, kstStamp, signQuote, type ConsultRow, type Membership, type QuoteRow, type SignDeps } from './sign.ts'
+import { makePng } from './png.fixture.ts'
 
 const UUID = '3f2b8c1e-6a4d-4b7e-9c21-0d5e8f7a1b2c'
-const HEAD = 'data:image/png;base64,'
-const PREFIX = HEAD + 'iVBORw0KGgo'
-// base64 본문(헤더 뒤)이 4의 배수가 되도록 전체 길이를 2 mod 4로 맞춘 서명 문자열.
-const OK_TOTAL = 102
-const SIG = PREFIX + 'A'.repeat(OK_TOTAL - PREFIX.length)
+// 획이 있는 600x300 서명 그림과, 아무것도 그리지 않은 빈 그림.
+const SIG = makePng(600, 300, (x, y) => (y === 150 && x >= 100 && x < 300 ? [0, 0, 0, 255] : [255, 255, 255, 255]))
+const BLANK = makePng(600, 300, () => [255, 255, 255, 255])
 const CORS_HEADERS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
@@ -134,6 +133,18 @@ describe('signQuote 정상 흐름', () => {
     const r2 = await signQuote(post(body()), missing)
     expect(r2.status).toBe(200)
     expect(vi.mocked(missing.commit).mock.calls[0][0].costs.customCosts).toBe('missing')
+  })
+})
+
+describe('signQuote 서명 그림 검사', () => {
+  it('빈 서명은 invalid_input이고 DB를 읽지 않는다', async () => {
+    const deps = fakeDeps()
+    const res = await signQuote(post(body({ signaturePng: BLANK })), deps)
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ code: 'invalid_input' })
+    expect(deps.readMembership).not.toHaveBeenCalled()
+    expect(deps.readQuote).not.toHaveBeenCalled()
+    expect(deps.commit).not.toHaveBeenCalled()
   })
 })
 

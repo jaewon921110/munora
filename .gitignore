@@ -9,3 +9,5 @@ supabase/.temp/
 # local tooling
 .omc/
 .env.*.local
+playwright-report/
+test-results/

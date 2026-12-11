@@ -11,6 +11,7 @@ import {
 import { effectivePerm, type EffectiveInput } from '../../../packages/schema/src/index.ts'
 import { mergeCustomCosts, splitResult, type SignatureCosts } from './costs.ts'
 import { SignError, parseSignRequest, type SignErrorCode } from './request.ts'
+import { hasInk } from './png.ts'
 
 export interface Membership { tenantStatus: string; perms: EffectiveInput }
 export interface QuoteRow { id: string; consultId: string; version: number; status: string; quoteNo: string; priceListVersionId: string; input: unknown }
@@ -152,6 +153,8 @@ async function run(req: Request, deps: SignDeps): Promise<Response> {
   if (userId === null) throw new SignError('unauthorized')
 
   const body = parseSignRequest(await req.text())
+  // 빈 서명(획 없음)은 DB를 읽기 전에 거른다.
+  if (!(await hasInk(body.signaturePng))) throw new SignError('invalid_input')
 
   const member = await deps.readMembership(token)
   if (member === null || member.tenantStatus === 'suspended' || !effectivePerm(member.perms, 'sign')) {

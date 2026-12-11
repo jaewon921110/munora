@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { describe, expect, it, beforeAll } from 'vitest'
 import { priceQuote, type PriceList, type QuoteInput } from '../../../packages/pricing/src/index.ts'
+import { makePng } from './png.fixture.ts'
 
 const URL_BASE = process.env.EDGE_SUPABASE_URL ?? ''
 const PUBLISHABLE = process.env.EDGE_PUBLISHABLE_KEY ?? ''
@@ -19,9 +20,8 @@ if (!enabled && process.env.EDGE_REQUIRED === '1') {
 }
 
 const FUNCTION_URL = `${URL_BASE}/functions/v1/sign-quote`
-// 1x1 PNG(시험용 그림). 길이가 4의 배수인 올바른 base64다.
-const SIGNATURE_PNG =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+// 획이 있는 600x300 서명 그림(시험용).
+const SIGNATURE_PNG = makePng(600, 300, (x, y) => (y === 150 && x >= 100 && x < 300 ? [0, 0, 0, 255] : [255, 255, 255, 255]))
 const CUSTOMER = '김고객'
 
 const suite = enabled ? describe : describe.skip

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { QUOTE_LIMITS, type DoorInput, type QuoteInput } from '@munora/pricing'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
+import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import ContractFields from '../components/quote/ContractFields.vue'
 import CustomerView from '../components/quote/CustomerView.vue'
 import DoorCard from '../components/quote/DoorCard.vue'
@@ -16,6 +16,7 @@ const MAX_DOORS = QUOTE_LIMITS.maxDoors
 const UNDO_MS = 8000
 
 const route = useRoute()
+const router = useRouter()
 const store = useQuoteEditor()
 const session = useSession()
 const quoteId = computed(() => String(route.params.id))
@@ -41,7 +42,8 @@ const signReason = computed(() =>
     readonly: store.readonly,
   }),
 )
-const signNote = computed(() => signReason.value || UI.quote.sign.ready)
+// 서명을 막는 이유 한 줄. 권한·상태 이유가 먼저, 숫자 칸에 잘못된 글자가 남아 있으면 그 이유(저장되지 않은 값으로 서명하지 않게)
+const signNote = computed(() => signReason.value || (hasDraftError.value ? UI.quote.draftInvalidHint : ''))
 
 // 새 가격표로 다시 계산해서 금액이 바뀐 문 번호. 견적이 바뀌면 지운다.
 const priceChanged = ref<number[]>([])
@@ -160,6 +162,15 @@ function closeCustomer(): void {
   customer.value = false
 }
 
+// 서명 받기: 고객 보기였다면 주소에 customer=1을 남겨 돌아올 때 같은 보기로 연다. 저장이 끝나야 서명 화면으로 간다.
+async function goSign(): Promise<void> {
+  if (signNote.value !== '') return
+  if (!(await store.flush())) return
+  // 어느 보기에서 왔든 뒤로 가기·되돌리기는 고객 보기로 간다
+  await router.replace({ query: { customer: '1' } })
+  void router.push({ name: 'quote-sign', params: { id: quoteId.value } })
+}
+
 // 새 가격표로 다시 계산한다. 금액이 바뀐 문 번호를 기억해 표시한다.
 async function reprice(): Promise<void> {
   if (locked.value || !window.confirm(UI.quote.reprice.confirm)) return
@@ -206,9 +217,7 @@ let sheetOpener: HTMLElement | null = null
 let focusAfterClose: string | null = null
 
 const productItems = computed<SheetItem[]>(() =>
-  (store.doc?.products ?? [])
-    .filter((p) => !p.auto)
-    .map((p) => ({ id: p.id, name: p.name, note: `${p.price.toLocaleString('ko-KR')}${UI.pricing.unitWon}` })),
+  (store.doc?.products ?? []).map((p) => ({ id: p.id, name: p.name, note: `${p.price.toLocaleString('ko-KR')}${UI.pricing.unitWon}` })),
 )
 const selectedProduct = computed<string[]>(() => {
   const m = sheet.value
@@ -320,7 +329,10 @@ onMounted(() => {
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('online', onOnline)
   window.addEventListener('beforeunload', onBeforeUnload)
-  void store.load(quoteId.value)
+  // 서명 화면에서 돌아온 고객 보기(customer=1)는 읽은 뒤 연다
+  void store.load(quoteId.value).then(() => {
+    customer.value = route.query.customer === '1'
+  })
 })
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibility)
@@ -450,6 +462,13 @@ onBeforeUnmount(() => {
     >
       {{ reason }}
     </p>
+    <RouterLink
+      v-if="current !== null && current.status === 'signed'"
+      :to="{ name: 'quote-signed', params: { id: quoteId } }"
+      class="signed-link"
+    >
+      {{ UI.quote.viewSigned }}
+    </RouterLink>
     <p
       v-if="customerNotice !== ''"
       class="notice"
@@ -571,6 +590,7 @@ onBeforeUnmount(() => {
             :sign-note="signNote"
             :problem="problem"
             @problem="goProblem"
+            @sign="goSign"
           />
         </div>
       </template>
@@ -590,6 +610,7 @@ onBeforeUnmount(() => {
           :customer="true"
           :sign-note="signNote"
           :problem="null"
+          @sign="goSign"
         />
       </div>
     </div>
@@ -697,6 +718,15 @@ h2 {
 .notice {
   margin: 0 0 12px;
   color: #4a5568;
+}
+
+.signed-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 12px;
+  color: #7d6451;
+  font-weight: 600;
 }
 
 .alert-box {

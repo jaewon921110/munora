@@ -17,6 +17,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   problem: []
+  sign: []
 }>()
 
 const uid = useId()
@@ -106,8 +107,9 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
       <button
         type="button"
         class="primary sign"
-        disabled
-        :aria-describedby="`${uid}-sign`"
+        :disabled="signNote !== ''"
+        :aria-describedby="signNote !== '' ? `${uid}-sign` : undefined"
+        @click="emit('sign')"
       >
         {{ UI.quote.sign.button }}
       </button>
@@ -194,7 +196,10 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
         </p>
       </template>
 
-      <p class="sign-note">
+      <p
+        v-if="signNote !== ''"
+        class="sign-note"
+      >
         {{ signNote }}
       </p>
 
@@ -210,6 +215,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
 
     <!-- 설명 대상은 패널 밖에 항상 둔다(패널이 접히면 aria-describedby가 빈 곳을 가리키지 않게) -->
     <p
+      v-if="signNote !== ''"
       :id="`${uid}-sign`"
       class="visually-hidden"
     >
@@ -295,8 +301,6 @@ p.summary {
   background: #101c2e;
   border: 0;
   border-radius: 10px;
-  opacity: 0.6;
-  cursor: not-allowed;
 }
 
 .panel {
