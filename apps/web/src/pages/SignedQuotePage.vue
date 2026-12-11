@@ -91,7 +91,7 @@ function print(): void {
         <button
           v-if="shown !== null"
           type="button"
-          class="secondary inline"
+          class="primary print"
           @click="print"
         >
           {{ UI.quote.signed.print }}
@@ -234,6 +234,15 @@ h1 {
 .notice {
   margin: 0 0 12px;
   color: #4a5568;
+}
+
+/* 인쇄는 이 화면의 주요 행동이라 48px다 */
+.print {
+  width: auto;
+  min-width: 96px;
+  min-height: 48px;
+  margin-top: 0;
+  padding: 0 16px;
 }
 
 .alert-box {
