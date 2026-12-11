@@ -123,7 +123,8 @@ export async function prepareOwner(): Promise<Owner> {
     key: publishable,
     token,
     method: 'POST',
-    body: { name: 'E2E 시험 문', price: 1_000_000, cost: 600_000, leaves: 1 },
+    // auto는 자동문 여부다. 자동문 상품도 문 추가에서 골라지는지 함께 본다
+    body: { name: 'E2E 시험 문', price: 1_000_000, cost: 600_000, leaves: 1, auto: true },
     prefer: 'return=representation',
   })
   const productId = firstId(product, '상품')

@@ -217,9 +217,7 @@ let sheetOpener: HTMLElement | null = null
 let focusAfterClose: string | null = null
 
 const productItems = computed<SheetItem[]>(() =>
-  (store.doc?.products ?? [])
-    .filter((p) => !p.auto)
-    .map((p) => ({ id: p.id, name: p.name, note: `${p.price.toLocaleString('ko-KR')}${UI.pricing.unitWon}` })),
+  (store.doc?.products ?? []).map((p) => ({ id: p.id, name: p.name, note: `${p.price.toLocaleString('ko-KR')}${UI.pricing.unitWon}` })),
 )
 const selectedProduct = computed<string[]>(() => {
   const m = sheet.value
