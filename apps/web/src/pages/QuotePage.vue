@@ -42,7 +42,8 @@ const signReason = computed(() =>
     readonly: store.readonly,
   }),
 )
-const signNote = computed(() => signReason.value)
+// 서명을 막는 이유 한 줄. 권한·상태 이유가 먼저, 숫자 칸에 잘못된 글자가 남아 있으면 그 이유(저장되지 않은 값으로 서명하지 않게)
+const signNote = computed(() => signReason.value || (hasDraftError.value ? UI.quote.draftInvalidHint : ''))
 
 // 새 가격표로 다시 계산해서 금액이 바뀐 문 번호. 견적이 바뀌면 지운다.
 const priceChanged = ref<number[]>([])
@@ -163,7 +164,7 @@ function closeCustomer(): void {
 
 // 서명 받기: 고객 보기였다면 주소에 customer=1을 남겨 돌아올 때 같은 보기로 연다. 저장이 끝나야 서명 화면으로 간다.
 async function goSign(): Promise<void> {
-  if (signReason.value !== '') return
+  if (signNote.value !== '') return
   if (customer.value) await router.replace({ query: { customer: '1' } })
   if (!(await store.flush())) return
   void router.push({ name: 'quote-sign', params: { id: quoteId.value } })

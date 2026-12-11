@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import DocFrame from '../components/quote/DocFrame.vue'
 import SignaturePad from '../components/quote/SignaturePad.vue'
@@ -25,6 +25,11 @@ const quoteId = computed(() => String(route.params.id))
 // 사용자·업체·견적이 바뀌면 이름·획·동의를 비운다. 옛 응답은 번호가 다르므로 버린다.
 const scope = computed(() => `${quoteId.value}|${session.user?.id ?? ''}|${session.membership?.tenantId ?? ''}`)
 let seq = 0
+// 화면을 떠나면 false. 떠난 뒤 도착한 응답은 라우터·저장소를 건드리지 않는다.
+let alive = true
+onBeforeUnmount(() => {
+  alive = false
+})
 
 const name = ref('')
 const nameEdited = ref(false)
@@ -111,6 +116,7 @@ function onName(): void {
 
 // 새로 불러오기: 같은 견적을 다시 읽는다. 동의는 풀고, 이름과 서명은 그대로 둔다.
 function reload(): void {
+  if (!alive) return
   agreed.value = false
   failure.value = null
   errorText.value = ''
@@ -140,7 +146,8 @@ async function submit(): Promise<void> {
     signaturePng: png,
     agreed: true,
   })
-  if (mine !== seq) return
+  // 응답이 오기 전에 화면을 떠났거나 견적·사용자가 바뀌었으면 결과를 쓰지 않는다(다른 견적을 읽거나 이동하지 않는다)
+  if (!alive || mine !== seq) return
   busy.value = false
   if (outcome.kind === 'signed') {
     await router.replace({ name: 'quote-signed', params: { id } })
@@ -151,7 +158,7 @@ async function submit(): Promise<void> {
     agreed.value = false
     failure.value = 'amount'
     errorText.value = UI.quote.sign.amountChanged(outcome.serverTotal.toLocaleString('ko-KR'))
-    await store.load(id)
+    if (alive && mine === seq) await store.load(id)
     return
   }
   if (outcome.code === 'conflict') agreed.value = false
