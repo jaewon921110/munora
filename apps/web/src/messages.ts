@@ -308,6 +308,9 @@ export const UI = {
       noPermission: '서명 권한이 없습니다.',
       readonly: '지금은 이 견적에 서명할 수 없습니다.',
       ready: '서명 화면은 다음 단계에서 연결됩니다.',
+      amountChanged: (total: string) => `합계가 ${total}원으로 바뀌었습니다. 새 합계를 확인한 뒤 다시 동의해 주세요.`,
+      unauthorized: '로그인 확인이 필요합니다. 다시 시도해 주세요.',
+      offline: '연결이 끊겼습니다. 서명은 이 화면에 남아 있습니다.',
     },
   },
   company: {
