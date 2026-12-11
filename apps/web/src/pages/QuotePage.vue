@@ -165,8 +165,9 @@ function closeCustomer(): void {
 // 서명 받기: 고객 보기였다면 주소에 customer=1을 남겨 돌아올 때 같은 보기로 연다. 저장이 끝나야 서명 화면으로 간다.
 async function goSign(): Promise<void> {
   if (signNote.value !== '') return
-  if (customer.value) await router.replace({ query: { customer: '1' } })
   if (!(await store.flush())) return
+  // 어느 보기에서 왔든 뒤로 가기·되돌리기는 고객 보기로 간다
+  await router.replace({ query: { customer: '1' } })
   void router.push({ name: 'quote-sign', params: { id: quoteId.value } })
 }
 

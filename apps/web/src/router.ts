@@ -136,7 +136,7 @@ export function createAppRouter(history: RouterHistory) {
     if (to.name === 'quote-sign') {
       if (!signedIn) return '/login'
       if (!hasMembership) return '/no-membership'
-      return session.membership?.can.sign === true ? true : { name: 'quote', params: { id: to.params.id } }
+      return session.membership?.can.sign === true ? true : { name: 'quote', params: { id: to.params.id }, query: { customer: '1' } }
     }
     if (to.name === 'company') {
       if (!signedIn) return '/login'

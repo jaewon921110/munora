@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { isSigned, toPoint, type Stroke } from '../../lib/signature'
+import { exportSize, isSigned, toPoint, type Stroke } from '../../lib/signature'
 import { UI } from '../../messages'
 
 // 서명 패드. 획은 패드 크기에 대한 0~1 좌표로 보관하고, 크기가 바뀌면 같은 획을 다시 그린다(회전·창 크기 변경).
 // 포인터는 한 번에 하나만 받는다. 펜·손가락 모두 같은 경로이고, 스크롤은 touch-action으로 막는다.
-// 내보내기는 흰 바탕 600×300 캔버스에 다시 그린 PNG라서 기기 해상도와 무관하다.
+// 내보내기는 흰 바탕 캔버스(가로 600, 패드 비율의 높이)에 다시 그린 PNG라서 기기 해상도와 무관하다.
 const props = defineProps<{ disabled: boolean }>()
 const emit = defineEmits<{ change: [signed: boolean] }>()
 
-const OUT_W = 600
-const OUT_H = 300
 const SCREEN_LINE = 2.5
 const OUT_LINE = 4
 const MAX_DPR = 2
@@ -118,16 +116,17 @@ function clear(): void {
   emitChange()
 }
 
-// 내보내기: 흰 바탕 600×300, 짙은 남색 선. 서버가 1200×600 이하만 받으므로 고정 크기로 그린다.
+// 내보내기: 흰 바탕, 짙은 남색 선. 가로 600, 높이는 패드 비율(exportSize)이라 화면에서 그린 모양이 찌그러지지 않는다.
 function toPng(): string {
+  const { w, h } = exportSize(cssW, cssH)
   const out = document.createElement('canvas')
-  out.width = OUT_W
-  out.height = OUT_H
+  out.width = w
+  out.height = h
   const ctx = out.getContext('2d')
   if (!ctx) return ''
   ctx.fillStyle = '#fff'
-  ctx.fillRect(0, 0, OUT_W, OUT_H)
-  paint(ctx, strokes, OUT_W, OUT_H, OUT_LINE)
+  ctx.fillRect(0, 0, w, h)
+  paint(ctx, strokes, w, h, OUT_LINE)
   return out.toDataURL('image/png')
 }
 

@@ -187,7 +187,7 @@ describe('서명 화면 경로', () => {
   const STAFF_NO_SIGN = { role: 'staff', tenant_id: 't1', perms: { sign: false }, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } }
 
   it('서명 권한이 없으면 서명 화면 대신 견적으로 보낸다', async () => {
-    expect(await visit('/quotes/q1/sign', SESSION, STAFF_NO_SIGN)).toBe('/quotes/q1')
+    expect(await visit('/quotes/q1/sign', SESSION, STAFF_NO_SIGN)).toBe('/quotes/q1?customer=1')
   })
 
   it('이름이 없으면 서명 화면도 /profile로 보낸다', async () => {

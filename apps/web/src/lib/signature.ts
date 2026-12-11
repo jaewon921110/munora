@@ -24,3 +24,11 @@ export function strokeLength(strokes: Stroke[], width: number, height: number): 
 export function isSigned(strokes: Stroke[], width: number, height: number): boolean {
   return strokeLength(strokes, width, height) >= MIN_STROKE_PX
 }
+
+// 내보내기 PNG 크기. 가로는 600, 높이는 패드 비율을 따른다(서버는 1200×600 이하만 받는다). 크기를 모르면 600×300.
+export function exportSize(cssW: number, cssH: number): { w: number; h: number } {
+  const w = 600
+  if (!(cssW > 0) || !(cssH > 0)) return { w, h: 300 }
+  const h = Math.min(600, Math.max(1, Math.round((w * cssH) / cssW)))
+  return { w, h }
+}

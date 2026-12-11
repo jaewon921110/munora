@@ -21,6 +21,8 @@ const store = useQuoteEditor()
 const session = useSession()
 const company = useCompany()
 const quoteId = computed(() => String(route.params.id))
+// 서명 화면을 떠나는 모든 길은 고객 보기(customer=1)로 간다. 원가·마진이 보이는 편집 화면으로 돌아가지 않는다.
+const backToQuote = computed(() => ({ name: 'quote', params: { id: quoteId.value }, query: { customer: '1' } }))
 
 // 사용자·업체·견적이 바뀌면 이름·획·동의를 비운다. 옛 응답은 번호가 다르므로 버린다.
 const scope = computed(() => `${quoteId.value}|${session.user?.id ?? ''}|${session.membership?.tenantId ?? ''}`)
@@ -40,6 +42,8 @@ const busy = ref(false)
 // 서버가 돌려준 결과. failure는 버튼 종류를, errorText는 문구를 정한다.
 const failure = ref<SignError | 'amount' | null>(null)
 const errorText = ref('')
+// 합계 변경 뒤 다시 읽은 미리보기가 서버 합계와 다르면 참. 떠날 때까지 서명을 막는다.
+const unconfirmed = ref(false)
 
 // 화면이 보여 줄 견적인가(다시 읽는 중에도 같은 견적이면 참이라 서명 칸이 유지된다)
 const ready = computed(
@@ -99,7 +103,7 @@ const submitReason = computed(() => {
   if (!agreed.value) return UI.quote.sign.needAgree
   return ''
 })
-const canSubmit = computed(() => !locked.value && submitReason.value === '' && preview.value !== null)
+const canSubmit = computed(() => !locked.value && submitReason.value === '' && preview.value !== null && !unconfirmed.value)
 
 function textFor(code: SignError): string {
   if (code === 'unauthorized') return UI.quote.sign.unauthorized
@@ -159,6 +163,12 @@ async function submit(): Promise<void> {
     failure.value = 'amount'
     errorText.value = UI.quote.sign.amountChanged(outcome.serverTotal.toLocaleString('ko-KR'))
     if (alive && mine === seq) await store.load(id)
+    if (!alive || mine !== seq) return
+    // 다시 읽은 미리보기 합계가 서버 합계와 다르면 어떤 금액에 동의하는지 화면이 보여 주지 못한다. 서명을 막는다.
+    if (preview.value?.total !== outcome.serverTotal) {
+      unconfirmed.value = true
+      errorText.value = UI.quote.sign.amountUnconfirmed
+    }
     return
   }
   if (outcome.code === 'conflict') agreed.value = false
@@ -176,6 +186,7 @@ watch(
     nameEdited.value = false
     agreed.value = false
     padSigned.value = false
+    unconfirmed.value = false
     failure.value = null
     errorText.value = ''
     if (session.user !== null && session.membership !== null) {
@@ -217,7 +228,7 @@ watch(
   <main class="quote-page">
     <header class="topbar">
       <RouterLink
-        :to="{ name: 'quote', params: { id: quoteId } }"
+        :to="backToQuote"
         class="back"
       >
         {{ UI.quote.sign.backToQuote }}
@@ -294,7 +305,7 @@ watch(
         {{ blocker }}
       </p>
       <RouterLink
-        :to="{ name: 'quote', params: { id: quoteId } }"
+        :to="backToQuote"
         class="back"
       >
         {{ UI.quote.sign.backToQuote }}
@@ -333,6 +344,13 @@ watch(
           >
             {{ errorText }}
           </p>
+          <RouterLink
+            v-if="unconfirmed"
+            :to="backToQuote"
+            class="back"
+          >
+            {{ UI.quote.sign.backToQuote }}
+          </RouterLink>
           <button
             v-if="failure === 'conflict'"
             type="button"
@@ -353,7 +371,7 @@ watch(
           </button>
           <RouterLink
             v-else-if="failure === 'consult_closed' || failure === 'forbidden' || failure === 'not_found'"
-            :to="{ name: 'quote', params: { id: quoteId } }"
+            :to="backToQuote"
             class="back"
           >
             {{ UI.quote.sign.backToQuote }}

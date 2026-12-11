@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isSigned, MIN_STROKE_PX, strokeLength, toPoint, type Stroke } from './signature'
+import { exportSize, isSigned, MIN_STROKE_PX, strokeLength, toPoint, type Stroke } from './signature'
 
 const BOX = { left: 10, top: 20, width: 300, height: 200 }
 
@@ -37,5 +37,28 @@ describe('isSigned', () => {
     const small = strokeLength(stroke, 300, 200)
     const large = strokeLength(stroke, 600, 400)
     expect(large).toBeCloseTo(small * 2)
+  })
+})
+
+describe('exportSize', () => {
+  it('가로 600에 패드 비율을 그대로 쓴다', () => {
+    // 1.5:1 패드 → 600×400
+    expect(exportSize(300, 200)).toEqual({ w: 600, h: 400 })
+    // 1.7:1 패드 → 600×353 (352.9 반올림)
+    expect(exportSize(340, 200)).toEqual({ w: 600, h: 353 })
+  })
+
+  it('회전한 패드(세로가 긴 모양)도 높이를 600까지로 자른다', () => {
+    expect(exportSize(200, 300)).toEqual({ w: 600, h: 600 })
+    expect(exportSize(100, 500)).toEqual({ w: 600, h: 600 })
+  })
+
+  it('높이는 최소 1이다', () => {
+    expect(exportSize(6000, 1)).toEqual({ w: 600, h: 1 })
+  })
+
+  it('크기가 0이면 기본 600×300을 쓴다', () => {
+    expect(exportSize(0, 200)).toEqual({ w: 600, h: 300 })
+    expect(exportSize(300, 0)).toEqual({ w: 600, h: 300 })
   })
 })
