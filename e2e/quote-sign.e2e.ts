@@ -97,8 +97,9 @@ test('로그인 → 상담 → 문 2개 견적(프로모션·출장비) → 서�
   }
   const expectedTotal = priceQuote(priceList.doc, input).total
   const frame = page.getByTitle('서명본 문서').contentFrame()
-  // 합계 줄만 본다(문 소계 줄도 같은 표식을 쓴다)
-  await expect(frame.locator('tr.sum', { hasText: '합계' })).toContainText(`${expectedTotal.toLocaleString('ko-KR')}원`)
+  // 합계 줄의 금액 칸 전체를 정확히 비교한다(부분 일치는 150,000원이 1,150,000원에 맞아 쓰지 않는다)
+  const totalCell = frame.locator('tr.sum', { hasText: '합계' }).locator('td.num')
+  await expect(totalCell).toHaveText(`${expectedTotal.toLocaleString('ko-KR')}원`)
   await expect(frame.locator('body')).toContainText(CUSTOMER)
   await expect(frame.locator('body')).not.toContainText('원가')
 
