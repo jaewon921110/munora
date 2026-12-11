@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { QUOTE_LIMITS, type DoorInput, type QuoteInput } from '@munora/pricing'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
+import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import ContractFields from '../components/quote/ContractFields.vue'
 import CustomerView from '../components/quote/CustomerView.vue'
 import DoorCard from '../components/quote/DoorCard.vue'
@@ -16,6 +16,7 @@ const MAX_DOORS = QUOTE_LIMITS.maxDoors
 const UNDO_MS = 8000
 
 const route = useRoute()
+const router = useRouter()
 const store = useQuoteEditor()
 const session = useSession()
 const quoteId = computed(() => String(route.params.id))
@@ -41,7 +42,7 @@ const signReason = computed(() =>
     readonly: store.readonly,
   }),
 )
-const signNote = computed(() => signReason.value || UI.quote.sign.ready)
+const signNote = computed(() => signReason.value)
 
 // 새 가격표로 다시 계산해서 금액이 바뀐 문 번호. 견적이 바뀌면 지운다.
 const priceChanged = ref<number[]>([])
@@ -158,6 +159,14 @@ async function openCustomer(): Promise<void> {
 }
 function closeCustomer(): void {
   customer.value = false
+}
+
+// 서명 받기: 고객 보기였다면 주소에 customer=1을 남겨 돌아올 때 같은 보기로 연다. 저장이 끝나야 서명 화면으로 간다.
+async function goSign(): Promise<void> {
+  if (signReason.value !== '') return
+  if (customer.value) await router.replace({ query: { customer: '1' } })
+  if (!(await store.flush())) return
+  void router.push({ name: 'quote-sign', params: { id: quoteId.value } })
 }
 
 // 새 가격표로 다시 계산한다. 금액이 바뀐 문 번호를 기억해 표시한다.
@@ -320,7 +329,10 @@ onMounted(() => {
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('online', onOnline)
   window.addEventListener('beforeunload', onBeforeUnload)
-  void store.load(quoteId.value)
+  // 서명 화면에서 돌아온 고객 보기(customer=1)는 읽은 뒤 연다
+  void store.load(quoteId.value).then(() => {
+    customer.value = route.query.customer === '1'
+  })
 })
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibility)
@@ -578,6 +590,7 @@ onBeforeUnmount(() => {
             :sign-note="signNote"
             :problem="problem"
             @problem="goProblem"
+            @sign="goSign"
           />
         </div>
       </template>
@@ -597,6 +610,7 @@ onBeforeUnmount(() => {
           :customer="true"
           :sign-note="signNote"
           :problem="null"
+          @sign="goSign"
         />
       </div>
     </div>

@@ -67,6 +67,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: UI.titles.quote, requiresAuth: true },
   },
   {
+    path: '/quotes/:id/sign',
+    name: 'quote-sign',
+    component: () => import('./pages/QuoteSignPage.vue'),
+    meta: { title: UI.titles.quoteSign, requiresAuth: true },
+  },
+  {
     path: '/quotes/:id/signed',
     name: 'quote-signed',
     component: () => import('./pages/SignedQuotePage.vue'),
@@ -88,7 +94,7 @@ const routes: RouteRecordRaw[] = [
 ]
 
 // 로그인·멤버십이 있어도 표시 이름이 비어 있으면 이 화면들은 /profile로 먼저 보낸다
-const NAME_GATED: readonly string[] = ['home', 'members', 'pricing', 'consults', 'consult', 'quote', 'quote-signed', 'company']
+const NAME_GATED: readonly string[] = ['home', 'members', 'pricing', 'consults', 'consult', 'quote', 'quote-sign', 'quote-signed', 'company']
 
 export function createAppRouter(history: RouterHistory) {
   const router = createRouter({ history, routes })
@@ -125,6 +131,12 @@ export function createAppRouter(history: RouterHistory) {
     if (to.name === 'profile' || to.name === 'consults' || to.name === 'consult' || to.name === 'quote' || to.name === 'quote-signed') {
       if (!signedIn) return '/login'
       return hasMembership ? true : '/no-membership'
+    }
+    // 서명 권한이 없으면 서명 화면 대신 견적으로 보낸다
+    if (to.name === 'quote-sign') {
+      if (!signedIn) return '/login'
+      if (!hasMembership) return '/no-membership'
+      return session.membership?.can.sign === true ? true : { name: 'quote', params: { id: to.params.id } }
     }
     if (to.name === 'company') {
       if (!signedIn) return '/login'
