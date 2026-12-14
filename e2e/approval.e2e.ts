@@ -95,6 +95,10 @@ test('승인: 링크 → 새 context에서 승인 → 직원 배지·서명본�
   const cpage = customer.page
   await expect(cpage.getByRole('heading', { name: '견적 승인' })).toBeVisible()
   await expect(cpage.getByTitle('승인할 견적 문서')).toBeVisible()
+  // 원가는 문서 안(iframe)에도 없어야 한다. 합계 줄이 있는지 먼저 봐서 빈 문서를 통과시키지 않는다
+  const doc = cpage.getByTitle('승인할 견적 문서').contentFrame()
+  await expect(doc.locator('tr.sum', { hasText: '합계' })).toBeVisible()
+  await expect(doc.locator('body')).not.toContainText('원가')
   await expect(cpage.locator('body')).not.toContainText('원가')
   await cpage.getByLabel('서명자 이름', { exact: true }).fill(CUSTOMER)
   await drawSignature(cpage)
