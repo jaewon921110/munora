@@ -89,9 +89,9 @@
 1. 고른 파일을 하나씩 읽어 방향을 바로잡고, 긴 변 2000px JPEG와 400px 작은 그림을 만든다. 다시 인코딩하므로 EXIF(위치 정보)가 빠진다. 읽을 수 없는 형식이면 그 파일만 "올릴 수 없는 형식"으로 알린다.
 2. 큰 그림은 TUS(`/storage/v1/upload/resumable`, 조각 6MB 고정, 덮어쓰기 없음)로, 작은 그림은 일반 올리기로 보낸다. 긴 재시도 중에 로그인 토큰이 바뀌면 새 토큰을 쓴다.
 3. 두 파일이 올라간 뒤 행을 넣는다. 행이 없으면 화면에 사진이 없는 것이다. 행 넣기가 거부되면(권한, 종료된 상담, 100장) 올린 파일을 지운다.
-4. 다시 시도는 같은 `id`를 쓴다. 이미 있는 파일이면 성공으로 본다(TUS가 "이미 있음"을 만들 때 알리는지 끝날 때 알리는지도 첫 작업에서 잰다).
+4. 다시 시도는 같은 `id`를 쓴다. 이미 있는 파일이면 성공으로 본다(TUS의 "이미 있음"은 생성 `POST`에서 409로 알린다. 아래 실측 결과 참조).
 
-**이어 올리기의 범위**: 화면이 열려 있는 동안. 줄인 사진은 6MB보다 작아 한 조각이므로, 중간에 끊겼을 때 서버가 받은 바이트부터 이어지는지는 **구현 첫 작업에서 로컬로 재고 기록한다.** 어느 쪽이든 사용자에게 보장하는 것은 "자동으로 다시 시도해 연결이 돌아오면 끝난다"이다.
+**이어 올리기의 범위**: 화면이 열려 있는 동안. 줄인 사진은 6MB보다 작아 한 조각이므로, 중간에 끊겼을 때 서버가 받은 바이트부터 이어지는지는 아래 실측으로 정했다. 끝난 조각만 남고 조각 안에서 끊긴 바이트는 버려진다(6MB 조각 기준으로 확인). 어느 쪽이든 사용자에게 보장하는 것은 "자동으로 다시 시도해 연결이 돌아오면 끝난다"이다.
 
 **실측 결과 (작업 1, 로컬 Supabase, storage-api v1.100.1, 1MB 파일, 인증 사용자 기준)**
 
@@ -99,7 +99,9 @@
 - `HEAD`(Location, `Authorization`만): **200**, `Upload-Offset`, `Upload-Length`. `PATCH`(`Upload-Offset`, `Content-Type: application/offset+octet-stream`, `Authorization`만): **204**, 끝나면 `Upload-Offset`이 전체 길이.
 - **이어받기(raw)**: 1MB 중 300KB를 보내는 `PATCH` 도중 연결을 끊으면 `HEAD`의 `Upload-Offset`은 **0**이다. 끊긴 요청의 바이트는 버려진다. 0부터 다시 `PATCH`하면 204로 끝나고 내려받기도 1MB로 확인됐다.
 - **이어받기(tus-js-client, 조각 256KB)**: 300KB를 넘긴 뒤 `abort()`하면 `HEAD` 결과 `Upload-Offset`은 **524288**(완료된 조각 2개는 보존). 재시작 뒤 첫 진행값도 524288이라 이어서 올라간다. 조각 단위로 완료된 `PATCH`만 남는다.
-- tus-js-client 기본 조각(6MB)으로 올리기는 성공.
+- tus-js-client에 `chunkSize`를 6MB로 준 1MB 올리기는 성공. (tus-js-client의 기본 `chunkSize`는 무한대이므로 6MB는 명시해야 한다.)
+- **조각 6MB 고정 이어받기(와이어 수준, 1MB와 7MB 파일)**: 6MB 조각 안에서 끊으면(1MB 파일은 300KB, 7MB 파일은 첫 조각 3MB 지점) `HEAD` `Upload-Offset`이 0이고, 0부터 다시 보내면 204로 끝난다. 첫 조각(6MB)을 끝낸 뒤 둘째 조각(1MB) 0.5MB 지점에서 끊으면 `Upload-Offset`이 6291456으로 남고, 거기서 1MB를 이어 보내 204로 끝난다. 내려받은 바이트 수는 모두 원본과 같다.
+- tus-js-client의 `abort()`를 조각 중간에 걸어 재는 것은 되지 않았다. 이 클라이언트의 진행 이벤트가 조각 완료 단위로만 와서 PATCH 중간에 `abort()`가 걸리지 않았다. 그래서 브라우저에서 조각 중간에 끊겼을 때의 동작은 와이어 수준 실측으로 추론한 것이다(같은 서버 규칙을 따른다고 본다).
 - **"이미 있음"(TUS)**: 완료된 같은 `objectName`이 있으면 **생성 `POST`가 409**(본문 `The resource already exists`, `PATCH` 전에 거부). tus-js-client 오류 문구에 `response code: 409`가 들어가고 `originalResponse` 상태는 409. 미완료 같은 이름이 있으면 새 생성 `POST`는 201(덮어쓰기가 아니라 새 업로드 주소).
 - **"이미 있음"(표준 올리기, `upsert` 꺼짐)**: 응답은 HTTP 400, 본문 JSON `{"statusCode":"409","error":"Duplicate","message":"The resource already exists","code":"KeyAlreadyExists"}`. supabase-js는 `StorageApiError`로 `message`가 `The resource already exists`, `status` 400, `statusCode` `"409"`. **판정은 HTTP 상태가 아니라 `statusCode` 문자열 `"409"`로 한다.**
 - **권한 없음**(정책 없음): TUS 생성 `POST`는 403, 본문 `new row violates row-level security policy`(tus-js-client 오류는 `response code: 403`, `originalResponse` 상태 403). 생성은 됐는데 삽입 권한이 사라진 뒤의 최종 `PATCH`도 같은 403 본문으로 거부된다. 표준 올리기는 HTTP 400, 본문 JSON `{"statusCode":"403","error":"Unauthorized","message":"new row violates row-level security policy","code":"AccessDenied"}`. supabase-js는 `StorageApiError`, `message` 같은 문구, `status` 400, `statusCode` `"403"`, `code` `"AccessDenied"`.
