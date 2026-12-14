@@ -138,7 +138,8 @@ export const useConsultPhotos = defineStore('consultPhotos', () => {
       const m = await signedUrls([path])
       if (consultId.value !== id) return
       const url = m.get(path)
-      if (url) setUrls(new Map([[path, url]]))
+      // 같은 초에 받은 주소는 토큰이 같아서 그대로 두면 그림이 다시 요청되지 않는다. 같으면 조회 값만 바꿔 다시 받게 한다.
+      if (url) setUrls(new Map([[path, url === urls.value.get(path) ? `${url}&retry=${Date.now()}` : url]]))
       else markBroken(path)
     } catch {
       if (consultId.value === id) markBroken(path)

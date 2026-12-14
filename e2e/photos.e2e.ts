@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { prepareOwner, type Owner } from './support/api.ts'
 
 const CUSTOMER = '김사진'
@@ -57,12 +57,17 @@ async function pickPhotos(page: Page, count: number): Promise<void> {
   await page.getByLabel('사진 선택', { exact: true }).setInputFiles(files)
 }
 
+// 그림이 실제로 디코드됐는지 본다. 깨진 그림도 complete는 참이므로 naturalWidth가 0보다 커질 때까지 기다린다.
+async function expectDecoded(img: Locator): Promise<void> {
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth), { timeout: 30_000 }).toBeGreaterThan(0)
+}
+
 // 썸네일이 n장 보일 때까지 기다린다(그림이 실제로 뜬 것까지 본다)
 async function expectTiles(page: Page, n: number): Promise<void> {
   const tiles = page.getByRole('button', { name: new RegExp(`^${todayTitle().replace(/\./g, '\\.')} 현장 사진 \\d+$`) })
   await expect(tiles).toHaveCount(n, { timeout: 60_000 })
   for (let i = 1; i <= n; i += 1) {
-    await expect(page.getByRole('button', { name: tileName(i), exact: true }).locator('img')).toHaveJSProperty('complete', true)
+    await expectDecoded(page.getByRole('button', { name: tileName(i), exact: true }).locator('img'))
   }
 }
 
@@ -188,29 +193,32 @@ test('현장 사진: 메모는 새로고침 뒤에도 남고, 적던 중 나가�
   await page.waitForURL((url) => url.pathname === '/consults')
 })
 
-// 3. 그림 주소 한 번을 400으로 막으면 주소를 다시 받아 그림이 보인다
-test('현장 사진: 그림 주소가 한 번 실패해도 다시 받아 그림이 보인다', async ({ page }) => {
+// 3. 썸네일 그림 한 장의 첫 요청(그림 주소 GET)을 400으로 막으면, 누르지 않아도 주소를 다시 받아 그림이 보인다
+test('현장 사진: 그림 주소 한 장이 한 번 실패해도 주소를 다시 받아 그림이 보인다', async ({ page }) => {
   const owner = await prepareOwner()
   await signIn(page, owner)
   await newConsult(page)
   await uploadOne(page)
 
-  let signCalls = 0
-  await page.route('**/storage/v1/object/sign/consult-photos**', (route) => {
-    signCalls += 1
-    if (signCalls === 1) {
-      return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ statusCode: '400', error: 'Bad Request', message: 'blocked' }) })
-    }
-    return route.fallback()
+  // 그림 GET만 막는다(서명 POST는 막지 않는다). 첫 그림 요청 하나만 400이다.
+  let imageBlocked = 0
+  let signPosts = 0
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && req.url().includes('/storage/v1/object/sign/consult-photos')) signPosts += 1
+  })
+  await page.route('**/storage/v1/object/sign/consult-photos/**', (route) => {
+    if (route.request().method() !== 'GET' || imageBlocked > 0) return route.fallback()
+    imageBlocked += 1
+    return route.fulfill({ status: 400, contentType: 'application/json', body: '{"statusCode":"400","error":"Bad Request","message":"blocked"}' })
   })
   await page.reload()
-  // 첫 응답이 실패하면 목록 읽기가 실패해 화면은 다시 불러오기를 보인다(목록은 자동으로 다시 읽지 않는다). 누르면 주소를 다시 받는다.
-  const retry = page.getByRole('button', { name: '다시 불러오기', exact: true })
-  await expect(retry.or(page.getByRole('button', { name: tileName(1), exact: true }))).toBeVisible()
-  if (await retry.isVisible()) await retry.click()
-  await expectTiles(page, 1)
-  expect(signCalls).toBeGreaterThan(1)
-  await page.unroute('**/storage/v1/object/sign/consult-photos**')
+  const img = page.getByRole('button', { name: tileName(1), exact: true }).locator('img')
+  await expect.poll(() => imageBlocked).toBe(1)
+  // 목록 서명 한 번 + 그림 실패 뒤 다시 서명 한 번
+  await expect.poll(() => signPosts).toBeGreaterThanOrEqual(2)
+  await expectDecoded(img)
+  expect(imageBlocked).toBe(1)
+  await page.unroute('**/storage/v1/object/sign/consult-photos/**')
 })
 
 // 4. 오프라인에서 1장 고르면 실패 또는 올리는 중이 보이고, 온라인이 되면 누르지 않아도 끝난다
@@ -234,6 +242,8 @@ test('현장 사진: 다른 업체 사장은 사진 목록과 그림을 보지 �
   await uploadOne(page)
   const [row] = await photoRows(owner, consultId)
   const { full } = paths(row.tenant_id, consultId, row.id)
+  // 양성 대조: 같은 경로를 사장은 읽을 수 있어야 한다(아래의 400대가 경로 오류 때문이 아님을 본다)
+  expect(await storageGet(owner.token, full)).toBe(200)
 
   const other = await prepareOwner()
   expect(await other.get(`/rest/v1/consult_photos?consult_id=eq.${consultId}&select=id`)).toEqual([])
@@ -256,6 +266,11 @@ test('현장 사진: 지우면 목록과 저장소에서 사라지고, 날짜의
   await expect(page.getByText('지울 메모', { exact: true })).toBeVisible()
 
   const before = await photoRows(owner, consultId)
+  // 양성 대조: 지우기 전에는 사장이 두 장의 큰 그림과 작은 그림을 모두 읽을 수 있어야 한다
+  for (const r of before) {
+    expect(await storageGet(owner.token, paths(r.tenant_id, consultId, r.id).full)).toBe(200)
+    expect(await storageGet(owner.token, paths(r.tenant_id, consultId, r.id).thumb)).toBe(200)
+  }
   const dialog = page.getByRole('dialog')
   page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: tileName(1), exact: true }).click()
@@ -296,7 +311,7 @@ test('현장 사진: 종료된 상담은 올리기·메모·지우기가 없고 
   await expect(page.getByLabel('사진 촬영', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '메모 쓰기', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '고치기', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: tileName(1), exact: true }).locator('img')).toHaveJSProperty('complete', true)
+  await expectDecoded(page.getByRole('button', { name: tileName(1), exact: true }).locator('img'))
 
   await page.getByRole('button', { name: tileName(1), exact: true }).click()
   const dialog = page.getByRole('dialog')
