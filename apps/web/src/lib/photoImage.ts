@@ -25,6 +25,9 @@ async function encode(bitmap: ImageBitmap, edge: number): Promise<{ blob: Blob; 
   const canvas = new OffscreenCanvas(width, height)
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new UnsupportedImageError()
+  // 투명 배경(PNG 등)이 JPEG에서 검게 나오지 않도록 흰색으로 먼저 채운다.
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, width, height)
   ctx.drawImage(bitmap, 0, 0, width, height)
   const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })
   return { blob, width, height }
@@ -33,6 +36,7 @@ async function encode(bitmap: ImageBitmap, edge: number): Promise<{ blob: Blob; 
 export async function prepareImage(file: Blob): Promise<{ full: Blob; thumb: Blob; width: number; height: number }> {
   let bitmap: ImageBitmap
   try {
+    // ponytail: 원본을 전체 해상도로 디코드한다. 4800만 화소급 사진은 저사양 폰에서 메모리가 모자라 실패하고 UnsupportedImageError로 보인다. 크기를 디코드 전에 알 수 없어 두 번째 경로는 만들지 않았다. 올릴 때는 createImageBitmap의 resizeWidth/resizeHeight 옵션으로 디코드 단계에서 줄인다.
     bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
   } catch {
     throw new UnsupportedImageError()
