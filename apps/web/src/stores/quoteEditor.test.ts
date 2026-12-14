@@ -396,6 +396,18 @@ describe('useQuoteEditor 자동 저장', () => {
     expect(updates('quotes')).toHaveLength(0)
   })
 
+  it('status: sent(승인 요청 중) 견적 → readonly, change 무시, 저장 쓰기 없음', async () => {
+    dbStatus = 'sent'
+    const store = await openQuote()
+    expect(store.readonly).toBe(true)
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    expect(await store.flush()).toBe(true)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(updates('quotes')).toHaveLength(0)
+  })
+
   it('reprice: 최신 가격표에 없는 옵션이 빠지고 price_list_version_id가 바뀌며, 금액이 달라진 문 번호를 돌려준다', async () => {
     dbInput = {
       ...dbInput,

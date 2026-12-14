@@ -2,11 +2,14 @@
 import { QUOTE_LIMITS, type DoorInput, type QuoteInput } from '@munora/pricing'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import ApprovalPanel from '../components/quote/ApprovalPanel.vue'
 import ContractFields from '../components/quote/ContractFields.vue'
 import CustomerView from '../components/quote/CustomerView.vue'
 import DoorCard from '../components/quote/DoorCard.vue'
 import PickSheet, { type SheetItem } from '../components/quote/PickSheet.vue'
 import TotalBar from '../components/quote/TotalBar.vue'
+import { lockReason } from '../lib/approval'
+import { consultAbility } from '../lib/consultAbility'
 import { fitDoor, firstProblem, newDoor, removeDoor, restoreDoor, signBlocker, type Costs } from '../lib/quote'
 import { ERROR_MESSAGES, UI } from '../messages'
 import { useQuoteEditor } from '../stores/quoteEditor'
@@ -28,10 +31,23 @@ const current = computed(() => (store.quote !== null && store.quote.id === quote
 // 입력을 잠그는 조건. change()도 같은 조건에서 버린다.
 const locked = computed(() => store.loading || store.repricing || store.readonly || store.state === 'conflict')
 const canCost = computed(() => session.membership?.can.cost === true)
+const canSign = computed(() => session.membership?.can.sign === true)
+// 승인 요청 취소·수정 시작은 상담 쓰기 권한이 있어야 한다(화면 칸만 막는다. 진짜 차단은 서버다)
+const canWrite = computed(() => {
+  const c = store.consult
+  const m = session.membership
+  const u = session.user
+  if (c === null || m === null || u === null) return false
+  return consultAbility(c, { userId: u.id, can: m.can, suspended: m.suspended }).write
+})
+// 승인 요청 중·수정 요청 중이면 잠긴 이유 문장을 쓴다(서명 받기 옆과 위 안내가 같은 글을 쓴다)
+const lockNote = computed(() => (current.value === null ? '' : (lockReason(current.value.status) ?? '')))
 
 // 합계 띠와 고객 보기
 const customer = ref(false)
 const customerNotice = ref('')
+// 승인 요청 패널(링크 토큰은 패널 안에만 있다)
+const approvalPanel = ref<InstanceType<typeof ApprovalPanel> | null>(null)
 const problem = computed(() => (store.view === null ? null : firstProblem(store.view, store.input.doors)))
 const signReason = computed(() =>
   signBlocker({
@@ -43,7 +59,7 @@ const signReason = computed(() =>
   }),
 )
 // 서명을 막는 이유 한 줄. 권한·상태 이유가 먼저, 숫자 칸에 잘못된 글자가 남아 있으면 그 이유(저장되지 않은 값으로 서명하지 않게)
-const signNote = computed(() => signReason.value || (hasDraftError.value ? UI.quote.draftInvalidHint : ''))
+const signNote = computed(() => lockNote.value || signReason.value || (hasDraftError.value ? UI.quote.draftInvalidHint : ''))
 
 // 새 가격표로 다시 계산해서 금액이 바뀐 문 번호. 견적이 바뀌면 지운다.
 const priceChanged = ref<number[]>([])
@@ -54,7 +70,7 @@ const reason = computed(() => {
   const c = store.consult
   const m = session.membership
   if (!store.readonly || q === null || c === null || m === null) return null
-  if (q.status !== 'draft') return UI.quote.readonly.signed
+  if (q.status !== 'draft') return lockReason(q.status) ?? UI.quote.readonly.signed
   if (m.suspended) return UI.quote.readonly.suspended
   if (c.status === 'closed') return UI.quote.readonly.closed
   return UI.quote.readonly.noPermission
@@ -169,6 +185,21 @@ async function goSign(): Promise<void> {
   // 어느 보기에서 왔든 뒤로 가기·되돌리기는 고객 보기로 간다
   await router.replace({ query: { customer: '1' } })
   void router.push({ name: 'quote-sign', params: { id: quoteId.value } })
+}
+
+// 승인 링크 만들기: 저장을 먼저 보내고, 지금 화면의 합계로 만든다. 토큰은 패널이 받아 이 화면에서만 보여 준다.
+async function requestApproval(): Promise<void> {
+  if (signNote.value !== '' || customer.value) return
+  if (!(await store.flush())) return
+  const q = store.quote
+  const total = store.view?.total?.total
+  if (q === null || total === undefined) return
+  await approvalPanel.value?.create({ version: q.version, total })
+}
+
+// 승인 상태가 바뀌면 견적을 다시 읽는다(잠금·버전·합계 반영)
+async function onApprovalChanged(): Promise<void> {
+  await store.load(quoteId.value)
 }
 
 // 새 가격표로 다시 계산한다. 금액이 바뀐 문 번호를 기억해 표시한다.
@@ -503,6 +534,17 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
+    <ApprovalPanel
+      v-if="ready && current !== null"
+      ref="approvalPanel"
+      :quote-id="quoteId"
+      :status="current.status"
+      :customer-phone="store.consult?.customerPhone ?? ''"
+      :can-sign="canSign"
+      :can-write="canWrite"
+      @changed="onApprovalChanged"
+    />
+
     <div
       v-if="ready"
       class="quote-body"
@@ -591,6 +633,7 @@ onBeforeUnmount(() => {
             :problem="problem"
             @problem="goProblem"
             @sign="goSign"
+            @approve="requestApproval"
           />
         </div>
       </template>

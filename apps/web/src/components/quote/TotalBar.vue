@@ -18,6 +18,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   problem: []
   sign: []
+  approve: []
 }>()
 
 const uid = useId()
@@ -206,6 +207,17 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
       <button
         v-if="!customer"
         type="button"
+        class="secondary approve"
+        :disabled="signNote !== ''"
+        :aria-describedby="signNote !== '' ? `${uid}-sign` : undefined"
+        @click="emit('approve')"
+      >
+        {{ UI.quote.approval.create }}
+      </button>
+
+      <button
+        v-if="!customer"
+        type="button"
         class="secondary close"
         @click="close"
       >
@@ -369,6 +381,24 @@ p.summary {
   font-weight: 600;
   text-align: left;
   cursor: pointer;
+}
+
+.approve {
+  width: 100%;
+  min-height: 44px;
+  margin: 0 0 8px;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  color: #101c2e;
+  background: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.approve:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .close {
