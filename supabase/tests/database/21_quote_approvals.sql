@@ -289,5 +289,240 @@ select throws_ok($$select public.quote_approval_cancel(current_setting('t.nq')::
 select throws_ok($$select public.quote_approval_reissue(current_setting('t.nq')::uuid)$$, 'P0001', 'forbidden', '보기만 되는 구성원은 재발급 못 한다(forbidden)');
 select tests.as_service();
 
+-- 13. 온라인 승인 성공: 서명본(channel='online'), 서명 원가, 상태 전이, 감사 기록
+select set_config('t.s1', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+select set_config('t.sq1', pg_temp.new_quote(current_setting('t.s1')::uuid)::text, true);
+select set_config('t.tok_s1', pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.sq1')::uuid, 1)->>'token', true);
+select set_config('t.ap_s1', (select id::text from public.quote_approvals where quote_id = current_setting('t.sq1')::uuid), true);
+select lives_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_s1'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html>signed</html>')$$,
+  '온라인 승인 성공');
+select is((select status from public.quotes where id = current_setting('t.sq1')::uuid), 'signed', '승인 뒤 견적안 signed');
+select is((select status from public.consults where id = current_setting('t.s1')::uuid), 'signed', '승인 뒤 상담 signed');
+select is((select signed_quote_id from public.consults where id = current_setting('t.s1')::uuid), current_setting('t.sq1')::uuid, '승인 뒤 signed_quote_id는 승인한 견적안');
+select is((select status from public.quote_approvals where id = current_setting('t.ap_s1')::uuid), 'approved', '승인 뒤 승인 행 approved');
+select is((select channel from public.quote_signatures where quote_id = current_setting('t.sq1')::uuid), 'online', '승인 서명본 channel online');
+select is((select signed_by from public.quote_signatures where quote_id = current_setting('t.sq1')::uuid), current_setting('t.c1')::uuid, '서명자 열은 링크 만든 사람');
+select is((select signer_name from public.quote_signatures where quote_id = current_setting('t.sq1')::uuid), '김고객', '서명 이름 저장');
+select is((select doc_html from public.quote_signatures where quote_id = current_setting('t.sq1')::uuid), '<html>signed</html>', '서명본 문서는 인자로 받은 HTML');
+select is((select snapshot from public.quote_signatures where quote_id = current_setting('t.sq1')::uuid), current_setting('t.snap')::jsonb, '서명 스냅샷은 승인 행의 값');
+select is((select supplier from public.quote_signatures where quote_id = current_setting('t.sq1')::uuid), '{"name":"아네모네"}'::jsonb, '서명 공급자는 승인 행의 값');
+select is(
+  (select c.costs from public.quote_signature_costs c join public.quote_signatures s on s.id = c.signature_id where s.quote_id = current_setting('t.sq1')::uuid),
+  current_setting('t.costs')::jsonb, '서명 원가 1행은 승인 행의 원가');
+select is(
+  (select count(*) from public.audit_log where action = 'quote.sign' and entity_id = current_setting('t.sq1') and detail->>'channel' = 'online'),
+  1::bigint, '감사 quote.sign의 channel은 online');
+select throws_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_s1'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html></html>')$$,
+  'P0001', 'conflict', '같은 링크 두 번째 승인은 conflict');
+select is((select count(*) from public.quote_signatures where quote_id = current_setting('t.sq1')::uuid), 1::bigint, '두 번째 승인은 서명본을 더하지 않는다');
+select is(public.quote_approval_view(current_setting('t.tok_s1'))->>'state', 'approved', '승인 뒤 view는 approved');
+select is((select count(*) from jsonb_object_keys(public.quote_approval_view(current_setting('t.tok_s1')))), 1::bigint, 'approved view는 state만 준다');
+
+-- 14. 만료된 링크: expired, 서명본 0행, 행은 그대로
+select set_config('t.s2', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+select set_config('t.sq2', pg_temp.new_quote(current_setting('t.s2')::uuid)::text, true);
+select set_config('t.tok_s2', pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.sq2')::uuid, 1)->>'token', true);
+update public.quote_approvals set expires_at = now() - interval '1 minute' where quote_id = current_setting('t.sq2')::uuid;
+select throws_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_s2'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html></html>')$$,
+  'P0001', 'expired', '만료된 링크 승인은 expired');
+select is((select count(*) from public.quote_signatures where quote_id = current_setting('t.sq2')::uuid), 0::bigint, '만료 거부 뒤 서명본 0행');
+select is((select status from public.quote_approvals where quote_id = current_setting('t.sq2')::uuid), 'pending', '만료 거부는 승인 행을 바꾸지 않는다');
+select is(public.quote_approval_view(current_setting('t.tok_s2'))->>'state', 'expired', '만료된 링크 view는 expired');
+select is((select count(*) from jsonb_object_keys(public.quote_approval_view(current_setting('t.tok_s2')))), 1::bigint, 'expired view는 state만 준다');
+
+-- 15. 취소·교체한 옛 링크: 취소는 conflict, 재발급은 not_found
+select set_config('t.s3', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+select set_config('t.sq3', pg_temp.new_quote(current_setting('t.s3')::uuid)::text, true);
+select set_config('t.tok_s3a', pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.sq3')::uuid, 1)->>'token', true);
+select tests.as_user(current_setting('t.c1')::uuid);
+select lives_ok($$select public.quote_approval_cancel(current_setting('t.sq3')::uuid)$$, '취소 성공(옛 링크 시험용)');
+select tests.as_service();
+select throws_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_s3a'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html></html>')$$,
+  'P0001', 'conflict', '취소한 옛 링크 승인은 conflict');
+select is(public.quote_approval_view(current_setting('t.tok_s3a'))->>'state', 'void', '취소한 옛 링크 view는 void');
+select set_config('t.tok_s3b', pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.sq3')::uuid,
+  (select version from public.quotes where id = current_setting('t.sq3')::uuid))->>'token', true);
+select tests.as_user(current_setting('t.c1')::uuid);
+select set_config('t.tok_s3c', (public.quote_approval_reissue(current_setting('t.sq3')::uuid)->>'token'), true);
+select tests.as_service();
+select throws_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_s3b'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html></html>')$$,
+  'P0001', 'not_found', '재발급으로 교체된 옛 링크 승인은 not_found');
+select is(public.quote_approval_view(current_setting('t.tok_s3b'))->>'state', 'not_found', '재발급으로 교체된 옛 링크 view는 not_found');
+
+-- 16. 업체 중지: view는 unavailable, 승인·수정 요청은 forbidden (sq3의 재발급 링크 tok_s3c 사용)
+update public.tenants set status = 'suspended' where id = current_setting('t.co')::uuid;
+select is(public.quote_approval_view(current_setting('t.tok_s3c'))->>'state', 'unavailable', '중지된 업체 view는 unavailable');
+select throws_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_s3c'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html></html>')$$,
+  'P0001', 'forbidden', '중지된 업체 승인은 forbidden');
+select throws_ok(
+  $$select public.quote_approval_revise(current_setting('t.tok_s3c'), '수정 요청')$$,
+  'P0001', 'forbidden', '중지된 업체 수정 요청은 forbidden');
+update public.tenants set status = 'trial' where id = current_setting('t.co')::uuid;
+
+-- 17. 링크를 만든 사람의 멤버십을 지워도 승인된다
+select set_config('t.linker', tests.make_user('appr-linker@appr.test')::text, true);
+insert into public.memberships (tenant_id, user_id, role) values (current_setting('t.co')::uuid, current_setting('t.linker')::uuid, 'counselor');
+select set_config('t.s4', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.linker')::uuid)::text, true);
+select set_config('t.sq4', pg_temp.new_quote(current_setting('t.s4')::uuid)::text, true);
+select set_config('t.tok_s4', pg_temp.approve(current_setting('t.linker')::uuid, current_setting('t.sq4')::uuid, 1)->>'token', true);
+delete from public.memberships where tenant_id = current_setting('t.co')::uuid and user_id = current_setting('t.linker')::uuid;
+select lives_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_s4'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html></html>')$$,
+  '링크 만든 사람의 멤버십이 없어도 승인된다');
+select is((select signed_by from public.quote_signatures where quote_id = current_setting('t.sq4')::uuid), current_setting('t.linker')::uuid, '멤버십이 없어도 서명자 열은 링크 만든 사람');
+
+-- 18. 수정 요청: revision_requested, 행 revision, note 저장, 입력 거부, 취소 뒤 행은 그대로
+select set_config('t.s5', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+select set_config('t.sq5', pg_temp.new_quote(current_setting('t.s5')::uuid)::text, true);
+select set_config('t.tok_s5', pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.sq5')::uuid, 1)->>'token', true);
+select throws_ok(
+  $$select public.quote_approval_revise(current_setting('t.tok_s5'), '')$$,
+  'P0001', 'invalid_input', '빈 수정 요청은 invalid_input');
+select throws_ok(
+  $$select public.quote_approval_revise(current_setting('t.tok_s5'), repeat('가', 1001))$$,
+  'P0001', 'invalid_input', '1,001자 수정 요청은 invalid_input');
+select lives_ok(
+  $$select public.quote_approval_revise(current_setting('t.tok_s5'), '문 색을 바꿔 주세요')$$,
+  '수정 요청 성공');
+select is((select status from public.quotes where id = current_setting('t.sq5')::uuid), 'revision_requested', '수정 요청 뒤 견적안 revision_requested');
+select is((select status from public.quote_approvals where quote_id = current_setting('t.sq5')::uuid), 'revision', '수정 요청 뒤 행 revision');
+select is((select note from public.quote_approvals where quote_id = current_setting('t.sq5')::uuid), '문 색을 바꿔 주세요', '수정 요청 메시지 저장');
+select is(public.quote_approval_view(current_setting('t.tok_s5'))->>'state', 'revision', '수정 요청 뒤 view는 revision');
+select throws_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_s5'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html></html>')$$,
+  'P0001', 'conflict', '수정 요청한 링크는 승인할 수 없다');
+select tests.as_user(current_setting('t.c1')::uuid);
+select lives_ok($$select public.quote_approval_cancel(current_setting('t.sq5')::uuid)$$, '수정 요청 뒤 상담자가 취소한다');
+select tests.as_service();
+select is((select status from public.quotes where id = current_setting('t.sq5')::uuid), 'draft', '취소 뒤 견적안 draft');
+select is((select status from public.quote_approvals where quote_id = current_setting('t.sq5')::uuid), 'revision', '취소 뒤에도 행은 revision 그대로');
+
+-- 19. 승인 입력 거부: 이름·PNG 형식은 invalid_input이고 대기 행은 그대로
+select set_config('t.s6', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+select set_config('t.sq6', pg_temp.new_quote(current_setting('t.s6')::uuid)::text, true);
+select set_config('t.tok_s6', pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.sq6')::uuid, 1)->>'token', true);
+select throws_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_s6'), '   ', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html></html>')$$,
+  'P0001', 'invalid_input', '빈 이름은 invalid_input');
+select throws_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_s6'), '김고객', 'data:image/gif;base64,R0lGOD', '<html></html>')$$,
+  'P0001', 'invalid_input', 'PNG가 아니면 invalid_input');
+select is((select status from public.quote_approvals where quote_id = current_setting('t.sq6')::uuid), 'pending', '입력 거부 뒤 행은 pending 그대로');
+
+-- 20. 같은 상담의 두 링크: A 승인 뒤 B는 void, B 견적안은 draft
+select set_config('t.k6', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+select set_config('t.qa', pg_temp.new_quote(current_setting('t.k6')::uuid)::text, true);
+select set_config('t.qb', pg_temp.new_quote(current_setting('t.k6')::uuid)::text, true);
+select set_config('t.tok_qa', pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.qa')::uuid, 1)->>'token', true);
+select set_config('t.tok_qb', pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.qb')::uuid, 1)->>'token', true);
+select lives_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_qa'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html></html>')$$,
+  'A 링크 승인');
+select is((select status from public.quotes where id = current_setting('t.qb')::uuid), 'draft', 'A 승인 뒤 B 견적안 draft');
+select is((select status from public.quote_approvals where quote_id = current_setting('t.qb')::uuid), 'void', 'A 승인 뒤 B 행 void');
+select throws_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_qb'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html></html>')$$,
+  'P0001', 'conflict', 'A 승인 뒤 B 링크 승인은 conflict');
+
+-- 21. 현장 서명도 다른 견적안의 대기 링크를 void로 바꾼다
+select set_config('t.k7', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+select set_config('t.qa7', pg_temp.new_quote(current_setting('t.k7')::uuid)::text, true);
+select set_config('t.qb7', pg_temp.new_quote(current_setting('t.k7')::uuid)::text, true);
+select pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.qa7')::uuid, 1);
+select lives_ok(
+  $$select pg_temp.sign(current_setting('t.c1')::uuid, current_setting('t.qb7')::uuid,
+      (select version from public.quotes where id = current_setting('t.qb7')::uuid))$$,
+  'B 견적안 현장 서명');
+select is((select status from public.quotes where id = current_setting('t.qa7')::uuid), 'draft', '현장 서명 뒤 대기 중이던 A 견적안 draft');
+select is((select status from public.quote_approvals where quote_id = current_setting('t.qa7')::uuid), 'void', '현장 서명 뒤 A 링크 void');
+select is((select channel from public.quote_signatures where quote_id = current_setting('t.qb7')::uuid), 'onsite', '현장 서명본 channel onsite');
+
+-- 22. 상담 종료: 대기 링크 취소·견적안 draft, 수정 요청 견적안은 그대로
+select set_config('t.k8', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+select set_config('t.qk8', pg_temp.new_quote(current_setting('t.k8')::uuid)::text, true);
+select pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.qk8')::uuid, 1);
+select set_config('t.k9', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+select set_config('t.qr9', pg_temp.new_quote(current_setting('t.k9')::uuid)::text, true);
+select set_config('t.tok_r9', pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.qr9')::uuid, 1)->>'token', true);
+select lives_ok(
+  $$select public.quote_approval_revise(current_setting('t.tok_r9'), '수정 부탁드려요')$$,
+  'K9 견적안 수정 요청');
+select set_config('t.v8', (select version::text from public.consults where id = current_setting('t.k8')::uuid), true);
+select set_config('t.v9', (select version::text from public.consults where id = current_setting('t.k9')::uuid), true);
+select tests.as_user(current_setting('t.c1')::uuid);
+select lives_ok(format('select public.consult_close(%L, %s)', current_setting('t.k8'), current_setting('t.v8')), '상담 종료 성공(대기 링크 있음)');
+select lives_ok(format('select public.consult_close(%L, %s)', current_setting('t.k9'), current_setting('t.v9')), '수정 요청 견적안이 있는 상담도 종료');
+select tests.as_service();
+select is((select status from public.quotes where id = current_setting('t.qk8')::uuid), 'draft', '상담 종료 뒤 sent 견적안 draft');
+select is((select status from public.quote_approvals where quote_id = current_setting('t.qk8')::uuid), 'void', '상담 종료 뒤 대기 링크 void');
+select is((select status from public.consults where id = current_setting('t.k8')::uuid), 'closed', '상담 종료 뒤 상담 closed');
+select is((select status from public.quotes where id = current_setting('t.qr9')::uuid), 'revision_requested', '상담 종료 뒤 수정 요청 견적안은 그대로');
+select is((select status from public.quote_approvals where quote_id = current_setting('t.qr9')::uuid), 'revision', '상담 종료 뒤 수정 요청 행도 그대로');
+select tests.as_user(current_setting('t.c1')::uuid);
+select throws_ok(
+  $$select public.quote_approval_cancel(current_setting('t.qr9')::uuid)$$,
+  'P0001', 'consult_closed', '종료된 상담의 수정 요청 견적안은 취소할 수 없다(consult_closed)');
+select tests.as_service();
+
+-- 23. 상담 삭제: 대기 링크 취소·견적안 draft, 삭제된 상담의 취소는 not_found
+select set_config('t.k10', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+select set_config('t.qd10', pg_temp.new_quote(current_setting('t.k10')::uuid)::text, true);
+select pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.qd10')::uuid, 1);
+select set_config('t.v10', (select version::text from public.consults where id = current_setting('t.k10')::uuid), true);
+select tests.as_user(current_setting('t.c1')::uuid);
+select lives_ok(format('select public.consult_delete(%L, %s)', current_setting('t.k10'), current_setting('t.v10')), '상담 삭제 성공(대기 링크 있음)');
+select throws_ok(
+  $$select public.quote_approval_cancel(current_setting('t.qd10')::uuid)$$,
+  'P0001', 'not_found', '삭제된 상담의 견적안 취소는 not_found');
+select tests.as_service();
+select is((select status from public.quotes where id = current_setting('t.qd10')::uuid), 'draft', '상담 삭제 뒤 sent 견적안 draft');
+select is((select status from public.quote_approvals where quote_id = current_setting('t.qd10')::uuid), 'void', '상담 삭제 뒤 대기 링크 void');
+
+-- 24. 서명본 추가 전용은 channel 열을 더해도 그대로, channel 값은 onsite·online만
+select is((select channel from public.quote_signatures where quote_id = current_setting('t.wq')::uuid), 'onsite', '기존 서명본은 onsite');
+select throws_ok(
+  $$update public.quote_signatures set signer_name = '바꿈' where quote_id = current_setting('t.wq')::uuid$$,
+  'P0001', 'quote signatures are append-only', '서명본 수정은 거부(channel 추가 뒤에도)');
+select throws_ok(
+  $$delete from public.quote_signatures where quote_id = current_setting('t.wq')::uuid$$,
+  'P0001', 'quote signatures are append-only', '서명본 삭제는 거부(channel 추가 뒤에도)');
+select throws_ok(
+  $$insert into public.quote_signatures (tenant_id, quote_id, signed_by, signer_name, signature_png, snapshot, doc_html, supplier, channel)
+    values (current_setting('t.co')::uuid, current_setting('t.zq')::uuid, gen_random_uuid(), '김고객', 'data:image/png;base64,iVBORw0KGgo=', '{}', '', '{}', 'phone')$$,
+  '23514', null, 'channel은 onsite·online만');
+
+-- 25. 서명 확정된 상담의 재견적: 새 견적안 요청과 승인이 되고 signed_quote_id가 새 견적안이다
+select set_config('t.wq2', pg_temp.new_quote(current_setting('t.w')::uuid)::text, true);
+select set_config('t.tok_wq2', pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.wq2')::uuid, 1)->>'token', true);
+select lives_ok(
+  $$select public.quote_approval_approve(current_setting('t.tok_wq2'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html></html>')$$,
+  '서명 확정 상담의 재견적 승인');
+select is((select signed_quote_id from public.consults where id = current_setting('t.w')::uuid), current_setting('t.wq2')::uuid, '재견적 승인 뒤 signed_quote_id는 새 견적안');
+
+-- 26. 접근 권한: 고객 응답 함수와 내부 함수는 service_role만 부른다
+select ok(not has_function_privilege('anon', 'public.quote_approval_view(text)', 'execute'), 'anon은 링크 조회를 못 부른다');
+select ok(not has_function_privilege('authenticated', 'public.quote_approval_view(text)', 'execute'), 'authenticated는 링크 조회를 못 부른다');
+select ok(has_function_privilege('service_role', 'public.quote_approval_view(text)', 'execute'), 'service_role은 링크 조회를 부른다');
+select ok(not has_function_privilege('anon', 'public.quote_approval_approve(text,text,text,text)', 'execute'), 'anon은 승인을 못 부른다');
+select ok(not has_function_privilege('authenticated', 'public.quote_approval_approve(text,text,text,text)', 'execute'), 'authenticated는 승인을 못 부른다');
+select ok(has_function_privilege('service_role', 'public.quote_approval_approve(text,text,text,text)', 'execute'), 'service_role은 승인을 부른다');
+select ok(not has_function_privilege('anon', 'public.quote_approval_revise(text,text)', 'execute'), 'anon은 수정 요청을 못 부른다');
+select ok(not has_function_privilege('authenticated', 'public.quote_approval_revise(text,text)', 'execute'), 'authenticated는 수정 요청을 못 부른다');
+select ok(has_function_privilege('service_role', 'public.quote_approval_revise(text,text)', 'execute'), 'service_role은 수정 요청을 부른다');
+select ok(not has_function_privilege('authenticated', 'private.void_approvals(uuid,uuid,uuid)', 'execute'), 'void_approvals는 API 역할이 못 부른다');
+select ok(not has_function_privilege('service_role', 'private.void_approvals(uuid,uuid,uuid)', 'execute'), 'void_approvals는 service_role도 못 부른다');
+
+-- 27. 불변식: 끝난 뒤 sent 견적안에는 항상 대기 링크가 하나 있다
+select is_empty(
+  $$ select 1 from public.quotes q where q.status = 'sent'
+     and not exists (select 1 from public.quote_approvals a where a.quote_id = q.id and a.status = 'pending') $$,
+  'sent 견적안에 대기 링크가 없는 경우가 없다');
+
 select * from finish();
 rollback;

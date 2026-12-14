@@ -331,3 +331,276 @@ revoke all on function public.quote_approval_cancel(uuid), public.quote_approval
   from public, anon, service_role;
 grant execute on function public.quote_approval_cancel(uuid), public.quote_approval_reissue(uuid)
   to authenticated;
+
+-- 서명 경로: 현장(onsite)·온라인(online). 기존 행은 onsite가 된다(상수 기본값이라 행을 고치지 않는다).
+-- 추가 전용 규칙은 그대로다(행 수정·삭제는 0017의 트리거가 막는다).
+alter table public.quote_signatures
+  add column channel text not null default 'onsite'
+  constraint quote_signatures_channel_check check (channel in ('onsite', 'online'));
+
+-- 상담의 대기 링크를 모두 void로 바꾸고 그 견적안(p_except_quote 제외)을 draft로 되돌린다.
+-- 같은 트랜잭션에서 부른다. 견적안을 id 순서로 먼저 잠그고, 링크를 바꾼 뒤 견적안을 바꾼다.
+-- 교착 주의: consult_close·consult_delete는 상담 → 견적안 순서로 잠그고, 승인은 견적안 → 상담 → 승인 행 순서로 잠근다.
+-- 두 경로가 맞물리면 한쪽이 40P01로 실패한다. 실패하면 아무것도 바뀌지 않으므로 "sent 견적안에는 대기 링크가 있다"는 불변식은 남는다.
+create function private.void_approvals(p_tenant uuid, p_consult uuid, p_except_quote uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  perform 1 from public.quotes q
+  where q.tenant_id = p_tenant and q.consult_id = p_consult and q.status = 'sent'
+    and q.id is distinct from p_except_quote
+  order by q.id
+  for update;
+
+  update public.quote_approvals a set status = 'void'
+  where a.tenant_id = p_tenant and a.status = 'pending'
+    and a.quote_id in (
+      select q.id from public.quotes q
+      where q.tenant_id = p_tenant and q.consult_id = p_consult and q.status = 'sent'
+        and q.id is distinct from p_except_quote);
+
+  update public.quotes q set status = 'draft'
+  where q.tenant_id = p_tenant and q.consult_id = p_consult and q.status = 'sent'
+    and q.id is distinct from p_except_quote;
+end;
+$$;
+
+-- 서명본이 생기면(현장·온라인 모두) 같은 상담의 다른 sent 견적안 링크를 취소한다. 서명한 견적안은 건너뛴다.
+create function private.signatures_void_approvals() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_consult uuid;
+begin
+  select q.consult_id into v_consult from public.quotes q
+  where q.tenant_id = new.tenant_id and q.id = new.quote_id;
+  perform private.void_approvals(new.tenant_id, v_consult, new.quote_id);
+  return null;
+end;
+$$;
+
+create trigger quote_signatures_void_approvals
+  after insert on public.quote_signatures
+  for each row execute function private.signatures_void_approvals();
+
+-- 상담 종료·삭제: 상담 행을 바꾸기 전에 대기 링크를 취소한다(종료·삭제된 상담의 견적안은 DB가 고치지 못한다).
+create or replace function public.consult_close(p_id uuid, p_version integer) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v public.consults%rowtype;
+begin
+  v := private.consult_for_action(p_id, p_version, 'end_consult');
+  if v.status = 'closed' then
+    raise exception 'conflict';
+  end if;
+
+  perform private.void_approvals(v.tenant_id, v.id, null);
+
+  update public.consults set status = 'closed'
+  where tenant_id = v.tenant_id and id = v.id;
+
+  perform private.audit(v.tenant_id, 'consult.close', 'consult', v.id::text,
+    jsonb_build_object('from', v.status));
+end;
+$$;
+
+create or replace function public.consult_delete(p_id uuid, p_version integer) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v public.consults%rowtype;
+begin
+  v := private.consult_for_action(p_id, p_version, 'delete');
+  if v.signed_quote_id is not null and private.has_perm('delete_signed') is not true then
+    raise exception 'forbidden';
+  end if;
+
+  perform private.void_approvals(v.tenant_id, v.id, null);
+
+  update public.consults set deleted_at = now()
+  where tenant_id = v.tenant_id and id = v.id;
+
+  perform private.audit(v.tenant_id, 'consult.delete', 'consult', v.id::text,
+    jsonb_build_object('signed', v.signed_quote_id is not null));
+end;
+$$;
+
+-- 고객 링크 잠금 확인: 토큰 → 업체 → 견적안 → 상담 → 승인 행 순서로 잠그고 상태를 확인한다.
+-- 오류: 없으면 not_found, 업체 중지면 forbidden, 대기가 아니거나 견적안이 sent가 아니거나 상담이 종료·삭제면 conflict, 기한이 지나면 expired.
+-- 승인 행은 잠근 뒤 해시를 다시 대조한다(잠그는 사이 재발급되면 not_found).
+create function private.approval_lock_pending(p_token text) returns public.quote_approvals
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_hash text := private.invite_hash(p_token);
+  v_tenant uuid;
+  v_quote_id uuid;
+  v_status text;
+  v_consult_id uuid;
+  v_q public.quotes%rowtype;
+  v_c public.consults%rowtype;
+  v_ap public.quote_approvals%rowtype;
+begin
+  select a.tenant_id, a.quote_id into v_tenant, v_quote_id
+  from public.quote_approvals a where a.token_hash = v_hash;
+  if not found then
+    raise exception 'not_found';
+  end if;
+
+  select t.status into v_status from public.tenants t where t.id = v_tenant;
+  if v_status = 'suspended' then
+    raise exception 'forbidden';
+  end if;
+
+  select * into v_q from public.quotes q
+  where q.tenant_id = v_tenant and q.id = v_quote_id for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+
+  select * into v_c from public.consults c
+  where c.tenant_id = v_tenant and c.id = v_q.consult_id for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+
+  select * into v_ap from public.quote_approvals a
+  where a.tenant_id = v_tenant and a.token_hash = v_hash for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+
+  if v_ap.status <> 'pending' then
+    raise exception 'conflict';
+  end if;
+  if v_ap.expires_at <= now() then
+    raise exception 'expired';
+  end if;
+  if v_q.status <> 'sent' then
+    raise exception 'conflict';
+  end if;
+  if v_c.deleted_at is not null or v_c.status = 'closed' then
+    raise exception 'conflict';
+  end if;
+
+  return v_ap;
+end;
+$$;
+
+-- 고객 링크 조회(service_role만): 상태만 준다. 대기 중일 때만 문서와 기한을 더한다. 원가·ID·회원 정보는 없다.
+create function public.quote_approval_view(p_token text) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_ap public.quote_approvals%rowtype;
+  v_status text;
+begin
+  select * into v_ap from public.quote_approvals a
+  where a.token_hash = private.invite_hash(p_token);
+  if not found then
+    return jsonb_build_object('state', 'not_found');
+  end if;
+
+  select t.status into v_status from public.tenants t where t.id = v_ap.tenant_id;
+  if v_status = 'suspended' then
+    return jsonb_build_object('state', 'unavailable');
+  end if;
+
+  if v_ap.status = 'pending' then
+    if v_ap.expires_at <= now() then
+      return jsonb_build_object('state', 'expired');
+    end if;
+    return jsonb_build_object('state', 'pending', 'docHtml', v_ap.doc_html, 'expiresAt', v_ap.expires_at);
+  end if;
+
+  return jsonb_build_object('state', case v_ap.status
+    when 'approved' then 'approved'
+    when 'revision' then 'revision'
+    else 'void' end);
+end;
+$$;
+
+-- 고객 승인(service_role만): 저장된 견적서 HTML(p_doc_html, 서명 칸 포함)과 이름·PNG로 온라인 서명본을 만든다.
+-- 서명자 열은 링크를 만든 사람이다. 확인 순서: 링크 잠금(lock 함수) → 입력 형식(invalid_input).
+create function public.quote_approval_approve(p_token text, p_signer_name text, p_signature_png text, p_doc_html text) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_ap public.quote_approvals%rowtype;
+  v_consult uuid;
+  v_sig uuid;
+  v_quote_no text;
+begin
+  v_ap := private.approval_lock_pending(p_token);
+
+  if p_signer_name is null or char_length(btrim(p_signer_name)) not between 1 and 60 then
+    raise exception 'invalid_input';
+  end if;
+  if p_signature_png is null
+     or p_signature_png !~ '^data:image/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$'
+     or char_length(p_signature_png) > 273090 then
+    raise exception 'invalid_input';
+  end if;
+  if p_doc_html is null or octet_length(p_doc_html) > 1048576 then
+    raise exception 'invalid_input';
+  end if;
+
+  select q.consult_id, q.quote_no into v_consult, v_quote_no
+  from public.quotes q where q.tenant_id = v_ap.tenant_id and q.id = v_ap.quote_id;
+
+  insert into public.quote_signatures (tenant_id, quote_id, signed_by, signer_name, signature_png,
+                                       snapshot, doc_html, supplier, channel)
+  values (v_ap.tenant_id, v_ap.quote_id, v_ap.created_by, p_signer_name, p_signature_png,
+          v_ap.snapshot, p_doc_html, v_ap.supplier, 'online')
+  returning id into v_sig;
+
+  insert into public.quote_signature_costs (tenant_id, signature_id, costs)
+  values (v_ap.tenant_id, v_sig, v_ap.costs);
+
+  update public.quotes set status = 'signed'
+  where tenant_id = v_ap.tenant_id and id = v_ap.quote_id;
+
+  update public.consults set status = 'signed', signed_quote_id = v_ap.quote_id
+  where tenant_id = v_ap.tenant_id and id = v_consult;
+
+  update public.quote_approvals set status = 'approved', responded_at = now()
+  where tenant_id = v_ap.tenant_id and id = v_ap.id;
+
+  perform private.audit_as(v_ap.created_by, v_ap.tenant_id, 'quote.sign', 'quote', v_ap.quote_id::text,
+    jsonb_build_object('quote_no', v_quote_no, 'signature_id', v_sig, 'channel', 'online'));
+end;
+$$;
+
+-- 고객 수정 요청(service_role만): 메시지는 1~1,000자(공백만이면 안 된다).
+create function public.quote_approval_revise(p_token text, p_note text) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_ap public.quote_approvals%rowtype;
+begin
+  v_ap := private.approval_lock_pending(p_token);
+
+  if p_note is null or btrim(p_note) = '' or char_length(p_note) > 1000 then
+    raise exception 'invalid_input';
+  end if;
+
+  update public.quote_approvals set status = 'revision', note = btrim(p_note), responded_at = now()
+  where tenant_id = v_ap.tenant_id and id = v_ap.id;
+
+  update public.quotes set status = 'revision_requested'
+  where tenant_id = v_ap.tenant_id and id = v_ap.quote_id;
+end;
+$$;
+
+-- 함수 권한: 고객 응답 함수 셋은 service_role만. 내부 함수와 트리거 함수는 아무 API 역할에도 열지 않는다.
+revoke all on function public.quote_approval_view(text), public.quote_approval_approve(text, text, text, text),
+  public.quote_approval_revise(text, text)
+  from public, anon, authenticated;
+grant execute on function public.quote_approval_view(text), public.quote_approval_approve(text, text, text, text),
+  public.quote_approval_revise(text, text)
+  to service_role;
+
+revoke all on function private.void_approvals(uuid, uuid, uuid), private.signatures_void_approvals(),
+  private.approval_lock_pending(text)
+  from public, anon, authenticated, service_role;
