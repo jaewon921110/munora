@@ -1,24 +1,10 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { priceQuote, type PriceList, type QuoteInput } from '../packages/pricing/src/index.ts'
 import { prepareOwner } from './support/api.ts'
+import { drawSignature } from './support/signature.ts'
 
 const CUSTOMER = '김고객'
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-
-// 획 세 개를 서명 칸 안에 그린다(칸 크기의 비율로 좌표를 잡는다)
-async function drawSignature(page: Page): Promise<void> {
-  const pad = page.getByRole('img', { name: '서명 칸' })
-  await expect(pad).toBeVisible()
-  const box = await pad.boundingBox()
-  if (box === null) throw new Error('서명 칸의 위치를 알 수 없다')
-  for (const ratio of [0.3, 0.5, 0.7]) {
-    const y = box.y + box.height * ratio
-    await page.mouse.move(box.x + box.width * 0.2, y)
-    await page.mouse.down()
-    await page.mouse.move(box.x + box.width * 0.8, y, { steps: 12 })
-    await page.mouse.up()
-  }
-}
 
 test('로그인 → 상담 → 문 2개 견적(프로모션·출장비) → 서명 → 서명본', async ({ page }) => {
   // 확인 창(이탈 확인 등)이 뜨면 시험을 실패시킨다. 창은 닫고 기록만 남긴다.

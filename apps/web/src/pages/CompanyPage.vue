@@ -7,8 +7,8 @@ import { useSession } from '../stores/session'
 const company = useCompany()
 const session = useSession()
 const saved = ref(false)
-// 입력 순서대로 칸을 그린다(UI.company.fields 순서)
-const FIELDS = Object.keys(UI.company.maxLength) as (keyof CompanyForm)[]
+// 입력 순서대로 칸을 그린다(UI.company.fields 순서). 유효기간은 숫자 칸이라 따로 그린다.
+const FIELDS = Object.keys(UI.company.maxLength) as Exclude<keyof CompanyForm, 'approval_valid_days'>[]
 
 // 사용자나 업체가 바뀌면 스토어가 상태를 비우므로 다시 불러온다. 업체가 없으면(멤버십 없음) 부르지 않는다.
 watch(
@@ -66,6 +66,19 @@ async function save() {
           v-model="company.form[key]"
           type="text"
           :maxlength="UI.company.maxLength[key]"
+          :disabled="!company.loaded || company.readonly"
+        >
+      </div>
+      <div class="field">
+        <label for="company-approval_valid_days">{{ UI.company.approvalValidDays }}</label>
+        <input
+          id="company-approval_valid_days"
+          v-model.number="company.form.approval_valid_days"
+          type="number"
+          inputmode="numeric"
+          min="1"
+          max="90"
+          step="1"
           :disabled="!company.loaded || company.readonly"
         >
       </div>

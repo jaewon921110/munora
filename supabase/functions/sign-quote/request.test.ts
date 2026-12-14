@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import { MAX_BODY_CHARS, SIGNATURE_MAX_CHARS, SignError, parseSignRequest } from './request.ts'
+import {
+  MAX_BODY_CHARS,
+  SIGNATURE_MAX_CHARS,
+  SignError,
+  parseCreateRequest,
+  parseCustomerRequest,
+  parseEnvelope,
+  parseSignRequest,
+} from './request.ts'
 
 const UUID = '3f2b8c1e-6a4d-4b7e-9c21-0d5e8f7a1b2c'
 const HEAD = 'data:image/png;base64,'
@@ -141,3 +149,60 @@ describe('parseSignRequest', () => {
     expect(e.serverTotal).toBe(5000)
   })
 })
+
+describe('parseEnvelope', () => {
+  it('action 키가 있는 JSON 객체만 승인 요청으로 본다', () => {
+    expect(parseEnvelope('{"action":"approval_view","token":"x"}')).toEqual({ action: 'approval_view', token: 'x' })
+    expect(parseEnvelope(body())).toBeNull()
+    expect(parseEnvelope('not json')).toBeNull()
+    expect(parseEnvelope('[1]')).toBeNull()
+    expect(parseEnvelope('null')).toBeNull()
+    expect(parseEnvelope('')).toBeNull()
+  })
+
+  it('40만 자를 넘으면 JSON을 보지 않고 null', () => {
+    expect(parseEnvelope('{"action":"x","pad":"' + 'a'.repeat(MAX_BODY_CHARS) + '"}')).toBeNull()
+  })
+})
+
+describe('parseCreateRequest', () => {
+  it('정상 본문을 받고, 알 수 없는 키·형식 오류는 invalid_input', () => {
+    expect(parseCreateRequest({ action: 'approval_create', quoteId: UUID, version: 1, total: 5 })).toEqual({ quoteId: UUID, version: 1, total: 5 })
+    expect(codeOfJson({ action: 'approval_create', quoteId: UUID, version: 1, total: 5, extra: 1 })).toBe('invalid_input')
+    expect(codeOfJson({ action: 'approval_create', quoteId: 'x', version: 1, total: 5 })).toBe('invalid_input')
+    expect(codeOfJson({ action: 'approval_view', quoteId: UUID, version: 1, total: 5 })).toBe('invalid_input')
+  })
+})
+
+describe('parseCustomerRequest', () => {
+  const T = 'A'.repeat(43)
+
+  it('조회·승인·수정 요청을 각각 받는다', () => {
+    expect(parseCustomerRequest({ action: 'approval_view', token: T })).toEqual({ action: 'approval_view', token: T })
+    expect(parseCustomerRequest({ action: 'approval_revise', token: T, note: '  좋아요  ' })).toEqual({ action: 'approval_revise', token: T, note: '  좋아요  ' })
+    const approve = parseCustomerRequest({ action: 'approval_approve', token: T, signerName: ' 홍길동 ', signaturePng: PNG_OK, agreed: true })
+    expect(approve).toEqual({ action: 'approval_approve', token: T, signerName: '홍길동', signaturePng: PNG_OK })
+  })
+
+  it('모르는 action, 토큰 형식 오류, 공백 메시지는 invalid_input', () => {
+    expect(codeOfJson({ action: 'nope', token: T })).toBe('invalid_input')
+    expect(codeOfJson({ action: 'approval_view', token: 'A'.repeat(42) })).toBe('invalid_input')
+    expect(codeOfJson({ action: 'approval_view', token: 'A'.repeat(44) })).toBe('invalid_input')
+    expect(codeOfJson({ action: 'approval_view', token: 'A'.repeat(42) + '.' })).toBe('invalid_input')
+    expect(codeOfJson({ action: 'approval_revise', token: T, note: ' \n ' })).toBe('invalid_input')
+    expect(codeOfJson({ action: 'approval_approve', token: T, signerName: 'a', signaturePng: PNG_OK })).toBe('invalid_input')
+  })
+})
+
+// base64 본문(헤더 뒤)이 4의 배수가 되도록 맞춘 서명 문자열.
+const PNG_OK = 'data:image/png;base64,iVBORw0KGgo' + 'A'.repeat(81)
+
+function codeOfJson(json: unknown): string | null {
+  try {
+    parseCustomerRequest(json)
+    return null
+  } catch (e) {
+    if (!(e instanceof SignError)) return 'not-sign-error'
+    return e.code
+  }
+}

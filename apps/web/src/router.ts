@@ -30,6 +30,13 @@ const routes: RouteRecordRaw[] = [
     component: () => import('./pages/InviteAcceptPage.vue'),
     meta: { title: UI.titles.invite },
   },
+  // 고객 승인 화면: 로그인 없이 열린다. 토큰은 해시에만 있다(세션·구성원 조회를 하지 않는다).
+  {
+    path: '/approve',
+    name: 'approve',
+    component: () => import('./pages/ApprovePage.vue'),
+    meta: { title: UI.titles.approve },
+  },
   {
     path: '/no-membership',
     name: 'no-membership',
@@ -100,6 +107,8 @@ export function createAppRouter(history: RouterHistory) {
   const router = createRouter({ history, routes })
 
   router.beforeEach(async (to) => {
+    // 고객 승인 화면은 세션을 기다리지 않는다(로그인·멤버십 조회 없이 바로 연다)
+    if (to.name === 'approve') return true
     const session = useSession()
     await session.init()
     const signedIn = session.user !== null

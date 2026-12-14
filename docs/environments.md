@@ -44,6 +44,7 @@
 | 2026-12-07 | 스테이징 `munora` | `0011`·`0012` (카탈로그·가격표, 시드 없음) | 작업 지시서 기준 날짜·범위. `migration list --remote` 대조 기록은 이 저장소에 없음 |
 | 2026-12-08 | 스테이징 `munora` | `0013` | 작업 지시서 기준 날짜·범위. 원격 대조 기록 없음 |
 | 2026-12-08 | 스테이징 `munora` | `0014`~`0020` (상담·견적·서명 DB, 시드 없음) | 작업 지시서 기준 날짜·범위. 원격 대조 기록 없음 |
+| 2026-12-14 | 스테이징 `munora` | `0021` (온라인 승인, 시드 없음) | 드라이런에서 `0021` 하나 확인. 반영 뒤 `supabase migration list --remote`에서 `0001`~`0021` 일치. 함수 배포와 화면 병합은 8절 순서를 따른다 |
 
 `pnpm db:reset`과 `pnpm db:test`는 로컬 전용이다. 원격에 대해 실행하지 않는다.
 
@@ -82,7 +83,7 @@
 - 빌드 출력 디렉터리: `apps/web/dist`
 - 환경 변수: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (2절), 빌드 도구 버전 `NODE_VERSION=22`, `PNPM_VERSION=12.25.1`. Pages 기본값은 Node 18·pnpm 10이라 반드시 넣는다. `PNPM_VERSION`은 `package.json`의 `packageManager`와 맞춘다.
 - Supabase Auth URL 설정: Site URL은 Pages 주소, Redirect URLs에 `<Pages 주소>/**`.
-- 스테이징 배포 뒤 확인: 주소창에 `/invite/<토큰>`, `/login`, `/no-membership`을 직접 열고 새로고침했을 때 모두 `index.html`(앱 화면)이 돌아오는지 본다. 404가 나오면 배포를 운영으로 넘기지 말고 SPA 대체 경로 설정을 추가한 뒤 다시 확인한다.
+- 스테이징 배포 뒤 확인: 주소창에 `/invite/<토큰>`, `/login`, `/no-membership`, `/approve`를 직접 열고 새로고침했을 때 모두 `index.html`(앱 화면)이 돌아오는지 본다. 404가 나오면 배포를 운영으로 넘기지 말고 SPA 대체 경로 설정을 추가한 뒤 다시 확인한다.
 
 ## 8. Edge Function 배포
 
@@ -92,6 +93,7 @@
 - 시험 데이터 정리: `pnpm test:edge`는 업체·사장·상담·견적안·서명본을 로컬 DB에 남긴다. 서명본과 감사 기록은 삭제 금지 트리거(`before update or delete`)가 있고 업체 행은 감사 기록이 참조하므로 시험이 지울 수 없다. 그래서 `pnpm test:edge` 뒤에는 `pnpm db:reset`을 한 뒤에 `pnpm db:test`를 돌린다. CI는 별도 DB를 쓰므로 이 순서가 필요 없다.
 - `EDGE_REQUIRED=1`을 주면 환경 변수가 없을 때 건너뛰지 않고 실패한다(CI가 이 값을 쓴다).
 - 번들: `../../../packages/` 상대 import도 Docker 번들에 함께 들어간다(2026-12-09 배포에서 확인, script size 1.5 MB).
+- 온라인 승인 링크도 `sign-quote`가 처리한다(`approval_create`·`approval_view`·`approval_approve`·`approval_revise`). 반영 순서는 **마이그레이션 0021 → 함수 배포 → 화면 병합**이며, 각각 사용자 승인을 받은 뒤에 한다. 함수가 0021 없이 나가면 승인 RPC가 없어 오류가 난다.
 
 배포 기록:
 
@@ -99,10 +101,11 @@
 |---|---|---|---|
 | 2026-12-09 | 스테이징 `munora` | `sign-quote` (`main` b34df9a) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글. 로그인한 사용자의 서명(200)은 p2a-4 화면에서 확인 예정 |
 | 2026-12-11 | 스테이징 `munora` | `sign-quote` (`feat/p2a4b-sign` 8396c54, PR #9로 `main` 832b97a에 병합) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글. 2026-12-14 Pages 미리보기에서 로그인한 사용자의 실기기 서명 성공(사용자 확인) |
+| 2026-12-14 | 스테이징 `munora` | `sign-quote` (`feat/p2b-online-approval` f09c108, PR #11 병합 전. 0021 반영 뒤) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글, 가짜 링크 토큰 `approval_view` → 200 `{"state":"not_found"}`. 링크 만들기·승인 흐름은 미리보기 화면에서 확인 예정 |
 
 ## 9. E2E 시험 (로컬 실행 절차)
 
-시험 파일은 `e2e/quote-sign.e2e.ts`다. 로그인부터 서명본까지 한 번에 본다. 웹은 시험이 돌 때마다 `vite build` 후 `vite preview`로 `127.0.0.1:5173`에 띄운다. 기존 서버는 재사용하지 않는다. 5173이 쓰이면 실패한다.
+시험 파일은 `e2e/quote-sign.e2e.ts`(로그인부터 서명본까지)와 `e2e/approval.e2e.ts`(온라인 승인 링크: 승인과 수정 요청)다. 승인 시험의 고객 쪽은 새 browser context에서 링크로 연다. 웹은 시험이 돌 때마다 `vite build` 후 `vite preview`로 `127.0.0.1:5173`에 띄운다. 기존 서버는 재사용하지 않는다. 5173이 쓰이면 실패한다.
 
 1. 로컬 스택을 띄운다(이미 떠 있으면 생략): `pnpm db:start`, `pnpm db:reset`
 2. Edge 함수를 별도 터미널에서 띄워 둔다: `pnpm exec supabase functions serve sign-quote`

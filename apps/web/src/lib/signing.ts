@@ -4,14 +4,15 @@ import { stripCost } from './quote'
 import { supabase } from './supabase'
 
 export interface SignBody { quoteId: string; version: number; total: number; signerName: string; signaturePng: string; agreed: true }
-export type SignError = 'conflict' | 'consult_closed' | 'forbidden' | 'not_found' | 'invalid_input' | 'unauthorized' | 'network' | 'internal'
-export type SignOutcome = { kind: 'signed' } | { kind: 'amount'; serverTotal: number } | { kind: 'error'; code: SignError }
+export type SignError = 'conflict' | 'consult_closed' | 'forbidden' | 'not_found' | 'invalid_input' | 'unauthorized' | 'network' | 'internal' | 'expired'
+export type SignFailure = { kind: 'amount'; serverTotal: number } | { kind: 'error'; code: SignError }
+export type SignOutcome = { kind: 'signed' } | SignFailure
 
-const SIGN_ERRORS: readonly string[] = ['conflict', 'consult_closed', 'forbidden', 'not_found', 'invalid_input', 'unauthorized', 'network', 'internal']
-const INTERNAL: SignOutcome = { kind: 'error', code: 'internal' }
+const SIGN_ERRORS: readonly string[] = ['conflict', 'consult_closed', 'forbidden', 'not_found', 'invalid_input', 'unauthorized', 'network', 'internal', 'expired']
+const INTERNAL: SignFailure = { kind: 'error', code: 'internal' }
 
 // 서버가 돌려준 오류를 화면용 결과로 옮긴다. 상태 번호가 아니라 본문의 code로 나눈다. 던지지 않는다.
-async function failure(error: unknown): Promise<SignOutcome> {
+export async function failure(error: unknown): Promise<SignFailure> {
   if (error instanceof FunctionsFetchError || error instanceof FunctionsRelayError) return { kind: 'error', code: 'network' }
   if (!(error instanceof FunctionsHttpError)) return INTERNAL
   let body: { code?: unknown; serverTotal?: unknown }
@@ -57,17 +58,22 @@ export function kstStamp(iso: string): string {
   return `${k.slice(0, 10)} ${k.slice(11, 16)}`
 }
 
-export interface SignedCopy { docHtml: string; signedAt: string; signerName: string }
+export interface SignedCopy { docHtml: string; signedAt: string; signerName: string; channel: 'onsite' | 'online' }
 
 export async function readSigned(quoteId: string): Promise<SignedCopy | null> {
   const { data, error } = await supabase
     .from('quote_signatures')
-    .select('doc_html, signed_at, signer_name')
+    .select('doc_html, signed_at, signer_name, channel')
     .eq('quote_id', quoteId)
     .maybeSingle()
   if (error) throw error
   if (data === null) return null
-  return { docHtml: data.doc_html, signedAt: data.signed_at, signerName: data.signer_name }
+  return {
+    docHtml: data.doc_html,
+    signedAt: data.signed_at,
+    signerName: data.signer_name,
+    channel: data.channel === 'online' ? 'online' : 'onsite',
+  }
 }
 
 // 서명 전 미리보기. 원가 인자가 없고, 입력은 stripCost로 복사해 원가를 뺀 뒤 쓴다. 서명 칸은 없다.

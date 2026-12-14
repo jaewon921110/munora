@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderQuoteDoc, type QuoteDocData } from './quote-doc.ts'
+import { attachSignature, renderQuoteDoc, type DocSignature, type QuoteDocData } from './quote-doc.ts'
 import { priceQuote } from './quote.ts'
 import { golden, qdoc } from './quote.fixture.ts'
 import { PricingError } from './errors.ts'
@@ -113,4 +113,41 @@ describe('renderQuoteDoc', () => {
   })
 
   it('같은 입력이면 같은 문자열', () => expect(renderQuoteDoc(data())).toBe(renderQuoteDoc(data())))
+})
+
+describe('attachSignature', () => {
+  const sig: DocSignature = { signerName: '김고객', signedAt: '2026-12-08 10:00', imagePng: SIG }
+
+  it('서명 없는 문서에 붙이면 서명을 처음부터 넣은 것과 같다', () => {
+    expect(attachSignature(renderQuoteDoc(data()), sig)).toBe(renderQuoteDoc(data({ signature: sig })))
+  })
+
+  it('online이면 줄에 온라인 승인 표시', () => {
+    const html = attachSignature(renderQuoteDoc(data()), { ...sig, online: true })
+    expect(html).toContain('김고객 · 2026-12-08 10:00 · 온라인 승인')
+  })
+
+  it('online이 없으면 온라인 승인 미포함', () => {
+    expect(attachSignature(renderQuoteDoc(data()), sig)).not.toContain('온라인 승인')
+  })
+
+  it('이름은 이스케이프된다', () => {
+    const html = attachSignature(renderQuoteDoc(data()), { ...sig, signerName: '<b>x</b>' })
+    expect(html).not.toContain('<b>x</b>')
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;')
+  })
+
+  it('이미 서명 칸이 있는 문서는 오류', () => {
+    const signed = renderQuoteDoc(data({ signature: sig }))
+    expect(() => attachSignature(signed, sig)).toThrow()
+  })
+
+  it('</body></html>로 끝나지 않는 문자열은 오류', () => {
+    expect(() => attachSignature('<html><body>x</body>', sig)).toThrow()
+    expect(() => attachSignature(renderQuoteDoc(data()) + 'x', sig)).toThrow()
+  })
+
+  it('data:image/png가 아닌 그림은 오류', () => {
+    expect(() => attachSignature(renderQuoteDoc(data()), { ...sig, imagePng: 'javascript:alert(1)' })).toThrow('invalid_signature_image')
+  })
 })

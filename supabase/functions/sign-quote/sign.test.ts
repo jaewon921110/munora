@@ -53,6 +53,11 @@ function fakeDeps(over: Partial<SignDeps> = {}) {
     readQuoteCosts: vi.fn(async () => null),
     readSupplier: vi.fn(async () => ({ name: '', owner: '', bizNo: '', address: '', phone: '', footer: '' })),
     commit: vi.fn(async () => 'sig-1'),
+    // 승인 링크 deps는 이 파일의 시험에서 쓰지 않는다(타입을 맞추는 빈 대역).
+    approvalCreate: vi.fn(async () => ({ token: '', expiresAt: '' })),
+    approvalView: vi.fn(async () => ({ state: 'not_found' })),
+    approvalApprove: vi.fn(async () => undefined),
+    approvalRevise: vi.fn(async () => undefined),
     now: () => new Date('2026-12-31T15:30:00Z'),
     ...over,
   }
@@ -291,6 +296,24 @@ describe('signQuote commit 오류 매핑', () => {
     const text = await res.text()
     expect(JSON.parse(text)).toEqual({ code: 'internal' })
     expect(text).not.toContain('boom')
+  })
+})
+
+describe('signQuote 알 수 없는 오류 기록', () => {
+  it('처리하지 못한 오류는 500 internal이고, 기록에는 이름만 남고 메시지는 남지 않는다', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const deps = fakeDeps({ readMembership: vi.fn(async () => { throw new Error('secret-body-xyz') }) })
+      const res = await signQuote(post(body()), deps)
+      expect(res.status).toBe(500)
+      expect(await res.json()).toEqual({ code: 'internal' })
+      expect(spy).toHaveBeenCalledTimes(1)
+      const logged = String(spy.mock.calls[0][0])
+      expect(logged).toBe('signQuote: Error')
+      expect(logged).not.toContain('secret-body-xyz')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

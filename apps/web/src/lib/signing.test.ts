@@ -51,7 +51,7 @@ describe('submitSignature', () => {
     expect(await submitSignature(BODY)).toEqual({ kind: 'amount', serverTotal: 1_234_000 })
   })
 
-  it.each(['consult_closed', 'forbidden', 'unauthorized'])('%s 코드를 그대로 낸다', async (code) => {
+  it.each(['consult_closed', 'forbidden', 'unauthorized', 'expired'])('%s 코드를 그대로 낸다', async (code) => {
     h.invoke.mockResolvedValue({ data: null, error: httpError({ code }) })
     expect(await submitSignature(BODY)).toEqual({ kind: 'error', code })
     // 확인이 필요한 코드는 서명본 조회로 넘어가지 않는다
@@ -89,12 +89,17 @@ describe('submitSignature', () => {
 })
 
 describe('readSigned', () => {
-  it('readSigned는 doc_html·signed_at·signer_name만 읽는다', async () => {
+  it('readSigned는 doc_html·signed_at·signer_name·channel만 읽는다', async () => {
     h.maybeSingle.mockResolvedValue({ data: ROW, error: null })
-    expect(await readSigned(BODY.quoteId)).toEqual({ docHtml: ROW.doc_html, signedAt: ROW.signed_at, signerName: ROW.signer_name })
+    expect(await readSigned(BODY.quoteId)).toEqual({ docHtml: ROW.doc_html, signedAt: ROW.signed_at, signerName: ROW.signer_name, channel: 'onsite' })
     expect(h.from).toHaveBeenCalledWith('quote_signatures')
-    expect(h.select).toHaveBeenCalledWith('doc_html, signed_at, signer_name')
+    expect(h.select).toHaveBeenCalledWith('doc_html, signed_at, signer_name, channel')
     expect(h.eq).toHaveBeenCalledWith('quote_id', BODY.quoteId)
+  })
+
+  it('온라인 승인 서명본은 channel이 online이다', async () => {
+    h.maybeSingle.mockResolvedValue({ data: { ...ROW, channel: 'online' }, error: null })
+    expect(await readSigned(BODY.quoteId)).toMatchObject({ channel: 'online' })
   })
 
   it('행이 없으면 null', async () => {

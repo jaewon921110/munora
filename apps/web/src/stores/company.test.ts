@@ -38,6 +38,7 @@ const FILLED = {
   address: '서울시 강남구',
   phone: '02-1234-5678',
   footer: '문의 환영',
+  approval_valid_days: 30,
 }
 
 // 세션에 사용자와 멤버십을 직접 넣는다(스토어 테스트는 인증 흐름이 필요 없다)
@@ -169,6 +170,32 @@ describe('useCompany', () => {
 
     expect(h.insert).not.toHaveBeenCalled()
     expect(h.update).not.toHaveBeenCalled()
+  })
+
+  it.each([0, 91, 1.5, ''])('승인 링크 유효기간이 %p면 저장하지 않고 안내한다', async (days) => {
+    signIn()
+    const store = useCompany()
+    await store.load()
+    Object.assign(store.form, FILLED)
+    store.form.approval_valid_days = days as number
+
+    await expect(store.save()).resolves.toBe(false)
+
+    expect(h.insert).not.toHaveBeenCalled()
+    expect(h.update).not.toHaveBeenCalled()
+    expect(store.error).toBe('유효기간은 1~90일 사이의 숫자로 입력해 주세요.')
+  })
+
+  it('승인 링크 유효기간 14일은 저장한다', async () => {
+    h.read.mockResolvedValue({ data: { ...FILLED }, error: null })
+    signIn()
+    const store = useCompany()
+    await store.load()
+    store.form.approval_valid_days = 14
+
+    await expect(store.save()).resolves.toBe(true)
+
+    expect(h.update).toHaveBeenCalledWith({ ...FILLED, approval_valid_days: 14 }, 'tenant_id', 't1')
   })
 
   it('업체가 바뀌면 불러온 상태를 버리고 저장하지 않는다', async () => {

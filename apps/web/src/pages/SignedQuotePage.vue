@@ -137,6 +137,7 @@ function print(): void {
     <template v-else-if="shown !== null">
       <p class="signed-meta">
         <span>{{ UI.quote.signed.signedBy(kstStamp(shown.copy.signedAt), shown.copy.signerName) }}</span>
+        <span v-if="shown.copy.channel === 'online'">{{ UI.quote.signed.online }}</span>
         <span
           v-if="shown.replaced"
           class="replaced"

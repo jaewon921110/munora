@@ -7,6 +7,8 @@ import { groupDigits } from './format.ts'
 export interface Supplier { name: string; owner: string; bizNo: string; address: string; phone: string; footer: string }
 
 // result는 같은 input으로 만든 priceQuote(doc, input)이어야 한다. 문 수·문 이름이 어긋나면 invalid_input을 던진다.
+export interface DocSignature { signerName: string; signedAt: string; imagePng: string; online?: boolean }
+
 export interface QuoteDocData {
   quoteNo: string                 // 예 '2026-0001'
   date: string                    // 표시용 'YYYY-MM-DD'(업체 타임존 날짜는 호출자가 만든다)
@@ -15,7 +17,7 @@ export interface QuoteDocData {
   input: QuoteInput               // 문별 폭·높이 표시용
   result: QuoteResult
   vatDisplay: 'exclusive' | 'inclusive'
-  signature?: { signerName: string; signedAt: string; imagePng: string }  // imagePng: 'data:image/png;base64,...'
+  signature?: DocSignature        // imagePng: 'data:image/png;base64,...'
 }
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
@@ -52,12 +54,25 @@ function lineRow(line: LineItem): string {
   return `<tr><td>${esc(line.name)}</td><td class="num">${line.quantity}</td><td class="num">${won(line.amount)}</td></tr>`
 }
 
+function signatureSection(sig: DocSignature): string {
+  if (!SIGNATURE_PATTERN.test(sig.imagePng)) throw new Error('invalid_signature_image')
+  const line = [sig.signerName, sig.signedAt, ...(sig.online ? ['온라인 승인'] : [])].map(esc).join(' · ')
+  return `<section class="sign"><img src="${sig.imagePng}" alt="서명"><div>${line}</div></section>`
+}
+
+// 저장된 미서명 견적서 HTML 끝(</body></html> 직전)에 서명 칸을 넣는다. renderQuoteDoc에 signature를 준 결과와 같다.
+export function attachSignature(html: string, signature: DocSignature): string {
+  const END = '</body></html>'
+  if (!html.endsWith(END)) throw new Error('quote doc: unexpected document ending')
+  if (html.includes('<section class="sign">')) throw new Error('quote doc: already signed')
+  return html.slice(0, -END.length) + signatureSection(signature) + END
+}
+
 export function renderQuoteDoc(data: QuoteDocData): string {
   const { quoteNo, date, supplier, customer, input, result } = data
   const mismatch = data.input.doors.length !== data.result.doors.length
     || data.input.doors.some((d, i) => d.label !== data.result.doors[i].label)
   if (mismatch) throw new PricingError('invalid_input', 'quote doc: input and result do not match')
-  if (data.signature && !SIGNATURE_PATTERN.test(data.signature.imagePng)) throw new Error('invalid_signature_image')
 
   const doors = result.doors.map((door, i) => {
     const ctx = input.doors[i].context
@@ -82,9 +97,7 @@ export function renderQuoteDoc(data: QuoteDocData): string {
     ? `${won(result.total)} (부가세 포함)`
     : `${won(result.supply)} + 부가세`
 
-  const signature = data.signature
-    ? `<section class="sign"><img src="${data.signature.imagePng}" alt="서명"><div>${esc(data.signature.signerName)} · ${esc(data.signature.signedAt)}</div></section>`
-    : ''
+  const signature = data.signature ? signatureSection(data.signature) : ''
 
   return [
     '<!doctype html><html lang="ko"><head><meta charset="utf-8">',

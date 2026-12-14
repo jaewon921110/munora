@@ -169,9 +169,9 @@ describe('상담 화면 보조 함수', () => {
   })
 
   it('견적안 상태는 초안, 서명, 서명 · 대체됨으로 나뉜다', () => {
-    expect(quoteStatusLabel({ status: 'draft', replaced: false })).toBe('초안')
-    expect(quoteStatusLabel({ status: 'signed', replaced: false })).toBe('서명')
-    expect(quoteStatusLabel({ status: 'signed', replaced: true })).toBe('서명 · 대체됨')
+    expect(quoteStatusLabel({ status: 'draft', replaced: false, phase: null })).toBe('초안')
+    expect(quoteStatusLabel({ status: 'signed', replaced: false, phase: null })).toBe('서명')
+    expect(quoteStatusLabel({ status: 'signed', replaced: true, phase: null })).toBe('서명 · 대체됨')
   })
 
   it('상담 상태 문구와 수정일(로컬 날짜)을 만든다', () => {
@@ -604,5 +604,115 @@ describe('useConsults', () => {
 
     expect(ok).toBe(false)
     expect(store.error).toBe(ERROR_MESSAGES.not_found)
+  })
+})
+
+const FUTURE = '2099-01-01T00:00:00Z'
+const PAST = '2000-01-01T00:00:00Z'
+
+describe('온라인 승인 표시', () => {
+  it('견적안 상태 문구: 승인 대기·만료·수정 요청', () => {
+    expect(quoteStatusLabel({ status: 'sent', replaced: false, phase: 'sent' })).toBe('승인 대기')
+    expect(quoteStatusLabel({ status: 'sent', replaced: false, phase: 'expired' })).toBe('만료')
+    expect(quoteStatusLabel({ status: 'revision_requested', replaced: false, phase: 'revision' })).toBe('수정 요청')
+  })
+
+  it('견적안 읽기: 승인 단계와 수정 요청 글(최신 승인 요청 기준)을 붙인다', async () => {
+    signIn()
+    const store = useConsults()
+    const rows = [
+      {
+        id: 'q1',
+        quote_no: '2026-0001',
+        status: 'revision_requested',
+        input: emptyInput(),
+        price_list_version_id: 'v1',
+        created_at: '2026-12-01T00:00:00Z',
+        quote_approvals: [
+          { status: 'pending', expires_at: FUTURE, created_at: '2026-12-01T00:00:00Z', note: null },
+          { status: 'revision', expires_at: FUTURE, created_at: '2026-12-02T00:00:00Z', note: '문 색을 바꿔 주세요' },
+        ],
+      },
+      {
+        id: 'q2',
+        quote_no: '2026-0002',
+        status: 'sent',
+        input: emptyInput(),
+        price_list_version_id: 'v1',
+        created_at: '2026-12-01T00:00:01Z',
+        quote_approvals: [{ status: 'pending', expires_at: PAST, created_at: '2026-12-03T00:00:00Z', note: null }],
+      },
+      {
+        id: 'q3',
+        quote_no: '2026-0003',
+        status: 'sent',
+        input: emptyInput(),
+        price_list_version_id: 'v1',
+        created_at: '2026-12-01T00:00:02Z',
+        quote_approvals: [{ status: 'pending', expires_at: FUTURE, created_at: '2026-12-03T00:00:00Z', note: null }],
+      },
+      { id: 'q4', quote_no: '2026-0004', status: 'draft', input: emptyInput(), price_list_version_id: 'v1', created_at: '2026-12-01T00:00:03Z' },
+    ]
+    h.respond = (call) => {
+      if (call.ops.some((o) => o.name === 'maybeSingle')) return { data: CONSULT_ROW, error: null }
+      if (call.table === 'quotes') return { data: rows, error: null }
+      return { data: [], error: null }
+    }
+    h.rpcRespond = (name) =>
+      name === 'price_list_version_for_quote' ? { data: { id: 'v1', seq: 1, doc: PRICE_DOC }, error: null } : { data: null, error: null }
+
+    await store.open('c1')
+
+    const byId = Object.fromEntries(store.quotes.map((q) => [q.id, q]))
+    expect(byId.q1).toMatchObject({ phase: 'revision', note: '문 색을 바꿔 주세요' })
+    expect(byId.q2).toMatchObject({ phase: 'expired', note: null })
+    expect(byId.q3).toMatchObject({ phase: 'sent', note: null })
+    expect(byId.q4).toMatchObject({ phase: null, note: null })
+  })
+
+  it('상담 목록 배지: 수정 요청 > 만료 > 승인 대기 순으로 상담마다 하나만 고른다', async () => {
+    signIn()
+    const store = useConsults()
+    const badgeRows = [
+      { consult_id: 'c1', status: 'sent', quote_approvals: [{ status: 'pending', expires_at: FUTURE, created_at: '2026-12-01T00:00:00Z', note: null }] },
+      { consult_id: 'c1', status: 'revision_requested', quote_approvals: [{ status: 'revision', expires_at: FUTURE, created_at: '2026-12-02T00:00:00Z', note: '수정' }] },
+      { consult_id: 'c2', status: 'sent', quote_approvals: [{ status: 'pending', expires_at: PAST, created_at: '2026-12-01T00:00:00Z', note: null }] },
+      { consult_id: 'c2', status: 'sent', quote_approvals: [{ status: 'pending', expires_at: FUTURE, created_at: '2026-12-02T00:00:00Z', note: null }] },
+      { consult_id: 'c3', status: 'sent', quote_approvals: [{ status: 'pending', expires_at: FUTURE, created_at: '2026-12-01T00:00:00Z', note: null }] },
+      { consult_id: 'c4', status: 'draft', quote_approvals: null },
+    ]
+    h.respond = (call) => {
+      if (call.table === 'quotes' && call.ops.some((o) => o.name === 'range')) return { data: badgeRows, error: null }
+      return { data: [], error: null }
+    }
+
+    await store.loadList()
+
+    expect(store.approvalBadges.get('c1')).toBe('수정 요청')
+    expect(store.approvalBadges.get('c2')).toBe('만료')
+    expect(store.approvalBadges.get('c3')).toBe('승인 대기')
+    expect(store.approvalBadges.has('c4')).toBe(false)
+    const badgeQuery = h.calls.find((c) => c.table === 'quotes' && c.ops.some((o) => o.name === 'range'))
+    expect(badgeQuery).toBeDefined()
+    if (badgeQuery === undefined) return
+    expect(String(argsOf(badgeQuery, 'select')[0])).toContain('quote_approvals(')
+    expect(argsOf(badgeQuery, 'in')).toEqual(['status', ['sent', 'revision_requested']])
+  })
+
+  it('배지 읽기가 실패해도 상담 목록은 뜨고 배지만 없다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => {
+      // 상담은 첫 쪽에만 준다(빈 쪽이 와야 읽기가 끝난다)
+      if (call.table === 'consults') return { data: call.ops.some((o) => o.name === 'range' && o.args[0] === 0) ? [CONSULT_ROW] : [], error: null }
+      if (call.table === 'quotes' && call.ops.some((o) => o.name === 'range')) return { data: null, error: { message: 'boom' } }
+      return { data: [], error: null }
+    }
+
+    await store.loadList()
+
+    expect(store.list.map((c) => c.id)).toEqual(['c1'])
+    expect(store.error).toBe('')
+    expect(store.approvalBadges.size).toBe(0)
   })
 })

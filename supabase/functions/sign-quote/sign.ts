@@ -10,8 +10,18 @@ import {
 } from '../../../packages/pricing/src/index.ts'
 import { effectivePerm, type EffectiveInput } from '../../../packages/schema/src/index.ts'
 import { mergeCustomCosts, splitResult, type SignatureCosts } from './costs.ts'
-import { SignError, parseSignRequest, type SignErrorCode } from './request.ts'
+import {
+  MAX_BODY_CHARS,
+  SignError,
+  parseCreateRequest,
+  parseCustomerRequest,
+  parseEnvelope,
+  parseSignRequest,
+  readBodyCapped,
+  type SignErrorCode,
+} from './request.ts'
 import { hasInk } from './png.ts'
+import { approvedDocHtml, pendingDocHtml, viewBody, type ApprovalView } from './approval.ts'
 
 export interface Membership { tenantStatus: string; perms: EffectiveInput }
 export interface QuoteRow { id: string; consultId: string; version: number; status: string; quoteNo: string; priceListVersionId: string; input: unknown }
@@ -27,6 +37,16 @@ export interface CommitArgs {
   docHtml: string
   supplier: Supplier
 }
+export interface ApprovalCreateArgs {
+  userId: string
+  quoteId: string
+  version: number
+  snapshot: unknown
+  costs: SignatureCosts
+  docHtml: string
+  supplier: Supplier
+}
+export interface ApprovalApproveArgs { token: string; signerName: string; signaturePng: string; docHtml: string }
 
 export interface SignDeps {
   verifyToken(token: string): Promise<string | null>                 // 사용자 id
@@ -37,6 +57,10 @@ export interface SignDeps {
   readQuoteCosts(quoteId: string): Promise<(number | null)[] | null> // 서버 키
   readSupplier(token: string): Promise<Supplier>                      // 사용자 JWT(구성원 읽기 허용), 행 없으면 빈 문자열들
   commit(args: CommitArgs): Promise<string>                           // quote_sign_commit, 실패는 { code, message } 그대로 throw
+  approvalCreate(args: ApprovalCreateArgs): Promise<{ token: string; expiresAt: string }> // quote_approval_create(서버 키)
+  approvalView(token: string): Promise<ApprovalView>                  // quote_approval_view(서버 키)
+  approvalApprove(args: ApprovalApproveArgs): Promise<void>           // quote_approval_approve(서버 키)
+  approvalRevise(token: string, note: string): Promise<void>          // quote_approval_revise(서버 키)
   now(): Date
 }
 
@@ -55,12 +79,13 @@ const STATUS: Record<SignErrorCode, number> = {
   conflict: 409,
   consult_closed: 409,
   amount_mismatch: 409,
+  expired: 409,
   method_not_allowed: 405,
   internal: 500,
 }
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000
-const DB_MESSAGE_CODES: readonly SignErrorCode[] = ['forbidden', 'not_found', 'conflict', 'consult_closed', 'invalid_input']
+const DB_MESSAGE_CODES: readonly SignErrorCode[] = ['forbidden', 'not_found', 'conflict', 'consult_closed', 'invalid_input', 'expired']
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: RESPONSE_HEADERS })
@@ -130,8 +155,7 @@ function buildDoc(args: {
   input: QuoteInput
   result: QuoteResult
   vatDisplay: 'exclusive' | 'inclusive'
-  signerName: string
-  signaturePng: string
+  signature?: { signerName: string; signaturePng: string }
 }): string {
   return guard(() => renderQuoteDoc({
     quoteNo: args.quoteNo,
@@ -141,29 +165,36 @@ function buildDoc(args: {
     input: args.input,
     result: args.result,
     vatDisplay: args.vatDisplay,
-    signature: { signerName: args.signerName, signedAt: `${args.date} ${args.time}`, imagePng: args.signaturePng },
+    signature: args.signature === undefined
+      ? undefined
+      : { signerName: args.signature.signerName, signedAt: `${args.date} ${args.time}`, imagePng: args.signature.signaturePng },
   }))
 }
 
-// 서명 처리 본체. 순서가 곧 오류 우선순위다. 실패는 SignError로 던진다.
-async function run(req: Request, deps: SignDeps): Promise<Response> {
-  const token = bearer(req)
-  if (token === null) throw new SignError('unauthorized')
-  const userId = await deps.verifyToken(token)
-  if (userId === null) throw new SignError('unauthorized')
+export interface Prepared {
+  quote: QuoteRow
+  consult: ConsultRow
+  supplier: Supplier
+  priced: ReturnType<typeof priceOf>
+  snapshot: { input: QuoteInput; result: unknown }
+  costs: SignatureCosts
+}
 
-  const body = parseSignRequest(await req.text())
-  // 빈 서명(획 없음)은 DB를 읽기 전에 거른다.
-  if (!(await hasInk(body.signaturePng))) throw new SignError('invalid_input')
-
+// 권한 확인부터 합계 비교·splitResult까지. 현장 서명(run)과 링크 만들기(runCreate)가 함께 쓴다.
+// 토큰 검증은 부르는 쪽이 먼저 한다.
+export async function prepareQuote(
+  deps: SignDeps,
+  token: string,
+  ref: { quoteId: string; version: number; total: number },
+): Promise<Prepared> {
   const member = await deps.readMembership(token)
   if (member === null || member.tenantStatus === 'suspended' || !effectivePerm(member.perms, 'sign')) {
     throw new SignError('forbidden')
   }
 
-  const quote = await deps.readQuote(token, body.quoteId)
+  const quote = await deps.readQuote(token, ref.quoteId)
   if (quote === null) throw new SignError('not_found')
-  if (quote.status !== 'draft' || quote.version !== body.version) throw new SignError('conflict')
+  if (quote.status !== 'draft' || quote.version !== ref.version) throw new SignError('conflict')
 
   const consult = await deps.readConsult(token, quote.consultId)
   if (consult === null) throw new SignError('not_found')
@@ -175,49 +206,160 @@ async function run(req: Request, deps: SignDeps): Promise<Response> {
   const supplier = await deps.readSupplier(token)
 
   const priced = priceOf(quote, priceDoc, costRow)
-  if (priced.result.total !== body.total) throw new SignError('amount_mismatch', priced.result.total)
+  if (priced.result.total !== ref.total) throw new SignError('amount_mismatch', priced.result.total)
 
   const { snapshot, costs } = splitResult(priced.input, priced.result, priced.customCosts)
-  const stamp = kstStamp(deps.now())
-  const docHtml = buildDoc({
-    quoteNo: quote.quoteNo,
-    date: stamp.date,
-    time: stamp.time,
-    supplier,
-    customer: consult,
-    input: priced.input,
-    result: priced.result,
-    vatDisplay: priced.vatDisplay,
-    signerName: body.signerName,
-    signaturePng: body.signaturePng,
-  })
+  return { quote, consult, supplier, priced, snapshot, costs }
+}
 
-  let signatureId: string
+// DB 호출 오류를 응답 코드로 바꾼다.
+async function viaDb<T>(fn: () => Promise<T>): Promise<T> {
   try {
-    signatureId = await deps.commit({
-      userId,
-      quoteId: quote.id,
-      version: body.version,
-      signerName: body.signerName,
-      signaturePng: body.signaturePng,
-      snapshot,
-      costs,
-      docHtml,
-      supplier,
-    })
+    return await fn()
   } catch (e) {
     throw new SignError(dbErrorCode(e))
   }
+}
+
+// 현장 서명 본체. 순서가 곧 오류 우선순위다. 실패는 SignError로 던진다.
+async function run(req: Request, deps: SignDeps, raw: string): Promise<Response> {
+  const token = bearer(req)
+  if (token === null) throw new SignError('unauthorized')
+  const userId = await deps.verifyToken(token)
+  if (userId === null) throw new SignError('unauthorized')
+
+  const body = parseSignRequest(raw)
+  // 빈 서명(획 없음)은 DB를 읽기 전에 거른다.
+  if (!(await hasInk(body.signaturePng))) throw new SignError('invalid_input')
+
+  const p = await prepareQuote(deps, token, body)
+  const stamp = kstStamp(deps.now())
+  const docHtml = buildDoc({
+    quoteNo: p.quote.quoteNo,
+    date: stamp.date,
+    time: stamp.time,
+    supplier: p.supplier,
+    customer: p.consult,
+    input: p.priced.input,
+    result: p.priced.result,
+    vatDisplay: p.priced.vatDisplay,
+    signature: { signerName: body.signerName, signaturePng: body.signaturePng },
+  })
+
+  const signatureId = await viaDb(() => deps.commit({
+    userId,
+    quoteId: p.quote.id,
+    version: body.version,
+    signerName: body.signerName,
+    signaturePng: body.signaturePng,
+    snapshot: p.snapshot,
+    costs: p.costs,
+    docHtml,
+    supplier: p.supplier,
+  }))
   return json(200, { signatureId })
+}
+
+// 승인 링크 만들기(사용자 JWT). 서명 칸 없는 저장 문서를 만들어 DB에 넣는다.
+async function runCreate(req: Request, deps: SignDeps, envelope: Record<string, unknown>): Promise<Response> {
+  const token = bearer(req)
+  if (token === null) throw new SignError('unauthorized')
+  const userId = await deps.verifyToken(token)
+  if (userId === null) throw new SignError('unauthorized')
+
+  const body = parseCreateRequest(envelope)
+  const p = await prepareQuote(deps, token, body)
+  const stamp = kstStamp(deps.now())
+  const docHtml = buildDoc({
+    quoteNo: p.quote.quoteNo,
+    date: stamp.date,
+    time: stamp.time,
+    supplier: p.supplier,
+    customer: p.consult,
+    input: p.priced.input,
+    result: p.priced.result,
+    vatDisplay: p.priced.vatDisplay,
+  })
+
+  const created = await viaDb(() => deps.approvalCreate({
+    userId,
+    quoteId: body.quoteId,
+    version: body.version,
+    snapshot: p.snapshot,
+    costs: p.costs,
+    docHtml,
+    supplier: p.supplier,
+  }))
+  return json(200, { token: created.token, expiresAt: created.expiresAt })
+}
+
+// 고객 쪽(링크 토큰만, JWT 없음): 조회·승인·수정 요청.
+async function runCustomer(deps: SignDeps, envelope: Record<string, unknown>): Promise<Response> {
+  const body = parseCustomerRequest(envelope)
+  switch (body.action) {
+    case 'approval_view': {
+      const view = await viaDb(() => deps.approvalView(body.token))
+      return json(200, viewBody(view))
+    }
+    case 'approval_approve': {
+      // 링크를 먼저 확인한다(모르는 토큰·대기가 아닌 링크는 서명 그림을 해석하지 않는다). 그다음 빈 서명을 거른다.
+      const view = await viaDb(() => deps.approvalView(body.token))
+      const stored = pendingDocHtml(view)
+      if (!(await hasInk(body.signaturePng))) throw new SignError('invalid_input')
+      const stamp = kstStamp(deps.now())
+      let docHtml: string
+      try {
+        docHtml = approvedDocHtml(stored, {
+          signerName: body.signerName,
+          signedAt: `${stamp.date} ${stamp.time}`,
+          imagePng: body.signaturePng,
+        })
+      } catch {
+        // 저장 문서가 깨졌으면 고객에게는 내부 오류로만 보인다(내용은 싣지 않는다).
+        throw new SignError('internal')
+      }
+      await viaDb(() => deps.approvalApprove({
+        token: body.token,
+        signerName: body.signerName,
+        signaturePng: body.signaturePng,
+        docHtml,
+      }))
+      return json(200, { ok: true })
+    }
+    case 'approval_revise': {
+      await viaDb(() => deps.approvalRevise(body.token, body.note))
+      return json(200, { ok: true })
+    }
+  }
+}
+
+// 알 수 없는 오류를 기록할 때 쓰는 이름. 코드나 오류 이름만 돌려주고, 메시지·본문·토큰·서명은 돌려주지 않는다.
+function errorLabel(e: unknown): string {
+  if (typeof e === 'object' && e !== null) {
+    const code = (e as { code?: unknown }).code
+    if (typeof code === 'string' && /^[A-Za-z0-9_.-]{1,32}$/.test(code)) return code
+    const name = (e as { name?: unknown }).name
+    if (typeof name === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(name)) return name
+  }
+  return 'unknown'
 }
 
 export async function signQuote(req: Request, deps: SignDeps): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: RESPONSE_HEADERS })
   if (req.method !== 'POST') return fail('method_not_allowed')
   try {
-    return await run(req, deps)
+    // 본문은 상한까지만 읽는다. 넘으면 누구의 요청이든 인증 확인 전에 400이다.
+    // 상한 안의 본문은 action이 있는 JSON 객체만 승인 경로로 가고, 나머지는 기존 현장 서명 경로다.
+    const raw = await readBodyCapped(req, MAX_BODY_CHARS)
+    if (raw === null) return fail('invalid_input')
+    const envelope = parseEnvelope(raw)
+    if (envelope === null) return await run(req, deps, raw)
+    if (envelope.action === 'approval_create') return await runCreate(req, deps, envelope)
+    return await runCustomer(deps, envelope)
   } catch (e) {
     if (e instanceof SignError) return fail(e.code, e.serverTotal)
+    // 알 수 없는 오류는 이름만 남긴다(본문·토큰·서명은 남기지 않는다). 응답은 내부 오류 하나다.
+    console.error(`signQuote: ${errorLabel(e)}`)
     return fail('internal')
   }
 }
