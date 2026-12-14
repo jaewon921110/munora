@@ -51,7 +51,7 @@ describe('submitSignature', () => {
     expect(await submitSignature(BODY)).toEqual({ kind: 'amount', serverTotal: 1_234_000 })
   })
 
-  it.each(['consult_closed', 'forbidden', 'unauthorized'])('%s 코드를 그대로 낸다', async (code) => {
+  it.each(['consult_closed', 'forbidden', 'unauthorized', 'expired'])('%s 코드를 그대로 낸다', async (code) => {
     h.invoke.mockResolvedValue({ data: null, error: httpError({ code }) })
     expect(await submitSignature(BODY)).toEqual({ kind: 'error', code })
     // 확인이 필요한 코드는 서명본 조회로 넘어가지 않는다

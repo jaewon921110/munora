@@ -4,14 +4,15 @@ import { stripCost } from './quote'
 import { supabase } from './supabase'
 
 export interface SignBody { quoteId: string; version: number; total: number; signerName: string; signaturePng: string; agreed: true }
-export type SignError = 'conflict' | 'consult_closed' | 'forbidden' | 'not_found' | 'invalid_input' | 'unauthorized' | 'network' | 'internal'
-export type SignOutcome = { kind: 'signed' } | { kind: 'amount'; serverTotal: number } | { kind: 'error'; code: SignError }
+export type SignError = 'conflict' | 'consult_closed' | 'forbidden' | 'not_found' | 'invalid_input' | 'unauthorized' | 'network' | 'internal' | 'expired'
+export type SignFailure = { kind: 'amount'; serverTotal: number } | { kind: 'error'; code: SignError }
+export type SignOutcome = { kind: 'signed' } | SignFailure
 
-const SIGN_ERRORS: readonly string[] = ['conflict', 'consult_closed', 'forbidden', 'not_found', 'invalid_input', 'unauthorized', 'network', 'internal']
-const INTERNAL: SignOutcome = { kind: 'error', code: 'internal' }
+const SIGN_ERRORS: readonly string[] = ['conflict', 'consult_closed', 'forbidden', 'not_found', 'invalid_input', 'unauthorized', 'network', 'internal', 'expired']
+const INTERNAL: SignFailure = { kind: 'error', code: 'internal' }
 
 // 서버가 돌려준 오류를 화면용 결과로 옮긴다. 상태 번호가 아니라 본문의 code로 나눈다. 던지지 않는다.
-async function failure(error: unknown): Promise<SignOutcome> {
+export async function failure(error: unknown): Promise<SignFailure> {
   if (error instanceof FunctionsFetchError || error instanceof FunctionsRelayError) return { kind: 'error', code: 'network' }
   if (!(error instanceof FunctionsHttpError)) return INTERNAL
   let body: { code?: unknown; serverTotal?: unknown }
