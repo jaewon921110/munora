@@ -518,6 +518,23 @@ select ok(has_function_privilege('service_role', 'public.quote_approval_revise(t
 select ok(not has_function_privilege('authenticated', 'private.void_approvals(uuid,uuid,uuid)', 'execute'), 'void_approvals는 API 역할이 못 부른다');
 select ok(not has_function_privilege('service_role', 'private.void_approvals(uuid,uuid,uuid)', 'execute'), 'void_approvals는 service_role도 못 부른다');
 
+-- 26b. 대기 중 링크 조회: 키는 state·docHtml·expiresAt뿐이고, docHtml은 저장된 사본이다
+select set_config('t.s10', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+select set_config('t.sq10', pg_temp.new_quote(current_setting('t.s10')::uuid)::text, true);
+select set_config('t.tok_s10', pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.sq10')::uuid, 1)->>'token', true);
+select is(
+  (select array_agg(k order by k) from jsonb_object_keys(public.quote_approval_view(current_setting('t.tok_s10'))) k),
+  array['docHtml', 'expiresAt', 'state'], '대기 중 view의 키는 state·docHtml·expiresAt뿐이다');
+select is(public.quote_approval_view(current_setting('t.tok_s10'))->>'state', 'pending', '대기 중 view의 state는 pending');
+select is(
+  public.quote_approval_view(current_setting('t.tok_s10'))->>'docHtml',
+  (select doc_html from public.quote_approvals where quote_id = current_setting('t.sq10')::uuid),
+  '대기 중 view의 docHtml은 저장된 사본');
+select is(
+  (public.quote_approval_view(current_setting('t.tok_s10'))->>'expiresAt')::timestamptz,
+  (select expires_at from public.quote_approvals where quote_id = current_setting('t.sq10')::uuid),
+  '대기 중 view의 expiresAt은 저장된 기한');
+
 -- 27. 불변식: 끝난 뒤 sent 견적안에는 항상 대기 링크가 하나 있다
 select is_empty(
   $$ select 1 from public.quotes q where q.status = 'sent'

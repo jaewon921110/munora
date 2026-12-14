@@ -340,8 +340,13 @@ alter table public.quote_signatures
 
 -- 상담의 대기 링크를 모두 void로 바꾸고 그 견적안(p_except_quote 제외)을 draft로 되돌린다.
 -- 같은 트랜잭션에서 부른다. 견적안을 id 순서로 먼저 잠그고, 링크를 바꾼 뒤 견적안을 바꾼다.
--- 교착 주의: consult_close·consult_delete는 상담 → 견적안 순서로 잠그고, 승인은 견적안 → 상담 → 승인 행 순서로 잠근다.
--- 두 경로가 맞물리면 한쪽이 40P01로 실패한다. 실패하면 아무것도 바뀌지 않으므로 "sent 견적안에는 대기 링크가 있다"는 불변식은 남는다.
+-- 교착 주의(40P01). 잠금 순서는 바꾸지 않는다. 맞물리는 경우는 셋이다. 어느 쪽이든 Postgres가 한쪽을 40P01로 중단하고,
+-- 중단된 쪽은 아무것도 바꾸지 않으므로 상태는 일관되고 다시 시도하면 된다.
+--  (1) consult_close·consult_delete는 상담 → 견적안 순서로 잠그고, 이 함수는 견적안을 잠근다. 승인은 견적안 → 상담 → 승인 행 순서다.
+--  (2) 같은 상담의 다른 견적안 Y에 대한 quote_approval_cancel·reissue는 Y → 상담 순서로 잠근다. 견적안 X의 승인은 X → 상담 순서로 잠근 뒤,
+--      서명본 트리거가 같은 상담의 sent 형제 Y를 잠그려 한다(Y 잠금 대기). X가 상담을 쥐고 Y를 기다리고 Y 쪽이 상담을 기다리면 교착이다.
+--  (3) 현장 서명 quote_sign_commit(견적안 Q)은 Q → 상담 순서로 잠근 뒤, 서명본 트리거가 형제 Y를 잠근다. Y의 cancel·reissue와 맞물리면 교착이다.
+-- "sent 견적안에는 대기 링크가 있다"는 불변식은 중단된 쪽의 트랜잭션이 통째로 되돌아가므로 남는다.
 create function private.void_approvals(p_tenant uuid, p_consult uuid, p_except_quote uuid) returns void
 language plpgsql security definer set search_path = ''
 as $$
