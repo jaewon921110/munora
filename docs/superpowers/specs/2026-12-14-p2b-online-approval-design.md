@@ -1,6 +1,6 @@
 # 단계 2b: 고객 온라인 승인 링크 설계
 
-2026-12-14 · 상태: 검토 대기
+2026-12-14 · 상태: 승인됨(2026-12-14)
 상위 설계: `docs/superpowers/specs/2026-12-03-saas-redesign-design.md`
 앞 단계: `docs/superpowers/specs/2026-12-08-p2a-consult-quote-sign-design.md`(견적·현장 서명)
 참고: 기존 앱 `_legacy-jungmun/`의 온라인 승인(git 제외). **동작의 기준은 이 문서**이며 참고 폴더가 없어도 계획할 수 있다. 코드는 가져오지 않는다
