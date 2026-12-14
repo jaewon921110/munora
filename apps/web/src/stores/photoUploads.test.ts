@@ -1,0 +1,328 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ERROR_MESSAGES, NETWORK_ERROR } from '../messages'
+
+const h = vi.hoisted(() => ({
+  prepare: vi.fn(),
+  create: vi.fn(),
+}))
+
+vi.mock('../lib/supabase', () => ({ supabase: { auth: {}, from: vi.fn(), rpc: vi.fn() } }))
+
+vi.mock('../lib/photoImage', () => {
+  class UnsupportedImageError extends Error {
+    constructor() {
+      super('지원하지 않는 사진 형식입니다.')
+      this.name = 'UnsupportedImageError'
+    }
+  }
+  return { UnsupportedImageError, prepareImage: (file: unknown) => h.prepare(file) }
+})
+
+vi.mock('../lib/photos', () => {
+  class PhotoError extends Error {
+    code: string
+    retryable: boolean
+    constructor(code: string, retryable: boolean) {
+      super(code)
+      this.code = code
+      this.retryable = retryable
+    }
+  }
+  return { PhotoError, createPhotoUpload: (args: unknown) => h.create(args) }
+})
+
+import { UnsupportedImageError } from '../lib/photoImage'
+import { PhotoError, type UploadArgs } from '../lib/photos'
+import { usePhotoUploads } from './photoUploads'
+import { useSession, type SessionMembership } from './session'
+
+// 업로드 한 장을 흉내 낸다. start는 settle이 부를 때까지 기다리고, abort는 대기 중인 start를 aborted로 끝낸다.
+interface Fake {
+  args: UploadArgs
+  start: ReturnType<typeof vi.fn>
+  abort: ReturnType<typeof vi.fn>
+  // 진행 중인 start가 있으면 끝낸다(e가 없으면 성공)
+  settle: (e?: unknown) => void
+  // 진행 중인 start가 있는지
+  running: boolean
+}
+
+let fakes: Fake[] = []
+
+function fakeHandle(args: UploadArgs): Fake {
+  let finish: ((e?: unknown) => void) | null = null
+  const fake: Fake = {
+    args,
+    start: vi.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          fake.running = true
+          finish = (e) => {
+            fake.running = false
+            if (e === undefined) resolve()
+            else reject(e)
+          }
+        }),
+    ),
+    abort: vi.fn(async () => {
+      finish?.(new PhotoError('aborted', true))
+    }),
+    settle: (e) => finish?.(e),
+    running: false,
+  }
+  fakes.push(fake)
+  return fake
+}
+
+// 기다리는 작업이 모두 한 바퀴 돌도록 몇 번 비운다
+async function flush(): Promise<void> {
+  for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0))
+}
+
+function file(name: string): File {
+  return new File(['x'], name, { type: 'image/jpeg' })
+}
+
+const PREPARED = { full: new Blob(['f']), thumb: new Blob(['t']), width: 10, height: 20 }
+
+const ALL = Object.fromEntries(
+  ['cost', 'sign', 'end_consult', 'end_done', 'reopen', 'delete', 'delete_signed', 'crew', 'view_all', 'edit_all', 'members', 'settings', 'stats', 'finance'].map(
+    (k) => [k, true],
+  ),
+)
+
+function membership(over: Partial<SessionMembership> = {}): SessionMembership {
+  return {
+    tenantId: 't1',
+    tenantName: '샘플 업체',
+    role: 'owner',
+    canManageMembers: true,
+    canEditPricing: true,
+    suspended: false,
+    displayName: '김사장',
+    can: ALL as SessionMembership['can'],
+    ...over,
+  }
+}
+
+// 로그인 상태(u1, 업체 t1)를 세션 스토어에 직접 넣는다
+function signIn(over: Partial<SessionMembership> = {}, userId = 'u1') {
+  const session = useSession()
+  session.user = { id: userId, email: `${userId}@example.com` }
+  session.membership = membership(over)
+  return session
+}
+
+beforeEach(() => {
+  fakes = []
+  h.prepare.mockReset()
+  h.create.mockReset()
+  h.prepare.mockImplementation(async () => PREPARED)
+  h.create.mockImplementation((args: UploadArgs) => fakeHandle(args))
+  // 노드 환경에는 window가 없다. 시험마다 새 대상을 만들어 이전 시험의 리스너가 남지 않게 한다.
+  vi.stubGlobal('window', new EventTarget())
+  setActivePinia(createPinia())
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('usePhotoUploads 대기열', () => {
+  it('30개를 넣어도 준비는 동시에 1개, 올리기는 동시에 2개를 넘지 않는다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+    let preparing = 0
+    let maxPreparing = 0
+    h.prepare.mockImplementation(async () => {
+      preparing += 1
+      maxPreparing = Math.max(maxPreparing, preparing)
+      await Promise.resolve()
+      preparing -= 1
+      return PREPARED
+    })
+
+    store.add(
+      'c1',
+      Array.from({ length: 30 }, (_, i) => file(`${i}.jpg`)),
+    )
+    await flush()
+
+    expect(maxPreparing).toBe(1)
+    // 핸들은 줄이기가 끝날 때 만들고, 올리기 칸이 비어야 start를 부른다
+    expect(fakes.filter((f) => f.start.mock.calls.length > 0)).toHaveLength(2)
+
+    // 하나씩 끝내면서 남은 사진을 모두 올린다
+    let guard = 0
+    while (store.items.length > 0 && guard++ < 100) {
+      expect(fakes.filter((f) => f.running).length).toBeLessThanOrEqual(2)
+      const next = fakes.find((f) => f.running)
+      if (!next) break
+      next.settle()
+      await flush()
+    }
+    expect(store.items).toHaveLength(0)
+    expect(store.done.c1).toBe(30)
+  })
+
+  it('성공하면 항목이 빠지고 done[consultId]가 1 늘어난다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+
+    store.add('c1', [file('a.jpg')])
+    await flush()
+    fakes[0].settle()
+    await flush()
+
+    expect(store.items).toHaveLength(0)
+    expect(store.done.c1).toBe(1)
+  })
+
+  it('UnsupportedImageError인 항목만 failed·retryable false이고 다음 항목은 계속된다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+    h.prepare.mockImplementation(async (f: File) => {
+      if (f.name === 'bad.jpg') throw new UnsupportedImageError()
+      return PREPARED
+    })
+
+    store.add('c1', [file('bad.jpg'), file('good.jpg')])
+    await flush()
+
+    const [bad, good] = store.items
+    expect(bad).toMatchObject({ status: 'failed', retryable: false, error: ERROR_MESSAGES.unsupported_image })
+    expect(good.status).toBe('uploading')
+    expect(fakes).toHaveLength(1)
+  })
+
+  it('준비가 일반 오류로 실패해도 준비 칸을 비우고 다음 항목을 계속한다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+    h.prepare.mockImplementation(async (f: File) => {
+      if (f.name === 'boom.jpg') throw new Error('boom')
+      return PREPARED
+    })
+
+    store.add('c1', [file('boom.jpg'), file('ok.jpg')])
+    await flush()
+
+    const [boom, ok] = store.items
+    expect(boom).toMatchObject({ status: 'failed', retryable: true })
+    expect(ok.status).toBe('uploading')
+  })
+
+  it('retryable 실패는 retry에서 같은 handle의 start를 다시 부른다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg')])
+    await flush()
+    fakes[0].settle(new PhotoError('network', true))
+    await flush()
+
+    expect(store.items[0]).toMatchObject({ status: 'failed', retryable: true, error: NETWORK_ERROR })
+
+    store.retry(store.items[0].id)
+    await flush()
+
+    expect(h.create).toHaveBeenCalledTimes(1)
+    expect(fakes[0].start).toHaveBeenCalledTimes(2)
+  })
+
+  it('retryable 실패는 window의 online 이벤트에서 같은 handle의 start를 다시 부른다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg')])
+    await flush()
+    fakes[0].settle(new PhotoError('network', true))
+    await flush()
+
+    window.dispatchEvent(new Event('online'))
+    await flush()
+
+    expect(fakes[0].start).toHaveBeenCalledTimes(2)
+  })
+
+  it('retryable false 실패는 online 이벤트에서 다시 시작하지 않는다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg')])
+    await flush()
+    fakes[0].settle(new PhotoError('forbidden', false))
+    await flush()
+
+    window.dispatchEvent(new Event('online'))
+    await flush()
+
+    expect(store.items[0]).toMatchObject({ status: 'failed', retryable: false })
+    expect(fakes[0].start).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancel은 abort를 부르고 항목을 지운다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg')])
+    await flush()
+
+    await store.cancel(store.items[0].id)
+
+    expect(fakes[0].abort).toHaveBeenCalledTimes(1)
+    expect(store.items).toHaveLength(0)
+    expect(store.done.c1).toBeUndefined()
+  })
+
+  it('사용자나 업체가 바뀌면 전부 abort하고 비운다', async () => {
+    const session = signIn()
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg'), file('b.jpg')])
+    await flush()
+
+    session.membership = membership({ tenantId: 't2' })
+
+    expect(fakes[0].abort).toHaveBeenCalled()
+    expect(fakes[1].abort).toHaveBeenCalled()
+    expect(store.items).toHaveLength(0)
+  })
+
+  it('로그아웃하면 전부 abort하고 비운다', async () => {
+    const session = signIn()
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg')])
+    await flush()
+
+    session.user = null
+
+    expect(fakes[0].abort).toHaveBeenCalled()
+    expect(store.items).toHaveLength(0)
+  })
+
+  it('비운 뒤 끝난 이전 작업은 목록을 되살리지 않는다', async () => {
+    const session = signIn()
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg')])
+    await flush()
+
+    session.user = { id: 'u9', email: 'u9@example.com' }
+    fakes[0].settle()
+    await flush()
+
+    expect(store.items).toHaveLength(0)
+    expect(store.done.c1).toBeUndefined()
+  })
+
+  it('항목이 있으면 beforeunload를 막고, 없으면 막지 않는다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+
+    const idle = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(idle)
+    expect(idle.defaultPrevented).toBe(false)
+
+    store.add('c1', [file('a.jpg')])
+    await flush()
+
+    const busy = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(busy)
+    expect(busy.defaultPrevented).toBe(true)
+  })
+})
