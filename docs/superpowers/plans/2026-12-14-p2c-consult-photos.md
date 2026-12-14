@@ -38,12 +38,13 @@
 - Modify: `supabase/config.toml`(`[storage] enabled = true`, 첫 줄 설명 주석), `apps/web/package.json`(`tus-js-client`), `docs/superpowers/specs/2026-12-14-p2c-consult-photos-design.md` §5.3
 
 **Interfaces:**
-- Produces: 설계 §5.3에 적힌 두 가지 실측 결과. 작업 4는 "이미 있는 파일" 판정에 여기 적힌 상태 코드를 쓴다.
+- Produces: 설계 §5.3에 적힌 실측 결과(이어받기, "이미 있음" 응답, 필요한 머리글). 작업 4는 "이미 있는 파일" 판정에 여기 적힌 상태 코드를 쓴다.
 
 - [ ] **Step 1:** `[storage] enabled = true`로 바꾸고 `pnpm exec supabase stop`, `pnpm db:start`, `pnpm db:reset`. `pnpm db:test`가 PASS인지 확인한다(기존 시험이 Storage 켜기에 영향받지 않아야 한다).
 - [ ] **Step 2:** `pnpm -F @munora/web add tus-js-client`.
 - [ ] **Step 3:** 저장소 밖 scratch 폴더의 일회용 Node 스크립트로 로컬 스택에 임시 비공개 버킷을 만들어 잰다(로컬 서버 키는 셸 변수로만 넘긴다).
   - 1MB 파일을 TUS로 올리다 300KB쯤 보낸 뒤 끊고 `HEAD <upload url>`의 `Upload-Offset`을 읽는다. 0보다 큰가?
+  - 요청은 앱이 쓸 주소(`<API_URL>/storage/v1/upload/resumable`)로 로그인 사용자 토큰을 써서 보내고, 꼭 필요한 머리글(`authorization`만인지 `apikey`도인지)을 적는다. 작업 4의 TUS 설정 시험은 정확히 그 머리글을 단언한다.
   - 같은 `objectName`을 덮어쓰기 없이 다시 올린다. 어느 요청(생성 `POST` / 마지막 `PATCH`)이 어떤 상태 코드로 거부되는가?
 - [ ] **Step 4:** 두 결과를 설계 §5.3에 사실대로 적고 임시 버킷과 스크립트를 지운다.
 - [ ] **Step 5:** Commit: `chore: 로컬 Storage 켜기, tus-js-client 추가, 이어 올리기 실측 기록`
@@ -60,7 +61,7 @@
 - Consumes: `private.consult_access(p_user, p_tenant, p_created_by, p_assignee, p_write)`, `private.current_tenant()`, `tests.make_user / as_user / as_service / make_consult`
 - Produces:
   - `public.consult_photos(tenant_id, id uuid, consult_id uuid, day date, width int, height int, created_by uuid, created_at timestamptz)` PK `(tenant_id, id)`. authenticated: `select`, `insert(id, consult_id, width, height)`, `delete`.
-  - `public.consult_photo_notes(tenant_id, consult_id, day date, memo text, updated_by uuid, updated_at timestamptz)` PK `(tenant_id, consult_id, day)`. authenticated: `select`, `insert(consult_id, day, memo)`, `update(memo)`, `delete`.
+  - `public.consult_photo_notes(tenant_id, consult_id, day date, memo text, updated_by uuid, updated_at timestamptz, version int not null default 1)` PK `(tenant_id, consult_id, day)`. authenticated: `select`, `insert(consult_id, day, memo)`, `update(memo)`, `delete`.
   - 오류 메시지: `consult_closed`, `photo_limit`, 사진 없는 날짜의 메모는 `conflict`.
   - 버킷 `consult-photos`와 `storage.objects`의 select·insert·delete 정책. 정책이 부르는 `private.photo_object_access(p_name text, p_write boolean) returns boolean`와 `private.photo_object_deletable(p_name text, p_owner text) returns boolean`(둘 다 security definer, authenticated에 execute).
 
@@ -92,7 +93,7 @@ select ok(not private.photo_object_access(current_setting('t.path'), true));
   - `storage.objects`: c1이 규칙에 맞는 이름을 `insert`할 수 있고, c2·타사는 `42501`. c2는 그 객체가 0행. `consult-photos`에 update 정책이 없다(`pg_policies`).
   - `photo_object_deletable`: 쓰기 가능한 사람은 참. 종료 상담에서 **올린 본인 + 그 사진의 행이 없음**이면 참, 행이 있으면 거짓, 남이 올린 파일이면 거짓. 올린 사람이 상담을 못 보게 된 뒤에도 행이 있으면 거짓.
   - 버킷이 `public = false`, `file_size_limit = 5242880`, `allowed_mime_types = {image/jpeg}`.
-  - 메모: 사진 있는 날짜에 넣기 성공, 없는 날짜는 `conflict`, 501자는 `23514`, 고치면 `updated_at`·`updated_by`가 DB 값으로 바뀐다. 그 날짜의 마지막 사진을 지우면 메모 0행, 한 장이 남으면 메모가 남는다.
+  - 메모: 사진 있는 날짜에 넣기 성공, 없는 날짜는 `conflict`, 501자는 `23514`, 고치면 `version`이 1 오르고 `updated_at`·`updated_by`가 DB 값으로 바뀐다. 그 날짜의 마지막 사진을 지우면 메모 0행, 한 장이 남으면 메모가 남는다.
 
 - [ ] **Step 2:** `pnpm db:reset; pnpm db:test` → `22_consult_photos.sql`이 "relation does not exist"로 FAIL.
 - [ ] **Step 3: `0022_consult_photos.sql`을 구현한다.**
@@ -101,6 +102,7 @@ select ok(not private.photo_object_access(current_setting('t.path'), true));
   - 트리거 함수는 `security definer`, `set search_path = ''`. 쓰기 권한이 없는 호출에는 상태·장수를 알리지 않고 RLS가 `42501`을 내게 둔다. `day`는 호출자와 상관없이 정한다(시험 데이터는 `auth.uid()`가 없다).
   - `consult_closed`·100장·`day` 결정은 `before insert` 트리거, 종료 상담의 지우기·메모 변경도 트리거로 `consult_closed`(0020 `quotes_consult_open`처럼 쓰기 권한이 있는 호출에만 상태를 알려 준다). 100장 세기와 마지막 사진의 메모 삭제(`after delete`)는 상담 행을 `for no key update`로 잠근 뒤 한다.
   - 저장소 정책은 트리거를 거치지 않으므로 `photo_object_access(name, true)`가 `status <> 'closed'`까지 본다. 저장소 지우기 정책은 `photo_object_deletable(name, owner_id)`를 쓴다(직접 SQL 삭제는 Storage가 막으므로 함수로 시험한다). 이름은 정규식으로 먼저 확인한 뒤에만 `uuid`로 바꾼다.
+  - 메모의 `version`·`updated_at`은 0014의 `private.bump_version()`을 그대로 쓴다.
   - 파일 첫머리에 0021처럼 목적 주석.
 - [ ] **Step 4:** `pnpm db:reset; pnpm db:test` → 전체 PASS(격리 시험 포함).
 - [ ] **Step 5:** Commit: `feat(db): 현장 사진 표·저장소 정책 (0022)`
@@ -153,7 +155,7 @@ it('읽을 수 없는 파일은 UnsupportedImageError', async () => {
 ```ts
 export const BUCKET = 'consult-photos'
 export interface Photo { id: string; day: string; width: number; height: number; createdBy: string; createdAt: string }
-export interface DayNote { day: string; memo: string; updatedAt: string }
+export interface DayNote { day: string; memo: string; version: number }
 export interface DayGroup { day: string; note: DayNote | null; photos: Photo[] }
 export class PhotoError extends Error { code: string; retryable: boolean }
 export interface UploadArgs { tenantId: string; consultId: string; id: string; full: Blob; thumb: Blob; width: number; height: number; onProgress: (percent: number) => void }
@@ -173,7 +175,7 @@ export function signedUrls(paths: string[]): Promise<Map<string, string>>    // 
 |---|---|
 | 경로 | `photoPath('t','c','p') === 't/c/p.jpg'`, 작은 그림 `'t/c/p.thumb.jpg'` |
 | 올리기 순서 | 큰 그림(TUS) → 작은 그림 → 행 `insert({ id, consult_id, width, height })` |
-| TUS 설정 | `chunkSize 6291456`, `uploadDataDuringCreation true`, `storeFingerprintForResuming false`, metadata `bucketName`·`objectName`·`contentType 'image/jpeg'`, 요청 직전에 현재 세션 토큰을 `authorization`에 넣는다, `x-upsert`를 보내지 않는다 |
+| TUS 설정 | `chunkSize 6291456`, `uploadDataDuringCreation true`, `storeFingerprintForResuming false`, metadata `bucketName`·`objectName`·`contentType 'image/jpeg'`, 요청 직전에 현재 세션 토큰을 `authorization`에 넣는다, Task 1에서 적은 머리글을 보낸다, `x-upsert`를 보내지 않는다 |
 | 다시 시작 | 큰 그림이 실패한 뒤 `start()`를 다시 부르면 **같은** TUS 객체의 `start`를 부른다 |
 | 이미 있음 | 파일이 이미 있다는 응답과 행의 `23505`는 성공 |
 | 종료된 상담 | 행 넣기가 `consult_closed` → `storage.remove([두 경로])`, `PhotoError` code `consult_closed`, `retryable false` |
@@ -181,7 +183,7 @@ export function signedUrls(paths: string[]): Promise<Map<string, string>>    // 
 | 저장소 거부 | 파일 올리기가 403(정책 거부) → code `forbidden`, `retryable false`, 먼저 올라간 파일은 제거 |
 | 연결 끊김 | 코드 없는 오류 → code `network`, `retryable true`, 파일을 지우지 않는다 |
 | 지우기 | 행 `delete`가 먼저, 0행이면 `PhotoError('forbidden')`이고 파일을 지우지 않는다. 파일 제거 실패는 무시 |
-| 메모 | `prev null` + 글 → insert, `prev` 있음 → `.eq('updated_at', prev.updatedAt)` update, 빈 글 → 같은 조건의 delete. 0행, `23505`, 메시지 `conflict` → `'conflict'` |
+| 메모 | `prev null` + 글 → insert, `prev` 있음 → `.eq('version', prev.version)` update, 빈 글 → 같은 조건의 delete. 0행, `23505`, 메시지 `conflict` → `'conflict'` |
 | 묶기 | 날짜 내림차순, 날짜 안 `createdAt` 오름차순, 메모가 맞는 날짜에 붙는다 |
 
 - [ ] **Step 2:** `pnpm exec vitest run apps/web/src/lib/photos.test.ts` → FAIL.
@@ -230,6 +232,8 @@ done: Record<string /*consultId*/, number>      // 한 장 끝날 때마다 +1 (
 - Create: `apps/web/src/components/consult/PhotoSection.vue`, `apps/web/src/components/consult/PhotoViewer.vue`
 - Modify: `apps/web/src/pages/ConsultPage.vue`(견적안 section 아래), `apps/web/src/messages.ts`(`UI.photos`)
 
+**스킬(먼저 불러온다):** `frontend-design`, `ecc:make-interfaces-feel-better`, `emil-design-eng`, `web-design-guidelines`, `ui-ux-pro-max:ui-ux-pro-max`, `ecc:accessibility`(`web-accessibility` 대체), `vue-best-practices`. 기존 화면의 모양을 따르고 새 디자인 체계를 만들지 않는다.
+
 **Interfaces:**
 - Consumes: Task 4·5 전부, `consultAbility`
 - Produces: `<PhotoSection :key="current.id" :consult-id="current.id" :can-write="ability.write && current.status !== 'closed'" />`, `defineExpose({ dirty })`
@@ -249,6 +253,8 @@ done: Record<string /*consultId*/, number>      // 한 장 끝날 때마다 +1 (
 - Create: `e2e/photos.e2e.ts`
 - Modify: `docs/environments.md`(로컬 Storage, 배포 순서 "0022 반영 → 화면 병합, 각각 승인", 호스티드 프로젝트의 Storage 사용 확인), `docs/superpowers/plans/2026-12-03-saas-roadmap.md`
 
+**스킬(먼저 불러온다):** `webapp-testing`.
+
 **Interfaces:**
 - Consumes: `prepareOwner()`(`e2e/support/api.ts`), Task 6 화면의 접근 가능한 이름
 
@@ -260,6 +266,7 @@ done: Record<string /*consultId*/, number>      // 한 장 끝날 때마다 +1 (
   5. 다른 업체 사장(`prepareOwner()` 한 번 더)의 토큰: `consult_photos` 조회가 `[]`, `GET /storage/v1/object/consult-photos/{경로}`가 400대.
   6. 1장 지우기 → 목록에서 사라짐, 같은 경로 조회가 400대. 마지막 장을 지우면 메모도 사라진다.
   7. 상담 종료 → 올리기·메모·지우기 버튼이 없고 사진은 보인다.
+  8. 실제 Storage로 남은 파일 정리: 사장 토큰으로 행 없이 파일 2개를 올리고 → RPC로 상담을 종료 → Storage API `remove`(`select`·`delete` 정책이 모두 필요) → 두 파일 조회가 400대. 행이 있는 사진의 `remove`는 파일이 남는다. 이어 올리기 주소로도 한 장 올려 같은 방식으로 지워 `owner_id`가 채워지는지 확인한다.
 - [ ] **Step 2:** 로컬 `E2E_*` 셸 변수로 `pnpm test:e2e` → 4개 파일 모두 PASS. 실패하면 원인을 고친다. 끝나면 `pnpm db:reset; pnpm db:test` PASS.
 - [ ] **Step 3:** 375·768·1024에서 사진 영역과 크게 보기를 확인한다: 가로 넘침 0, 44px 미만 누름 영역 0, 스크린샷 확인.
 - [ ] **Step 4:** 문서 갱신.
