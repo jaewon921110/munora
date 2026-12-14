@@ -186,6 +186,12 @@ select throws_ok(
 select tests.as_service();
 select is((select status from public.quotes where id = current_setting('t.q')::uuid), 'draft', '취소 뒤 견적안 draft');
 select is((select status from public.quote_approvals where id = current_setting('t.ap1')::uuid), 'void', '취소 뒤 승인 행 void');
+select is(
+  (select count(*) from public.audit_log where action = 'quote.approval_cancel' and entity_id = current_setting('t.q')),
+  1::bigint, '취소는 감사 기록 quote.approval_cancel을 남긴다');
+select is(
+  (select actor from public.audit_log where action = 'quote.approval_cancel' and entity_id = current_setting('t.q')),
+  current_setting('t.c1')::uuid, '취소 감사 기록의 actor는 취소한 사용자');
 
 -- 다시 요청하면 성공하고 pending은 1개
 select pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.q')::uuid,
@@ -209,6 +215,16 @@ select is(
   (select expires_at::text from public.quote_approvals where id = current_setting('t.ap2')::uuid),
   current_setting('t.exp2'),
   '재발급은 만료일을 그대로 둔다');
+select is(
+  (select count(*) from public.audit_log where action = 'quote.approval_reissue' and entity_id = current_setting('t.q')),
+  1::bigint, '재발급은 감사 기록 quote.approval_reissue를 남긴다');
+select is(
+  (select count(*) from public.audit_log where action like 'quote.approval_%'
+     and (detail::text like '%' || current_setting('t.tok1') || '%' or detail::text like '%' || current_setting('t.tok2') || '%')),
+  0::bigint, '취소·재발급 감사 기록에 링크 토큰이 없다');
+select is(
+  (select count(*) from public.audit_log where action like 'quote.approval_%' and (detail ? 'token' or detail ? 'token_hash')),
+  0::bigint, '승인 감사 기록의 detail에 토큰 키가 없다');
 
 -- 7. 만료된 링크는 재발급 못 한다. 취소는 된다.
 update public.quote_approvals set expires_at = now() - interval '1 minute' where id = current_setting('t.ap2')::uuid;

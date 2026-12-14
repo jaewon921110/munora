@@ -84,7 +84,7 @@
 - 빌드 출력 디렉터리: `apps/web/dist`
 - 환경 변수: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (2절), 빌드 도구 버전 `NODE_VERSION=22`, `PNPM_VERSION=12.25.1`. Pages 기본값은 Node 18·pnpm 10이라 반드시 넣는다. `PNPM_VERSION`은 `package.json`의 `packageManager`와 맞춘다.
 - Supabase Auth URL 설정: Site URL은 Pages 주소, Redirect URLs에 `<Pages 주소>/**`.
-- 스테이징 배포 뒤 확인: 주소창에 `/invite/<토큰>`, `/login`, `/no-membership`을 직접 열고 새로고침했을 때 모두 `index.html`(앱 화면)이 돌아오는지 본다. 404가 나오면 배포를 운영으로 넘기지 말고 SPA 대체 경로 설정을 추가한 뒤 다시 확인한다.
+- 스테이징 배포 뒤 확인: 주소창에 `/invite/<토큰>`, `/login`, `/no-membership`, `/approve`를 직접 열고 새로고침했을 때 모두 `index.html`(앱 화면)이 돌아오는지 본다. 404가 나오면 배포를 운영으로 넘기지 말고 SPA 대체 경로 설정을 추가한 뒤 다시 확인한다.
 
 ## 8. Edge Function 배포
 

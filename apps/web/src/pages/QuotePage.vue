@@ -203,11 +203,13 @@ async function withApprovalBusy(task: () => Promise<void>): Promise<void> {
 function requestApproval(): Promise<void> {
   return withApprovalBusy(async () => {
     if (signNote.value !== '' || customer.value) return
+    // 저장을 기다리는 동안 다른 견적을 열 수 있다. 시작할 때의 견적 번호를 붙잡고, 그 견적일 때만 링크를 만든다.
+    const id = quoteId.value
     if (!(await store.flush())) return
     const q = store.quote
     const total = store.view?.total?.total
-    if (q === null || total === undefined) return
-    await approvalPanel.value?.create({ version: q.version, total })
+    if (q === null || total === undefined || q.id !== id || quoteId.value !== id) return
+    await approvalPanel.value?.create({ quoteId: id, version: q.version, total })
     await store.load(quoteId.value)
   })
 }
@@ -647,9 +649,9 @@ onBeforeUnmount(() => {
             :customer="false"
             :sign-note="signNote"
             :problem="problem"
+            :approving="approvalBusy"
             @problem="goProblem"
             @sign="goSign"
-            :approving="approvalBusy"
             @approve="requestApproval"
           />
         </div>

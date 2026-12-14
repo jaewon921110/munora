@@ -302,10 +302,10 @@ async function runCustomer(deps: SignDeps, envelope: Record<string, unknown>): P
       return json(200, viewBody(view))
     }
     case 'approval_approve': {
-      // 빈 서명은 DB를 읽기 전에 거른다.
-      if (!(await hasInk(body.signaturePng))) throw new SignError('invalid_input')
+      // 링크를 먼저 확인한다(모르는 토큰·대기가 아닌 링크는 서명 그림을 해석하지 않는다). 그다음 빈 서명을 거른다.
       const view = await viaDb(() => deps.approvalView(body.token))
       const stored = pendingDocHtml(view)
+      if (!(await hasInk(body.signaturePng))) throw new SignError('invalid_input')
       const stamp = kstStamp(deps.now())
       let docHtml: string
       try {
@@ -333,6 +333,17 @@ async function runCustomer(deps: SignDeps, envelope: Record<string, unknown>): P
   }
 }
 
+// 알 수 없는 오류를 기록할 때 쓰는 이름. 코드나 오류 이름만 돌려주고, 메시지·본문·토큰·서명은 돌려주지 않는다.
+function errorLabel(e: unknown): string {
+  if (typeof e === 'object' && e !== null) {
+    const code = (e as { code?: unknown }).code
+    if (typeof code === 'string' && /^[A-Za-z0-9_.-]{1,32}$/.test(code)) return code
+    const name = (e as { name?: unknown }).name
+    if (typeof name === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(name)) return name
+  }
+  return 'unknown'
+}
+
 export async function signQuote(req: Request, deps: SignDeps): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: RESPONSE_HEADERS })
   if (req.method !== 'POST') return fail('method_not_allowed')
@@ -347,6 +358,8 @@ export async function signQuote(req: Request, deps: SignDeps): Promise<Response>
     return await runCustomer(deps, envelope)
   } catch (e) {
     if (e instanceof SignError) return fail(e.code, e.serverTotal)
+    // 알 수 없는 오류는 이름만 남긴다(본문·토큰·서명은 남기지 않는다). 응답은 내부 오류 하나다.
+    console.error(`signQuote: ${errorLabel(e)}`)
     return fail('internal')
   }
 }

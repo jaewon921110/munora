@@ -203,11 +203,20 @@ describe('approval_view / approve / revise (링크 토큰, JWT 없음)', () => {
     expect(deps.approvalApprove).not.toHaveBeenCalled()
   })
 
-  it('approve: 빈 서명 PNG는 400이고 DB를 부르지 않는다', async () => {
+  it('approve: 빈 서명 PNG는 대기 중인 링크여도 400이고 승인 RPC를 부르지 않는다', async () => {
     const deps = fakeDeps()
     const res = await signQuote(post(approveBody({ signaturePng: BLANK }), null), deps)
     expect(res.status).toBe(400)
-    expect(deps.approvalView).not.toHaveBeenCalled()
+    expect(await res.json()).toEqual({ code: 'invalid_input' })
+    expect(deps.approvalView).toHaveBeenCalledTimes(1)
+    expect(deps.approvalApprove).not.toHaveBeenCalled()
+  })
+
+  it('approve: 모르는 토큰이면 빈 서명이어도 not_found(404)이고 승인 RPC를 부르지 않는다', async () => {
+    const deps = fakeDeps({ approvalView: vi.fn(async () => ({ state: 'not_found' })) })
+    const res = await signQuote(post(approveBody({ signaturePng: BLANK }), null), deps)
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ code: 'not_found' })
     expect(deps.approvalApprove).not.toHaveBeenCalled()
   })
 

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import DocFrame from '../components/quote/DocFrame.vue'
 import SignaturePad from '../components/quote/SignaturePad.vue'
+import { lockReason } from '../lib/approval'
 import { signBlocker } from '../lib/quote'
 import { previewDoc, submitSignature, type SignError } from '../lib/signing'
 import { ERROR_MESSAGES, UI } from '../messages'
@@ -54,17 +55,19 @@ const locked = computed(
 )
 
 // 서명을 막는 이유. 있으면 이유와 '견적으로 돌아가기'만 보인다.
-const blocker = computed(() =>
-  ready.value
-    ? signBlocker({
-        dirty: store.state === 'dirty' || store.state === 'saving' || store.state === 'error',
-        conflict: store.state === 'conflict',
-        view: store.view,
-        canSign: session.membership?.can.sign === true,
-        readonly: store.readonly,
-      })
-    : '',
-)
+// 승인 대기(sent)·수정 요청 중이면 견적 화면과 같은 잠김 이유를 먼저 보인다.
+const blocker = computed(() => {
+  if (!ready.value) return ''
+  const locked = store.quote === null ? null : lockReason(store.quote.status)
+  if (locked !== null) return locked
+  return signBlocker({
+    dirty: store.state === 'dirty' || store.state === 'saving' || store.state === 'error',
+    conflict: store.state === 'conflict',
+    view: store.view,
+    canSign: session.membership?.can.sign === true,
+    readonly: store.readonly,
+  })
+})
 
 // 업체 정보를 읽었고 이유가 없을 때만 폼을 보인다
 const formShown = computed(() => ready.value && company.loaded && blocker.value === '')

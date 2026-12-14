@@ -8,6 +8,8 @@ const PRODUCT_ITEM = /^E2E 시험 문 [\d,]+원$/
 // 승인 링크: /approve#<토큰 43자>. 값은 기록하지 않고 형식만 검사한다.
 const LINK_RE = /\/approve#[A-Za-z0-9_-]{43}$/
 const REVISION_NOTE = '문 색을 바꿔 주세요.'
+// 이 시험의 trace는 끈다. 승인 링크 토큰이 화면 입력값에 있어서, 실패 보고서(CI 업로드)에 남지 않게 한다.
+test.use({ trace: 'off' })
 
 // 직원 로그인
 async function signIn(page: Page, owner: Owner): Promise<void> {

@@ -299,6 +299,24 @@ describe('signQuote commit 오류 매핑', () => {
   })
 })
 
+describe('signQuote 알 수 없는 오류 기록', () => {
+  it('처리하지 못한 오류는 500 internal이고, 기록에는 이름만 남고 메시지는 남지 않는다', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const deps = fakeDeps({ readMembership: vi.fn(async () => { throw new Error('secret-body-xyz') }) })
+      const res = await signQuote(post(body()), deps)
+      expect(res.status).toBe(500)
+      expect(await res.json()).toEqual({ code: 'internal' })
+      expect(spy).toHaveBeenCalledTimes(1)
+      const logged = String(spy.mock.calls[0][0])
+      expect(logged).toBe('signQuote: Error')
+      expect(logged).not.toContain('secret-body-xyz')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})
+
 describe('kstStamp와 dbErrorCode', () => {
   it('UTC 12-31 15:30은 KST 1-1 00:30', () => {
     expect(kstStamp(new Date('2026-12-31T15:30:00Z'))).toEqual({ date: '2027-01-01', time: '00:30' })

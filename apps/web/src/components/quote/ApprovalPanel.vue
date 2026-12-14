@@ -90,12 +90,20 @@ watch(
   },
 )
 watch(() => [props.quoteId, props.status], () => void refresh(), { immediate: true })
+// 견적이 더 이상 승인 대기(sent)가 아니면(승인됨, 다른 곳에서 무효 등) 링크 상자를 비운다
+watch(
+  () => props.status,
+  (status) => {
+    if (status !== 'sent') link.value = null
+  },
+)
 
 // 링크 만들기(상위 화면이 저장과 합계를 확인한 뒤 부른다). 토큰은 이 응답에서만 받는다.
-// 상위 화면이 저장을 보낸 뒤 부른다. 상위 화면이 잠가 두므로 pending은 보지 않는다.
-async function create(args: { version: number; total: number }): Promise<void> {
+// 견적 번호는 호출한 쪽이 시작할 때 붙잡은 값이다. 지금 보이는 견적과 다르면 아무것도 하지 않는다.
+async function create(args: { quoteId: string; version: number; total: number }): Promise<void> {
   if (busy.value) return
-  const id = props.quoteId
+  const id = args.quoteId
+  if (id !== props.quoteId) return
   busy.value = true
   notice.value = ''
   try {

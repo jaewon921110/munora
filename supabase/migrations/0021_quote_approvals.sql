@@ -266,6 +266,9 @@ begin
 
   update public.quotes set status = 'draft'
   where tenant_id = v_quote.tenant_id and id = p_quote_id;
+
+  perform private.audit(v_quote.tenant_id, 'quote.approval_cancel', 'quote', p_quote_id::text,
+    jsonb_build_object('quote_no', v_quote.quote_no, 'from', v_quote.status));
 end;
 $$;
 
@@ -316,6 +319,9 @@ begin
   v_token := private.invite_token();
   update public.quote_approvals set token_hash = private.invite_hash(v_token)
   where tenant_id = v_approval.tenant_id and id = v_approval.id;
+
+  perform private.audit(v_quote.tenant_id, 'quote.approval_reissue', 'quote', p_quote_id::text,
+    jsonb_build_object('quote_no', v_quote.quote_no, 'approval_id', v_approval.id));
 
   return jsonb_build_object('token', v_token, 'expiresAt', v_approval.expires_at);
 end;
