@@ -98,6 +98,7 @@
 | 날짜 | 대상 | 함수 | 확인 |
 |---|---|---|---|
 | 2026-12-09 | 스테이징 `munora` | `sign-quote` (`main` b34df9a) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글. 로그인한 사용자의 서명(200)은 p2a-4 화면에서 확인 예정 |
+| 2026-12-11 | 스테이징 `munora` | `sign-quote` (`feat/p2a4b-sign` 8396c54, PR #9로 `main` 832b97a에 병합) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글. 2026-12-14 Pages 미리보기에서 로그인한 사용자의 실기기 서명 성공(사용자 확인) |
 
 ## 9. E2E 시험 (로컬 실행 절차)
 
