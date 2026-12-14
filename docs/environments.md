@@ -105,7 +105,7 @@
 
 ## 9. E2E 시험 (로컬 실행 절차)
 
-시험 파일은 `e2e/quote-sign.e2e.ts`(로그인부터 서명본까지)와 `e2e/approval.e2e.ts`(온라인 승인 링크: 승인과 수정 요청)다. 승인 시험의 고객 쪽은 새 browser context에서 링크로 연다. 웹은 시험이 돌 때마다 `vite build` 후 `vite preview`로 `127.0.0.1:5173`에 띄운다. 기존 서버는 재사용하지 않는다. 5173이 쓰이면 실패한다.
+시험 파일은 `e2e/quote-sign.e2e.ts`(로그인부터 서명본까지), `e2e/approval.e2e.ts`(온라인 승인 링크: 승인과 수정 요청), `e2e/photos.e2e.ts`(현장 사진: 올리기·메모·지우기·상담 종료·다른 업체 접근, 10절)다. 승인 시험의 고객 쪽은 새 browser context에서 링크로 연다. 웹은 시험이 돌 때마다 `vite build` 후 `vite preview`로 `127.0.0.1:5173`에 띄운다. 기존 서버는 재사용하지 않는다. 5173이 쓰이면 실패한다.
 
 1. 로컬 스택을 띄운다(이미 떠 있으면 생략): `pnpm db:start`, `pnpm db:reset`
 2. Edge 함수를 별도 터미널에서 띄워 둔다: `pnpm exec supabase functions serve sign-quote`
@@ -120,3 +120,12 @@
 - 로컬에는 설치된 Google Chrome을 쓴다(`channel: 'chrome'`). Playwright 브라우저를 따로 내려받지 않는다. CI만 `playwright install chromium`을 한다.
 - 실행 뒤 시험 데이터(업체·상담·견적·서명본)가 로컬 DB에 남는다. 서명본은 삭제할 수 없으므로 `pnpm test:e2e`나 `pnpm test:edge`를 돌린 뒤에는 `pnpm db:reset`을 하고 나서 `pnpm db:test`를 돌린다.
 - 실패 산출물은 `playwright-report/`, `test-results/`에 생기며 git 무시 대상이다.
+
+## 10. 현장 사진 저장소 (Storage)
+
+- 마이그레이션 `0022_consult_photos.sql`이 저장소 버킷 `consult-photos`(비공개, 파일당 5MB, `image/jpeg`만)와 저장소 정책(읽기·넣기·지우기)을 만든다. 고치기 정책은 없다.
+- 경로는 `{업체}/{상담}/{사진}.jpg`(큰 그림)와 `{사진}.thumb.jpg`(작은 그림)다. 상담 폴더에는 파일 400개 미만일 때만 넣는다(사진 100장 상한의 여유).
+- 넣기는 상담이 종료되지 않았을 때만 된다. 행 없는 파일은 올린 본인만 지울 수 있다. 행이 있는 사진은 표의 지우기로만 지운다.
+- 로컬 확인: `pnpm db:reset` 뒤 `pnpm db:test`(`supabase/tests/database/22_consult_photos.sql`), `pnpm test:e2e`의 `photos.e2e.ts`.
+- 반영 순서: **마이그레이션 0022 → 화면 병합**. 각각 사용자 승인을 받은 뒤에 한다. 0022 없이 화면이 나가면 사진 올리기가 실패한다.
+- 스테이징 반영 뒤 확인(대시보드에서 읽기만): 저장소에 `consult-photos` 버킷이 있고 비공개인지, 정책이 읽기·넣기·지우기 세 개인지 본다. 파일 내용이나 사진 주소는 기록하지 않는다.
