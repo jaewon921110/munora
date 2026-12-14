@@ -20,6 +20,11 @@ insert into public.memberships (tenant_id, user_id, role) values
 insert into public.memberships (tenant_id, user_id, role, perms) values
   (current_setting('t.co')::uuid, current_setting('t.viewer')::uuid, 'staff', '{"view_all": true}');
 
+-- nosign: 상담 작성자(쓰기 범위는 있음)이지만 sign 권한이 없는 상담사
+select set_config('t.nosign', tests.make_user('appr-nosign@appr.test')::text, true);
+insert into public.memberships (tenant_id, user_id, role, perms) values
+  (current_setting('t.co')::uuid, current_setting('t.nosign')::uuid, 'counselor', '{"sign": false}');
+
 select set_config('t.pv', tests.ensure_price_version(current_setting('t.co')::uuid)::text, true);
 
 -- 견적안 한 건을 세션 역할에서 만든다(문 목록을 JSON 문자열로 받는다)
@@ -237,6 +242,52 @@ select throws_ok(
 select throws_ok(
   $$update public.tenant_profiles set approval_valid_days = 91 where tenant_id = current_setting('t.co')::uuid$$,
   '23514', null, '승인 유효일 91은 거부');
+
+-- 10. 링크 해시는 유일하다
+select tests.as_service();
+select set_config('t.nsc', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.nosign')::uuid)::text, true);
+select set_config('t.nq', pg_temp.new_quote(current_setting('t.nsc')::uuid)::text, true);
+-- 상담 작성자는 nosign이라 승인 요청은 사장(sign 있음, 상담 보기 가능)이 만든다
+select pg_temp.approve(current_setting('t.owner')::uuid, current_setting('t.nq')::uuid, 1);
+select throws_ok(
+  $$insert into public.quote_approvals (tenant_id, quote_id, token_hash, status, expires_at, created_by, doc_html, snapshot, costs, supplier)
+    values (current_setting('t.co')::uuid, current_setting('t.nq')::uuid,
+            (select token_hash from public.quote_approvals where quote_id = current_setting('t.nq')::uuid),
+            'void', now(), current_setting('t.c1')::uuid, '', '{}', '{}', '{}')$$,
+  '23505', null, '같은 링크 해시는 두 번 들어갈 수 없다');
+
+-- 11. 재발급은 sign이 있어야 한다. 쓰기 범위만 있는 사람은 forbidden이고 해시는 그대로다.
+select set_config('t.nhash', (select token_hash from public.quote_approvals where quote_id = current_setting('t.nq')::uuid and status = 'pending'), true);
+select tests.as_user(current_setting('t.nosign')::uuid);
+select throws_ok(
+  $$select public.quote_approval_reissue(current_setting('t.nq')::uuid)$$,
+  'P0001', 'forbidden', 'sign 없는 구성원은 재발급 못 한다');
+select tests.as_service();
+select is(
+  (select token_hash from public.quote_approvals where quote_id = current_setting('t.nq')::uuid and status = 'pending'),
+  current_setting('t.nhash'),
+  '거부된 재발급은 해시를 바꾸지 않는다');
+
+-- 쓰기 범위만 있는 사람은 취소할 수 있다(토큰을 만들지 않는다)
+select tests.as_user(current_setting('t.nosign')::uuid);
+select lives_ok(
+  $$select public.quote_approval_cancel(current_setting('t.nq')::uuid)$$,
+  'sign 없는 작성자도 승인 요청을 취소한다');
+select tests.as_service();
+select is((select status from public.quotes where id = current_setting('t.nq')::uuid), 'draft', '취소 뒤 견적안 draft');
+
+-- 12. 다른 업체와 상담이 안 보이는 구성원은 not_found, 보기만 되는 구성원은 forbidden
+select pg_temp.approve(current_setting('t.owner')::uuid, current_setting('t.nq')::uuid, (select version from public.quotes where id = current_setting('t.nq')::uuid));
+select tests.as_user(current_setting('t.other_owner')::uuid);
+select throws_ok($$select public.quote_approval_cancel(current_setting('t.nq')::uuid)$$, 'P0001', 'not_found', '다른 업체는 취소 못 한다(not_found)');
+select throws_ok($$select public.quote_approval_reissue(current_setting('t.nq')::uuid)$$, 'P0001', 'not_found', '다른 업체는 재발급 못 한다(not_found)');
+select tests.as_user(current_setting('t.c2')::uuid);
+select throws_ok($$select public.quote_approval_cancel(current_setting('t.nq')::uuid)$$, 'P0001', 'not_found', '상담이 안 보이는 구성원은 취소 못 한다(not_found)');
+select throws_ok($$select public.quote_approval_reissue(current_setting('t.nq')::uuid)$$, 'P0001', 'not_found', '상담이 안 보이는 구성원은 재발급 못 한다(not_found)');
+select tests.as_user(current_setting('t.viewer')::uuid);
+select throws_ok($$select public.quote_approval_cancel(current_setting('t.nq')::uuid)$$, 'P0001', 'forbidden', '보기만 되는 구성원은 취소 못 한다(forbidden)');
+select throws_ok($$select public.quote_approval_reissue(current_setting('t.nq')::uuid)$$, 'P0001', 'forbidden', '보기만 되는 구성원은 재발급 못 한다(forbidden)');
+select tests.as_service();
 
 select * from finish();
 rollback;

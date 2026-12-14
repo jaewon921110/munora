@@ -149,5 +149,5 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
 (
   'quote_approvals',
   $p$select tests.make_quote(%1$L)$p$,
-  $i$insert into public.quote_approvals (tenant_id, quote_id, token_hash, status, expires_at, created_by, doc_html, snapshot, costs, supplier) values (%1$L, %2$L, 'iso', 'void', now(), gen_random_uuid(), '', '{}', '{}', '{}')$i$
+  $i$insert into public.quote_approvals (tenant_id, quote_id, token_hash, status, expires_at, created_by, doc_html, snapshot, costs, supplier) values (%1$L, %2$L, gen_random_uuid()::text, 'void', now(), gen_random_uuid(), '', '{}', '{}', '{}')$i$
 );

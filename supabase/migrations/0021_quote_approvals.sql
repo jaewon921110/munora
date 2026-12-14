@@ -42,6 +42,9 @@ create table public.quote_approvals (
 create unique index quote_approvals_one_pending on public.quote_approvals (tenant_id, quote_id)
   where status = 'pending';
 
+-- 링크 해시는 전역에서 하나뿐이다(고객 링크 조회의 기준)
+create unique index quote_approvals_token_hash on public.quote_approvals (token_hash);
+
 -- RLS: 승인 행은 견적안이 보일 때만 읽는다. 쓰기 정책은 없다(쓰기 권한도 없다).
 alter table public.quote_approvals enable row level security;
 
@@ -266,8 +269,9 @@ begin
 end;
 $$;
 
--- 링크 재발급(상담자): 대기 중 승인 요청의 토큰 해시만 바꾼다(문서·만료일 유지). 새 토큰을 한 번 돌려준다.
--- 오류: 안 보이면 not_found, 쓸 수 없거나 중지면 forbidden, sent가 아니거나 대기 행이 없으면 conflict, 만료됐으면 expired.
+-- 링크 재발급(상담자, sign 권한 필요): 대기 중 승인 요청의 토큰 해시만 바꾼다(문서·만료일 유지). 새 토큰을 한 번 돌려준다.
+-- 재발급된 링크는 승인 권한을 넘기므로 sign이 없으면 토큰을 만들기 전에 거부한다.
+-- 오류: 안 보이면 not_found, 쓸 수 없거나 sign이 없거나 중지면 forbidden, sent가 아니거나 대기 행이 없으면 conflict, 만료됐으면 expired.
 create function public.quote_approval_reissue(p_quote_id uuid) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -275,7 +279,7 @@ declare
   v_quote public.quotes%rowtype;
   v_consult public.consults%rowtype;
   v_approval public.quote_approvals%rowtype;
-  v_token text := private.invite_token();
+  v_token text;
 begin
   select * into v_quote from public.quotes q
   where q.tenant_id = private.current_tenant() and q.id = p_quote_id for update;
@@ -290,7 +294,8 @@ begin
      or private.my_consult_access(v_consult.tenant_id, v_consult.created_by, v_consult.assignee_id, false) is not true then
     raise exception 'not_found';
   end if;
-  if private.my_consult_access(v_consult.tenant_id, v_consult.created_by, v_consult.assignee_id, true) is not true then
+  if private.my_consult_access(v_consult.tenant_id, v_consult.created_by, v_consult.assignee_id, true) is not true
+     or private.has_perm('sign') is not true then
     raise exception 'forbidden';
   end if;
 
@@ -307,6 +312,8 @@ begin
     raise exception 'expired';
   end if;
 
+  -- 토큰은 모든 검사를 통과한 뒤에만 만든다
+  v_token := private.invite_token();
   update public.quote_approvals set token_hash = private.invite_hash(v_token)
   where tenant_id = v_approval.tenant_id and id = v_approval.id;
 

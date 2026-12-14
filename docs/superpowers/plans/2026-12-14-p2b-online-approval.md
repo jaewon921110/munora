@@ -63,7 +63,7 @@
   - `public.tenant_profiles.approval_valid_days integer not null default 30`(1~90), `authenticated` insert·update 열 권한 추가.
   - `public.quote_approval_create(p_user uuid, p_quote_id uuid, p_quote_version integer, p_snapshot jsonb, p_costs jsonb, p_doc_html text, p_supplier jsonb) returns jsonb` `{"token","expiresAt"}` — `service_role`만. 확인 순서와 오류 코드는 `quote_sign_commit`의 1~7과 같다. 견적안 `sent`, 감사 `quote.approval_create`.
   - `public.quote_approval_cancel(p_quote_id uuid) returns void` — `authenticated`. `sent`·`revision_requested` → `draft`, `pending` 행은 `void`(`revision` 행은 그대로). 오류: `not_found`, `forbidden`(상담 쓰기 범위 밖·중지), `conflict`(그 밖의 상태).
-  - `public.quote_approval_reissue(p_quote_id uuid) returns jsonb` `{"token","expiresAt"}` — `authenticated`. 토큰 해시만 바꾼다(문서·기한 유지). 오류: `not_found`, `forbidden`, `conflict`(`sent` 아님), `expired`.
+  - `public.quote_approval_reissue(p_quote_id uuid) returns jsonb` `{"token","expiresAt"}` — `authenticated`, `sign` 권한 필요(토큰을 만들기 전에 확인). 토큰 해시만 바꾼다(문서·기한 유지). 오류: `not_found`, `forbidden`(쓰기 범위 밖·`sign` 없음·중지), `conflict`(`sent` 아님), `expired`.
   - 오류 코드 `quote_locked`: `draft`가 아닌 견적안의 `input`·`price_list_version_id` 변경, `sent` 견적안 삭제. 서명본의 `quote_signed`는 지금 그대로.
   - `private.quote_costs_guard()`도 `create or replace`: `signed`는 `quote_signed`, 그 밖의 `draft` 아님은 `quote_locked`(지금은 전부 `quote_signed`라 승인 대기 중 원가만 고치면 "서명된 견적" 문구가 뜬다).
 
@@ -222,7 +222,7 @@
 - [ ] **Step 2:** `pnpm exec vitest run apps/web` → PASS(지금 동작과 Task 5의 함수를 고정하는 시험). 실패하면 저장 처리를 고친다.
 - [ ] **Step 3:** 구현.
   - 누르면 `flush()` → `createApproval`(합계는 화면 `view.total.total`) → `load()`. `amount`면 서명 화면과 같은 합계 변경 안내.
-  - `ApprovalPanel`(고객 보기와 편집 화면 모두): `sent` → `승인 대기 · {기한}까지` + `링크 다시 보내기`(확인: `새 링크를 만들면 이전 링크는 열리지 않습니다. 계속할까요?`) · `승인 요청 취소`(확인: `보낸 링크를 막고 견적을 초안으로 되돌립니다. 계속할까요?`). `expired` → `승인 기한이 지났습니다.` + `다시 수정`. `revision` → `고객 수정 요청` + 메시지 + `수정 시작`. 최신 행이 `revision`이면 초안이 된 뒤에도 메시지를 보인다.
+  - `ApprovalPanel`(고객 보기와 편집 화면 모두): `sent` → `승인 대기 · {기한}까지` + `링크 다시 보내기`(`session.membership.can.sign === true`일 때만 보인다. 확인: `새 링크를 만들면 이전 링크는 열리지 않습니다. 계속할까요?`) · `승인 요청 취소`(확인: `보낸 링크를 막고 견적을 초안으로 되돌립니다. 계속할까요?`). `expired` → `승인 기한이 지났습니다.` + `다시 수정`. `revision` → `고객 수정 요청` + 메시지 + `수정 시작`. 최신 행이 `revision`이면 초안이 된 뒤에도 메시지를 보인다.
   - 링크 상자(만든 직후·다시 보낸 직후만): 링크, `보내기`(`navigator.share`가 있을 때만) · `문자로 보내기`(연락처가 있으면 번호 채움) · `링크 복사`(성공 `복사했습니다.`), `이 링크는 지금만 볼 수 있습니다.` 토큰은 컴포넌트 메모리에만 두고 견적 id가 바뀌면 버린다.
   - 잠긴 이유는 `lockReason(status)`를 먼저 쓰고(`서명된 견적…` 문구는 `signed`에만), `서명 받기` 옆 이유에도 같은 문구를 쓴다.
 - [ ] **Step 4:** `pnpm verify; pnpm build` → PASS. 로컬에서 375·768·1024 폭으로 만들기 → 다시 보내기 → 취소를 눌러 본다.
