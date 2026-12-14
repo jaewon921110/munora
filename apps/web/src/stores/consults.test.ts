@@ -698,4 +698,21 @@ describe('온라인 승인 표시', () => {
     expect(String(argsOf(badgeQuery, 'select')[0])).toContain('quote_approvals(')
     expect(argsOf(badgeQuery, 'in')).toEqual(['status', ['sent', 'revision_requested']])
   })
+
+  it('배지 읽기가 실패해도 상담 목록은 뜨고 배지만 없다', async () => {
+    signIn()
+    const store = useConsults()
+    h.respond = (call) => {
+      // 상담은 첫 쪽에만 준다(빈 쪽이 와야 읽기가 끝난다)
+      if (call.table === 'consults') return { data: call.ops.some((o) => o.name === 'range' && o.args[0] === 0) ? [CONSULT_ROW] : [], error: null }
+      if (call.table === 'quotes' && call.ops.some((o) => o.name === 'range')) return { data: null, error: { message: 'boom' } }
+      return { data: [], error: null }
+    }
+
+    await store.loadList()
+
+    expect(store.list.map((c) => c.id)).toEqual(['c1'])
+    expect(store.error).toBe('')
+    expect(store.approvalBadges.size).toBe(0)
+  })
 })

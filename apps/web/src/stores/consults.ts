@@ -378,7 +378,12 @@ export const useConsults = defineStore('consults', () => {
     loading.value = true
     error.value = ''
     try {
-      const [rows, mem, badges] = await Promise.all([readAllConsults(), readMembers(), readBadges()])
+      // 배지는 덧붙이는 정보라서, 배지 읽기가 실패해도 목록은 보인다(배지만 빈 채로 둔다)
+      const [rows, mem, badges] = await Promise.all([
+        readAllConsults(),
+        readMembers(),
+        readBadges().catch(() => new Map<string, ApprovalBadge>()),
+      ])
       if (!newest()) return
       list.value = rows
       members.value = mem
