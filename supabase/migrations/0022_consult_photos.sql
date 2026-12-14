@@ -32,7 +32,7 @@ create table public.consult_photo_notes (
   version integer not null default 1,
   primary key (tenant_id, consult_id, day),
   foreign key (tenant_id, consult_id) references public.consults (tenant_id, id),
-  constraint consult_photo_notes_memo_len check (char_length(btrim(memo)) between 1 and 500)
+  constraint consult_photo_notes_memo_len check (char_length(memo) between 1 and 500 and btrim(memo) <> '')
 );
 
 -- 상담을 보고 쓸 수 있는가(RLS용). 상담이 있고 지워지지 않았어야 한다.
@@ -157,7 +157,8 @@ begin
   select c.status, c.deleted_at, c.created_by, c.assignee_id
     into v_status, v_deleted, v_created_by, v_assignee
   from public.consults c
-  where c.tenant_id = v_tenant and c.id = v_consult;
+  where c.tenant_id = v_tenant and c.id = v_consult
+  for no key update;
 
   if found and (auth.uid() is null or private.consult_access(auth.uid(), v_tenant, v_created_by, v_assignee, true)) then
     if v_status = 'closed' or v_deleted is not null then
@@ -174,6 +175,7 @@ begin
   if tg_op = 'DELETE' then
     return old;
   end if;
+  new.memo := btrim(new.memo);
   new.updated_by := auth.uid();
   return new;
 end;
@@ -308,6 +310,26 @@ begin
 end;
 $$;
 
+-- 저장소 넣기 상한: 상담 폴더({tenant}/{consult}/)에 파일이 400개 미만일 때만 새 파일을 넣는다(사진 100장 x 2파일 x 여유 2).
+-- 행 없는 파일이 무한정 쌓이는 것을 막는다. 세기는 정의자 권한으로 하므로 호출자의 보기 범위와 무관하다.
+create function private.photo_folder_has_room(p_name text) returns boolean
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_parts uuid[];
+  v_prefix text;
+begin
+  v_parts := private.photo_path_parts(p_name);
+  if v_parts is null then
+    return false;
+  end if;
+  v_prefix := v_parts[1]::text || '/' || v_parts[2]::text || '/';
+  return (
+    select count(*) from storage.objects o
+    where o.bucket_id = 'consult-photos' and starts_with(o.name, v_prefix)
+  ) < 400;
+end;
+$$;
 -- 저장소 지우기 판정: 쓸 수 있는 사람은 참. 아니면 올린 본인이고 그 사진의 행이 없을 때만 참.
 -- 행 없음은 경로의 (업체, 상담, 사진 id)로 정의자 권한에서 본다. 상담을 못 보게 된 호출자도 행을 없는 것으로 만들 수 없다.
 create function private.photo_object_deletable(p_name text, p_owner text) returns boolean
@@ -344,7 +366,7 @@ create policy consult_photos_objects_select on storage.objects
 
 create policy consult_photos_objects_insert on storage.objects
   for insert to authenticated
-  with check (bucket_id = 'consult-photos' and private.photo_object_access(name, true));
+  with check (bucket_id = 'consult-photos' and private.photo_object_access(name, true) and private.photo_folder_has_room(name));
 
 create policy consult_photos_objects_delete on storage.objects
   for delete to authenticated
@@ -353,10 +375,10 @@ create policy consult_photos_objects_delete on storage.objects
 -- 함수 권한: RLS·저장소 정책이 호출자 권한으로 부르는 판정 함수만 authenticated에 연다.
 -- 경로 해석과 트리거 함수는 아무 API 역할에도 열지 않는다.
 revoke all on function private.photo_consult_access(uuid, uuid, boolean), private.photo_object_access(text, boolean),
-  private.photo_object_deletable(text, text), private.photo_path_parts(text),
+  private.photo_object_deletable(text, text), private.photo_path_parts(text), private.photo_folder_has_room(text),
   private.consult_photos_insert_guard(), private.consult_photos_delete_guard(), private.consult_photos_after_delete(),
   private.consult_photo_notes_guard()
   from public, anon, authenticated;
 grant execute on function private.photo_consult_access(uuid, uuid, boolean), private.photo_object_access(text, boolean),
-  private.photo_object_deletable(text, text)
+  private.photo_object_deletable(text, text), private.photo_folder_has_room(text)
   to authenticated;

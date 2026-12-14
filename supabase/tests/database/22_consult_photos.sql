@@ -290,6 +290,96 @@ select is((select count(*) from public.consult_photo_notes where consult_id = cu
 select tests.as_user(current_setting('t.c1')::uuid);
 select ok(private.photo_object_deletable(current_setting('t.path_p1'), current_setting('t.c1')), '쓰기 가능한 사람은 자기 상담 파일을 지울 수 있다');
 
+-- 12-1. 날짜 메모 갱신: 수정자와 수정 시각은 DB가 정한다. 중지 업체는 0행이고 오류가 없다. 남이 올린 파일도 쓸 수 있는 사람은 지울 수 있다.
+select tests.as_service();
+select set_config('t.m', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+select set_config('t.pm', gen_random_uuid()::text, true);
+select set_config('t.pc2', gen_random_uuid()::text, true);
+select set_config('t.pc2n', gen_random_uuid()::text, true);
+select set_config('t.path_pc2', pg_temp.photo_path(current_setting('t.co')::uuid, current_setting('t.m')::uuid, current_setting('t.pc2')::uuid), true);
+select set_config('t.path_pc2n', pg_temp.photo_path(current_setting('t.co')::uuid, current_setting('t.m')::uuid, current_setting('t.pc2n')::uuid), true);
+
+select tests.as_service();
+insert into public.consult_photos (id, tenant_id, consult_id, width, height, created_by) values
+  (current_setting('t.pm')::uuid, current_setting('t.co')::uuid, current_setting('t.m')::uuid, 1, 1, current_setting('t.c1')::uuid),
+  (current_setting('t.pc2')::uuid, current_setting('t.co')::uuid, current_setting('t.m')::uuid, 1, 1, current_setting('t.c2')::uuid);
+insert into public.consult_photo_notes (tenant_id, consult_id, day, memo, updated_at) values
+  (current_setting('t.co')::uuid, current_setting('t.m')::uuid, current_setting('t.today')::date, 'M 메모', '2000-01-01 00:00:00+00');
+
+select tests.as_user(current_setting('t.c1')::uuid);
+select lives_ok(
+  $$update public.consult_photo_notes set memo = 'M 메모 2' where consult_id = current_setting('t.m')::uuid$$,
+  '메모를 고칠 수 있다(수정 시각 검사용)'
+);
+select is((select updated_by from public.consult_photo_notes where consult_id = current_setting('t.m')::uuid), current_setting('t.c1')::uuid, '고친 뒤 updated_by는 호출자다');
+select ok(
+  (select updated_at from public.consult_photo_notes where consult_id = current_setting('t.m')::uuid) > '2000-01-01 00:00:00+00'::timestamptz,
+  '고친 뒤 updated_at은 DB가 다시 정한 값이다'
+);
+
+select ok(private.photo_object_deletable(current_setting('t.path_pc2'), current_setting('t.c2')), '쓸 수 있는 사람은 남이 올린 행 있는 파일을 지울 수 있다');
+select ok(private.photo_object_deletable(current_setting('t.path_pc2n'), current_setting('t.c2')), '쓸 수 있는 사람은 남이 올린 행 없는 파일도 지울 수 있다');
+
+select tests.as_service();
+update public.tenants set status = 'suspended' where id = current_setting('t.co')::uuid;
+select tests.as_user(current_setting('t.c1')::uuid);
+select lives_ok(
+  $$delete from public.consult_photos where id = current_setting('t.pm')::uuid$$,
+  '중지 업체: 사진 지우기는 오류 없이 0행이다'
+);
+select lives_ok(
+  $$update public.consult_photo_notes set memo = '중지 고침' where consult_id = current_setting('t.m')::uuid$$,
+  '중지 업체: 메모 고치기는 오류 없이 0행이다'
+);
+select lives_ok(
+  $$delete from public.consult_photo_notes where consult_id = current_setting('t.m')::uuid$$,
+  '중지 업체: 메모 지우기는 오류 없이 0행이다'
+);
+select tests.as_service();
+update public.tenants set status = 'active' where id = current_setting('t.co')::uuid;
+select is((select count(*) from public.consult_photos where id = current_setting('t.pm')::uuid), 1::bigint, '중지 업체: 사진은 그대로 남는다');
+select is((select memo from public.consult_photo_notes where consult_id = current_setting('t.m')::uuid), 'M 메모 2', '중지 업체: 메모 내용은 그대로다');
+select is((select count(*) from public.consult_photo_notes where consult_id = current_setting('t.m')::uuid), 1::bigint, '중지 업체: 메모 행은 그대로 남는다');
+
+-- 12-2. 메모 길이: 저장되는 값은 앞뒤 공백을 뺀 뒤 500자 이하다. 공백만 있는 메모는 거부된다.
+select tests.as_user(current_setting('t.c1')::uuid);
+select lives_ok(
+  $$update public.consult_photo_notes set memo = repeat(' ', 10) || repeat('가', 500) || repeat(' ', 10) where consult_id = current_setting('t.m')::uuid$$,
+  '앞뒤 공백을 빼면 500자인 메모는 넣을 수 있다'
+);
+select is((select char_length(memo) from public.consult_photo_notes where consult_id = current_setting('t.m')::uuid), 500, '저장된 메모는 앞뒤 공백을 뺀 500자다');
+select throws_ok(
+  $$update public.consult_photo_notes set memo = repeat(' ', 20) where consult_id = current_setting('t.m')::uuid$$,
+  '23514', null, '공백만 있는 메모는 거부된다'
+);
+
+-- 12-3. 저장소 폴더 상한: 상담 폴더(업체/상담/)에 파일이 400개면 새 파일을 넣을 수 없다. 다른 상담 폴더는 영향이 없다.
+select tests.as_service();
+insert into storage.objects (bucket_id, name, owner_id)
+select 'consult-photos', format('%s/%s/%s.jpg', current_setting('t.co'), current_setting('t.x'), gen_random_uuid()), current_setting('t.c1')
+from generate_series(1, 399 - (
+  select count(*)::int from storage.objects
+  where bucket_id = 'consult-photos' and starts_with(name, format('%s/%s/', current_setting('t.co'), current_setting('t.x')))));
+select is(
+  (select count(*) from storage.objects where bucket_id = 'consult-photos' and starts_with(name, format('%s/%s/', current_setting('t.co'), current_setting('t.x')))),
+  399::bigint, '상담 폴더에 파일이 399개 있다'
+);
+select tests.as_user(current_setting('t.c1')::uuid);
+select lives_ok(
+  format($$insert into storage.objects (bucket_id, name, owner_id) values ('consult-photos', %L, %L)$$,
+         format('%s/%s/%s.jpg', current_setting('t.co'), current_setting('t.x'), gen_random_uuid()), current_setting('t.c1')),
+  '399개일 때는 한 개 더 넣을 수 있다(400개가 된다)'
+);
+select throws_ok(
+  format($$insert into storage.objects (bucket_id, name, owner_id) values ('consult-photos', %L, %L)$$,
+         format('%s/%s/%s.jpg', current_setting('t.co'), current_setting('t.x'), gen_random_uuid()), current_setting('t.c1')),
+  '42501', null, '400개가 있으면 넣을 수 없다'
+);
+select lives_ok(
+  format($$insert into storage.objects (bucket_id, name, owner_id) values ('consult-photos', %L, %L)$$,
+         format('%s/%s/%s.jpg', current_setting('t.co'), current_setting('t.m'), gen_random_uuid()), current_setting('t.c1')),
+  '다른 상담 폴더는 상한의 영향을 받지 않는다'
+);
 -- 13. 정책 구조: consult-photos 버킷과 객체 정책
 select tests.as_service();
 select is((select public from storage.buckets where id = 'consult-photos'), false, '버킷은 비공개다');
