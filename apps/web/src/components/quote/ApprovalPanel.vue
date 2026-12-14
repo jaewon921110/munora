@@ -11,7 +11,7 @@ import {
   smsHref,
 } from '../../lib/approval'
 import type { SignError } from '../../lib/signing'
-import { DEFAULT_ERROR, ERROR_MESSAGES, NETWORK_ERROR, UI, errorText, messageFor } from '../../messages'
+import { DEFAULT_ERROR, ERROR_MESSAGES, NETWORK_ERROR, UI, errorText } from '../../messages'
 
 // 상담자 승인 요청 패널. 승인 대기·기한 만료·고객 수정 요청을 보이고, 링크를 만들거나 다시 보내거나 취소한다.
 // 링크 토큰은 만들거나 다시 보낸 직후 이 컴포넌트 메모리에만 두고, 견적이 바뀌면 버린다. 저장하거나 기록하지 않는다.
@@ -21,6 +21,8 @@ const props = defineProps<{
   customerPhone: string
   canSign: boolean
   canWrite: boolean
+  // 상위 화면이 저장·다시 읽기 중이면 참. 그동안 버튼을 막는다.
+  pending?: boolean
 }>()
 const emit = defineEmits<{
   changed: []
@@ -31,6 +33,8 @@ const info = ref<ApprovalInfo | null>(null)
 const link = ref<{ token: string; expiresAt: string } | null>(null)
 const busy = ref(false)
 const notice = ref('')
+// 버튼을 막는 조건. 만들기는 상위 화면이 이미 막아 두므로 busy만 본다.
+const locked = computed(() => busy.value || props.pending === true)
 const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
 const phase = computed(() => approvalPhase(props.status, info.value, new Date()))
@@ -65,9 +69,17 @@ async function refresh(): Promise<void> {
   try {
     const next = await readApproval(id)
     if (id === props.quoteId && mine === seq) info.value = next
-  } catch (e) {
-    if (id === props.quoteId && mine === seq) notice.value = messageFor(e)
+  } catch {
+    // 읽지 못하면 승인 정보를 비운다(오래된 상태를 보이지 않는다). 안내 문구는 작업 쪽이 쓴다.
+    if (id === props.quoteId && mine === seq) info.value = null
   }
+}
+
+// 작업이 끝나면(성공이든 실패든) 승인 정보와 견적을 서버에서 다시 읽는다. 서버가 이미 적용했을 수 있다.
+async function settle(id: string): Promise<void> {
+  if (id !== props.quoteId) return
+  await refresh()
+  emit('changed')
 }
 watch(
   () => props.quoteId,
@@ -80,6 +92,7 @@ watch(
 watch(() => [props.quoteId, props.status], () => void refresh(), { immediate: true })
 
 // 링크 만들기(상위 화면이 저장과 합계를 확인한 뒤 부른다). 토큰은 이 응답에서만 받는다.
+// 상위 화면이 저장을 보낸 뒤 부른다. 상위 화면이 잠가 두므로 pending은 보지 않는다.
 async function create(args: { version: number; total: number }): Promise<void> {
   if (busy.value) return
   const id = props.quoteId
@@ -96,15 +109,15 @@ async function create(args: { version: number; total: number }): Promise<void> {
       link.value = { token: r.token, expiresAt: r.expiresAt }
       notice.value = UI.quote.approval.created
     }
-    emit('changed')
   } finally {
     busy.value = false
+    await settle(id)
   }
 }
 
-// 링크 다시 보내기: 이전 링크를 막고 새 토큰을 받는다(문서·기한은 그대로)
+// 링크 다시 보내기: 이전 링크를 막고 새 토큰을 받는다(문서·기한은 그대로). 실패하면 이전 링크는 더 믿지 않는다.
 async function resend(): Promise<void> {
-  if (busy.value || !window.confirm(UI.quote.approval.confirmResend)) return
+  if (locked.value || !window.confirm(UI.quote.approval.confirmResend)) return
   const id = props.quoteId
   busy.value = true
   notice.value = ''
@@ -113,17 +126,19 @@ async function resend(): Promise<void> {
     if (id !== props.quoteId) return
     link.value = r
     notice.value = UI.quote.approval.reissued
-    await refresh()
   } catch (e) {
-    if (id === props.quoteId) notice.value = errorText(e)
+    if (id !== props.quoteId) return
+    link.value = null
+    notice.value = errorText(e)
   } finally {
     busy.value = false
+    await settle(id)
   }
 }
 
 // 초안으로 되돌리기: 취소(대기 중 링크 막기)와 수정 시작(고객 수정 요청 뒤)에 쓴다. 확인 문구가 null이면 묻지 않는다.
 async function returnToDraft(question: string | null): Promise<void> {
-  if (busy.value || (question !== null && !window.confirm(question))) return
+  if (locked.value || (question !== null && !window.confirm(question))) return
   const id = props.quoteId
   busy.value = true
   notice.value = ''
@@ -132,11 +147,14 @@ async function returnToDraft(question: string | null): Promise<void> {
     if (id !== props.quoteId) return
     link.value = null
     notice.value = UI.quote.approval.cancelled
-    emit('changed')
   } catch (e) {
-    if (id === props.quoteId) notice.value = errorText(e)
+    // 취소가 서버에서 적용됐을 수도 있다. 링크 상자는 비우고, 아래 settle이 상태를 다시 읽는다.
+    if (id !== props.quoteId) return
+    link.value = null
+    notice.value = errorText(e)
   } finally {
     busy.value = false
+    await settle(id)
   }
 }
 
@@ -182,7 +200,7 @@ defineExpose({ create })
           v-if="canSign"
           type="button"
           class="secondary"
-          :disabled="busy"
+          :disabled="locked"
           @click="resend"
         >
           {{ UI.quote.approval.resend }}
@@ -191,7 +209,7 @@ defineExpose({ create })
           v-if="canWrite"
           type="button"
           class="secondary"
-          :disabled="busy"
+          :disabled="locked"
           @click="returnToDraft(UI.quote.approval.confirmCancel)"
         >
           {{ UI.quote.approval.cancel }}
@@ -213,7 +231,7 @@ defineExpose({ create })
         <button
           type="button"
           class="secondary"
-          :disabled="busy"
+          :disabled="locked"
           @click="returnToDraft(UI.quote.approval.confirmCancel)"
         >
           {{ UI.quote.approval.reedit }}
@@ -240,7 +258,7 @@ defineExpose({ create })
         <button
           type="button"
           class="secondary"
-          :disabled="busy"
+          :disabled="locked"
           @click="returnToDraft(null)"
         >
           {{ UI.quote.approval.resume }}

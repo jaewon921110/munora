@@ -14,6 +14,8 @@ const props = defineProps<{
   customer: boolean
   signNote: string
   problem: Problem | null
+  // 승인 링크를 만드는 중이면 참. 두 번 눌러 링크가 두 개 생기지 않게 막는다.
+  approving?: boolean
 }>()
 const emit = defineEmits<{
   problem: []
@@ -208,7 +210,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
         v-if="!customer"
         type="button"
         class="secondary approve"
-        :disabled="signNote !== ''"
+        :disabled="signNote !== '' || props.approving === true"
         :aria-describedby="signNote !== '' ? `${uid}-sign` : undefined"
         @click="emit('approve')"
       >

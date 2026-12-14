@@ -284,6 +284,19 @@ describe('useQuoteEditor 자동 저장', () => {
     expect(h.calls.filter((c) => c.table === 'quote_costs')).toHaveLength(1)
   })
 
+  it('update 0행이고 서버에 저장된 입력이 우리 저장과 다르면 conflict(다른 사람이 먼저 고침)', async () => {
+    const store = await openQuote()
+    // 다른 탭이 서버에 다른 할인율을 저장해 두었다
+    dbInput = { ...dbInput, discountPct: 5 }
+    h.respond = (call) => (call.table === 'quotes' && has(call, 'update') ? { data: [], error: null } : defaultRespond(call))
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    expect(await store.flush()).toBe(false)
+    expect(store.state).toBe('conflict')
+    expect(store.error).toBe(ERROR_MESSAGES.conflict)
+  })
+
   it('직접 입력 원가가 있는 저장: update의 input에 cost 키 없음, 그 뒤 quote_costs 쓰기의 custom이 [5000]', async () => {
     const store = await openQuote()
     store.change((i, c) => {

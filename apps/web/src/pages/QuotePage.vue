@@ -187,19 +187,34 @@ async function goSign(): Promise<void> {
   void router.push({ name: 'quote-sign', params: { id: quoteId.value } })
 }
 
-// 승인 링크 만들기: 저장을 먼저 보내고, 지금 화면의 합계로 만든다. 토큰은 패널이 받아 이 화면에서만 보여 준다.
-async function requestApproval(): Promise<void> {
-  if (signNote.value !== '' || customer.value) return
-  if (!(await store.flush())) return
-  const q = store.quote
-  const total = store.view?.total?.total
-  if (q === null || total === undefined) return
-  await approvalPanel.value?.create({ version: q.version, total })
+// 승인 관련 작업 한 번에 하나만. 저장→만들기→다시 읽기 전체를 막는다(두 번 눌러 링크가 두 개 생기지 않게).
+const approvalBusy = ref(false)
+async function withApprovalBusy(task: () => Promise<void>): Promise<void> {
+  if (approvalBusy.value) return
+  approvalBusy.value = true
+  try {
+    await task()
+  } finally {
+    approvalBusy.value = false
+  }
 }
 
-// 승인 상태가 바뀌면 견적을 다시 읽는다(잠금·버전·합계 반영)
-async function onApprovalChanged(): Promise<void> {
-  await store.load(quoteId.value)
+// 승인 링크 만들기: 저장을 먼저 보내고, 지금 화면의 합계로 만든다. 토큰은 패널이 받아 이 화면에서만 보여 준다.
+function requestApproval(): Promise<void> {
+  return withApprovalBusy(async () => {
+    if (signNote.value !== '' || customer.value) return
+    if (!(await store.flush())) return
+    const q = store.quote
+    const total = store.view?.total?.total
+    if (q === null || total === undefined) return
+    await approvalPanel.value?.create({ version: q.version, total })
+    await store.load(quoteId.value)
+  })
+}
+
+// 패널이 상태를 바꾼 뒤 견적을 다시 읽는다(잠금·버전·합계 반영). 만들기 중이면 requestApproval이 다시 읽는다.
+function onApprovalChanged(): Promise<void> {
+  return withApprovalBusy(() => store.load(quoteId.value))
 }
 
 // 새 가격표로 다시 계산한다. 금액이 바뀐 문 번호를 기억해 표시한다.
@@ -542,6 +557,7 @@ onBeforeUnmount(() => {
       :customer-phone="store.consult?.customerPhone ?? ''"
       :can-sign="canSign"
       :can-write="canWrite"
+      :pending="approvalBusy"
       @changed="onApprovalChanged"
     />
 
@@ -633,6 +649,7 @@ onBeforeUnmount(() => {
             :problem="problem"
             @problem="goProblem"
             @sign="goSign"
+            :approving="approvalBusy"
             @approve="requestApproval"
           />
         </div>
