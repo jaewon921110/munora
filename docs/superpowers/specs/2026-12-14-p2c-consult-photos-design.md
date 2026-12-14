@@ -93,6 +93,20 @@
 
 **이어 올리기의 범위**: 화면이 열려 있는 동안. 줄인 사진은 6MB보다 작아 한 조각이므로, 중간에 끊겼을 때 서버가 받은 바이트부터 이어지는지는 **구현 첫 작업에서 로컬로 재고 기록한다.** 어느 쪽이든 사용자에게 보장하는 것은 "자동으로 다시 시도해 연결이 돌아오면 끝난다"이다.
 
+**실측 결과 (작업 1, 로컬 Supabase, storage-api v1.100.1, 1MB 파일, 인증 사용자 기준)**
+
+- 생성 `POST /storage/v1/upload/resumable`: 머리글 `Tus-Resumable: 1.0.0`, `Upload-Length`, `Upload-Metadata`(bucketName·objectName·contentType·cacheControl을 base64로). `Authorization: Bearer <사용자 토큰>`만 있으면 **201**, `Location`은 절대 주소. `apikey`를 더해도 201. `apikey`만 있고 사용자 토큰이 없으면 403(`new row violates row-level security policy`). 인증 머리글이 없으면 HTTP 400 JSON(`Invalid Compact JWS`).
+- `HEAD`(Location, `Authorization`만): **200**, `Upload-Offset`, `Upload-Length`. `PATCH`(`Upload-Offset`, `Content-Type: application/offset+octet-stream`, `Authorization`만): **204**, 끝나면 `Upload-Offset`이 전체 길이.
+- **이어받기(raw)**: 1MB 중 300KB를 보내는 `PATCH` 도중 연결을 끊으면 `HEAD`의 `Upload-Offset`은 **0**이다. 끊긴 요청의 바이트는 버려진다. 0부터 다시 `PATCH`하면 204로 끝나고 내려받기도 1MB로 확인됐다.
+- **이어받기(tus-js-client, 조각 256KB)**: 300KB를 넘긴 뒤 `abort()`하면 `HEAD` 결과 `Upload-Offset`은 **524288**(완료된 조각 2개는 보존). 재시작 뒤 첫 진행값도 524288이라 이어서 올라간다. 조각 단위로 완료된 `PATCH`만 남는다.
+- tus-js-client 기본 조각(6MB)으로 올리기는 성공.
+- **"이미 있음"(TUS)**: 완료된 같은 `objectName`이 있으면 **생성 `POST`가 409**(본문 `The resource already exists`, `PATCH` 전에 거부). tus-js-client 오류 문구에 `response code: 409`가 들어가고 `originalResponse` 상태는 409. 미완료 같은 이름이 있으면 새 생성 `POST`는 201(덮어쓰기가 아니라 새 업로드 주소).
+- **"이미 있음"(표준 올리기, `upsert` 꺼짐)**: 응답은 HTTP 400, 본문 JSON `{"statusCode":"409","error":"Duplicate","message":"The resource already exists","code":"KeyAlreadyExists"}`. supabase-js는 `StorageApiError`로 `message`가 `The resource already exists`, `status` 400, `statusCode` `"409"`. **판정은 HTTP 상태가 아니라 `statusCode` 문자열 `"409"`로 한다.**
+- **권한 없음**(정책 없음): TUS 생성 `POST`는 403, 본문 `new row violates row-level security policy`(tus-js-client 오류는 `response code: 403`, `originalResponse` 상태 403). 생성은 됐는데 삽입 권한이 사라진 뒤의 최종 `PATCH`도 같은 403 본문으로 거부된다. 표준 올리기는 HTTP 400, 본문 JSON `{"statusCode":"403","error":"Unauthorized","message":"new row violates row-level security policy","code":"AccessDenied"}`. supabase-js는 `StorageApiError`, `message` 같은 문구, `status` 400, `statusCode` `"403"`, `code` `"AccessDenied"`.
+- supabase-js 표준 올리기가 보내는 머리글 이름: `apikey`, `authorization`, `x-client-info`, `x-supabase-api-version`, `content-type`, `x-upsert`(upsert가 꺼져 있어도 `false`로 보냄). TUS 경로는 `Authorization`만 있으면 된다.
+- 로컬 실행 메모: 설정된 Supabase CLI 3.5.0의 PostgREST 이미지 태그 `v17.1`은 레지스트리에 없어 `supabase start`가 실패했다. 이미 받아 둔 `v16.6`을 같은 이름으로 태그해 우회했다(로컬 전용).
+- 측정 범위: Node에서 실행한 tus-js-client이므로 브라우저의 XHR·CORS·저장소 이어받기(fingerprint)는 재지 않았다. 권한 없음 시험은 정책을 지워 만들었고 실제 상담 권한 함수는 쓰지 않았다.
+
 올리기 대기열은 상담 화면 밖(store)에 둔다. 앱 안에서 다른 화면으로 가도 계속 올라가고, 탭을 닫거나 새로고침하려 하면 경고한다. 로그아웃하면 대기열을 비운다.
 
 ### 5.4 화면 (상담 상세, 견적안 아래 "사진" 영역)
