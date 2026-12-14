@@ -70,7 +70,7 @@
 - 트리거: `pull_request`, `main`에 대한 `push`. 권한은 `contents: read`만 쓴다.
 - `web` 작업: 설치 → `pnpm verify`(lint, typecheck, test, check:keys) → `pnpm -F @munora/web build`.
 - `db` 작업: 설치 → `pnpm exec supabase start` → `pnpm db:reset` → `pnpm db:test`. Supabase CLI는 devDependency(3.5.0)를 그대로 쓴다.
-- `edge` 작업: 설치 → `supabase start` → `pnpm db:reset` → `supabase functions serve sign-quote`를 백그라운드로 띄우고 401이 돌아올 때까지 최대 60초 기다린 뒤 `pnpm test:edge`. 서버 키는 로컬 스택의 `supabase status -o env`에서 같은 step의 셸 변수로만 넘기며, GitHub 비밀값은 요구하지 않는다.
+- `edge (sign-quote + e2e)` 작업: 설치 → `supabase start` → `pnpm db:reset` → `supabase functions serve sign-quote`를 백그라운드로 띄우고 401이 돌아올 때까지 최대 60초 기다린 뒤 `pnpm test:edge` → 같은 step에서 Playwright 브라우저 설치 → `pnpm test:e2e`. 서버 키는 로컬 스택의 `supabase status -o env`에서 같은 step의 셸 변수로만 넘기며, GitHub 비밀값은 요구하지 않는다. 실패하면 `playwright-report/`와 `test-results/`를 3일 보존으로 올린다.
 - Node는 CI에서 `22`(현재 22 라인의 최신)를 쓴다. 로컬은 Node 22가 필요하고(`package.json` engines `>=22`), 22.22 이상을 권장한다. 22.17에서도 설치는 되지만 일부 babel 패키지가 엔진 경고를 낸다.
 - 의존성 설치 스크립트는 `pnpm-workspace.yaml`의 `allowBuilds`에서 `esbuild: false`로 막았다. 그래서 `pnpm install --frozen-lockfile`이 `ERR_PNPM_IGNORED_BUILDS` 없이 끝난다.
 - 병합 조건: `web`, `db`, `edge` 세 작업이 모두 통과해야 한다.
@@ -98,3 +98,21 @@
 | 날짜 | 대상 | 함수 | 확인 |
 |---|---|---|---|
 | 2026-12-09 | 스테이징 `munora` | `sign-quote` (`main` b34df9a) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글. 로그인한 사용자의 서명(200)은 p2a-4 화면에서 확인 예정 |
+
+## 9. E2E 시험 (로컬 실행 절차)
+
+시험 파일은 `e2e/quote-sign.e2e.ts`다. 로그인부터 서명본까지 한 번에 본다. 웹은 시험이 돌 때마다 `vite build` 후 `vite preview`로 `127.0.0.1:5173`에 띄운다. 기존 서버는 재사용하지 않는다. 5173이 쓰이면 실패한다.
+
+1. 로컬 스택을 띄운다(이미 떠 있으면 생략): `pnpm db:start`, `pnpm db:reset`
+2. Edge 함수를 별도 터미널에서 띄워 둔다: `pnpm exec supabase functions serve sign-quote`
+3. 같은 셸에서 `supabase status -o env`의 값을 아래 이름의 환경 변수로 넘긴다(값은 출력하지 않는다)
+   - `E2E_SUPABASE_URL` ← `API_URL`
+   - `E2E_PUBLISHABLE_KEY` ← `PUBLISHABLE_KEY`
+   - `E2E_SECRET_KEY` ← `SECRET_KEY`
+4. `pnpm test:e2e`
+
+- 세 변수 중 하나라도 비었거나 `E2E_SUPABASE_URL`의 호스트가 `127.0.0.1`·`localhost`가 아니면 건너뛰지 않고 실패한다.
+- 서버 키는 시험 준비(사용자·업체 생성)에서만 쓴다. 브라우저, 파일, 로그, trace에 넘기지 않는다.
+- 로컬에는 설치된 Google Chrome을 쓴다(`channel: 'chrome'`). Playwright 브라우저를 따로 내려받지 않는다. CI만 `playwright install chromium`을 한다.
+- 실행 뒤 시험 데이터(업체·상담·견적·서명본)가 로컬 DB에 남는다. 서명본은 삭제할 수 없으므로 `pnpm test:e2e`나 `pnpm test:edge`를 돌린 뒤에는 `pnpm db:reset`을 하고 나서 `pnpm db:test`를 돌린다.
+- 실패 산출물은 `playwright-report/`, `test-results/`에 생기며 git 무시 대상이다.

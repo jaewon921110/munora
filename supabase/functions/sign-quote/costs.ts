@@ -53,8 +53,10 @@ export function splitResult(
     })),
     extras: result.extras.map((l: LineItem) => l.cost),
   }
+  // 서명본에는 원가 추정 경고를 남기지 않는다(원가 추정 여부는 내부 정보다). 원본 result는 그대로다.
+  const shown = { ...result, warnings: result.warnings.filter((w) => w.code !== 'cost_estimated') }
   return {
-    snapshot: { input: stripCost(input), result: stripCost(result) },
+    snapshot: { input: stripCost(input), result: stripCost(shown) },
     costs,
   }
 }
