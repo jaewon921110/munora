@@ -6,8 +6,10 @@ import {
   latestOnly,
   memoDirty,
   memoDirtyFor,
+  canEditMemo,
   pendingControls,
   photoErrorText,
+  removesDayMemo,
   resignOnce,
   todayIn,
   unsignedBroken,
@@ -85,6 +87,19 @@ describe('사진 화면 계산', () => {
     const days = [{ day: '2026-12-10', note: null, photos: [], pending: [] }]
     expect(memoDirtyFor('2026-12-14', 'meemo', days)).toBe(false)
     expect(memoDirtyFor('2026-12-10', 'meemo', days)).toBe(true)
+  })
+
+  it('메모는 저장된 사진이 있는 날짜에만 쓴다', () => {
+    expect(canEditMemo(0, true)).toBe(false)
+    expect(canEditMemo(2, true)).toBe(true)
+    expect(canEditMemo(2, false)).toBe(false)
+  })
+
+  it('마지막 사진을 지우면 저장된 메모나 고치던 글도 함께 사라진다', () => {
+    expect(removesDayMemo(1, true, false)).toBe(true)
+    expect(removesDayMemo(1, false, true)).toBe(true)
+    expect(removesDayMemo(1, false, false)).toBe(false)
+    expect(removesDayMemo(2, true, true)).toBe(false)
   })
 
   it('읽기 전용이면 다시 시도는 빼고 취소는 항상 남긴다', () => {

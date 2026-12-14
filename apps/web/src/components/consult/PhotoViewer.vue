@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { Photo } from '../../lib/photos'
-import { dayTitle, photoErrorText, timeLabel } from '../../lib/photoView'
+import { dayTitle, photoErrorText, removesDayMemo, timeLabel } from '../../lib/photoView'
 import { UI } from '../../messages'
 import { useConsults } from '../../stores/consults'
 import { useConsultPhotos } from '../../stores/consultPhotos'
@@ -20,6 +20,8 @@ const props = defineProps<{
   items: ViewerItem[]
   openId: string
   canWrite: boolean
+  // 저장하지 않은 메모 변경이 있는 날짜(없으면 null)
+  dirtyDay: string | null
 }>()
 const emit = defineEmits<{
   close: []
@@ -47,7 +49,9 @@ const uploader = computed(() => {
 })
 
 // 이 사진을 지우면 날짜 메모도 같이 지워지는지(그날의 마지막 사진이고 메모가 있을 때)
-const removesNote = computed(() => cur.value !== null && cur.value.dayCount === 1 && cur.value.dayHasNote)
+const removesNote = computed(
+  () => cur.value !== null && removesDayMemo(cur.value.dayCount, cur.value.dayHasNote, props.dirtyDay === cur.value.day),
+)
 
 onMounted(() => {
   // 연 사진이 이미 목록에 없으면 빈 창을 열지 않고 바로 닫는다(닫기 버튼도 없으니)

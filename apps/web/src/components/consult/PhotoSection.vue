@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { fitWithin } from '../../lib/photoImage'
 import type { Photo } from '../../lib/photos'
-import { dayTitle, memoDirty, memoDirtyFor, photoErrorText, pendingControls } from '../../lib/photoView'
+import { canEditMemo, dayTitle, memoDirty, memoDirtyFor, pendingControls, photoErrorText } from '../../lib/photoView'
 import { UI } from '../../messages'
 import { useConsultPhotos } from '../../stores/consultPhotos'
 import { usePhotoUploads } from '../../stores/photoUploads'
@@ -29,19 +29,18 @@ const memoEl = ref<HTMLTextAreaElement | null>(null)
 
 // 적던 글이 저장본과 다르면 참. 상담 화면이 나가기 전에 이 값을 본다.
 const dirty = computed(() => editingDay.value !== null && memoDirtyFor(editingDay.value, draft.value, store.days))
+// 저장하지 않은 변경이 있는 날짜(크게 보기에서 마지막 사진을 지울 때 경고에 쓴다)
+const dirtyDay = computed(() => (dirty.value ? editingDay.value : null))
 defineExpose({ dirty })
 
-// 편집 중인 날짜가 사라졌거나(마지막 사진과 메모가 지워짐) 읽기 전용이 되면 편집기를 닫는다
+// 편집 중인 날짜에 저장된 사진이 없어졌으면(지워짐, 사진 없는 날짜) 편집기를 닫는다.
+// 읽기 전용이 되어도 닫지 않는다: 적은 글은 남기고 저장만 막는다.
 watch(
   () => store.days,
   () => {
-    if (editingDay.value !== null && !store.days.some((d) => d.day === editingDay.value)) cancelEdit()
-  },
-)
-watch(
-  () => props.canWrite,
-  (writable) => {
-    if (!writable) cancelEdit()
+    if (editingDay.value === null) return
+    const view = store.days.find((d) => d.day === editingDay.value)
+    if (view === undefined || view.photos.length === 0) cancelEdit()
   },
 )
 
@@ -158,6 +157,7 @@ async function saveNote(day: string): Promise<void> {
     cancelEdit()
     return
   }
+  if (!props.canWrite) return
   saving.value = true
   conflict.value = false
   noteError.value = ''
@@ -313,10 +313,12 @@ onUnmounted(() => {
             v-model="draft"
             class="memo-input"
             maxlength="500"
+            :readonly="!canWrite"
             :disabled="saving"
           />
           <div class="memo-actions">
             <button
+              v-if="canWrite"
               type="submit"
               class="primary inline"
               :disabled="saving"
@@ -342,7 +344,7 @@ onUnmounted(() => {
             {{ view.note.memo }}
           </p>
           <button
-            v-if="canWrite"
+            v-if="canEditMemo(view.photos.length, canWrite)"
             type="button"
             class="secondary inline"
             @click="startEdit(view.day, view.note?.memo ?? '')"
@@ -437,6 +439,7 @@ onUnmounted(() => {
       :items="viewerItems"
       :open-id="viewing.id"
       :can-write="canWrite"
+      :dirty-day="dirtyDay"
       @close="onViewerClose"
     />
   </section>

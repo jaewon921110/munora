@@ -62,6 +62,16 @@ export function memoDirtyFor(day: string, draft: string, days: Pick<DayView, 'da
   return view === undefined ? false : memoDirty(draft, view.note)
 }
 
+// 메모는 저장된 사진이 있는 날짜에만 쓴다(사진이 없으면 DB가 메모 넣기를 거부한다). 쓰기 권한도 있어야 한다.
+export function canEditMemo(photoCount: number, canWrite: boolean): boolean {
+  return canWrite && photoCount > 0
+}
+
+// 지우는 사진이 그날의 마지막 사진이면 저장된 메모나 고치던 글(저장 안 된 변경)도 함께 사라진다
+export function removesDayMemo(photoCount: number, hasNote: boolean, dirtyDraft: boolean): boolean {
+  return photoCount === 1 && (hasNote || dirtyDraft)
+}
+
 // 서명 주소를 받지 못한 경로(목록에 없거나 주소가 빠진 것). 그림이 영영 안 뜨므로 못 불러온 것으로 둔다.
 export function unsignedBroken(paths: string[], signed: Map<string, string>): Set<string> {
   return new Set(paths.filter((p) => !signed.has(p)))
