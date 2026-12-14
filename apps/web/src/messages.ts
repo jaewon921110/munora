@@ -31,6 +31,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   // 상담·견적 (서버 RPC 원문 메시지 또는 화면이 직접 쓰는 키)
   conflict: '다른 사람이 먼저 고쳤습니다. 새로 불러와 주세요.',
   consult_closed: '종료된 상담입니다. 재개한 뒤 다시 시도해 주세요.',
+  photo_limit: '상담 1건에 사진은 100장까지입니다.',
+  unsupported_image: '올릴 수 없는 형식입니다.',
   quote_signed: '서명된 견적은 고칠 수 없습니다.',
   expired: '승인 기간이 지났습니다.',
   quote_locked: '승인 요청 중인 견적은 고칠 수 없습니다.',
