@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { NETWORK_ERROR } from '../messages'
-import { dayTitle, dayViews, latestOnly, memoDirty, photoErrorText, resignOnce, todayIn } from './photoView'
+import {
+  dayTitle,
+  dayViews,
+  latestOnly,
+  memoDirty,
+  memoDirtyFor,
+  pendingControls,
+  photoErrorText,
+  resignOnce,
+  todayIn,
+  unsignedBroken,
+} from './photoView'
 import type { DayGroup } from './photos'
 
 describe('사진 화면 계산', () => {
@@ -63,5 +74,25 @@ describe('사진 화면 계산', () => {
 
   it('연결 끊김은 네트워크 안내로 보인다', () => {
     expect(photoErrorText({ code: 'network' })).toBe(NETWORK_ERROR)
+  })
+
+  it('서명 주소를 못 받은 경로는 못 불러온 것으로 본다', () => {
+    const signed = new Map([['a.thumb.jpg', 'https://x/a']])
+    expect([...unsignedBroken(['a.thumb.jpg', 'b.thumb.jpg'], signed)]).toEqual(['b.thumb.jpg'])
+  })
+
+  it('사라진 날짜의 편집 글은 변경으로 세지 않는다', () => {
+    const days = [{ day: '2026-12-10', note: null, photos: [], pending: [] }]
+    expect(memoDirtyFor('2026-12-14', 'meemo', days)).toBe(false)
+    expect(memoDirtyFor('2026-12-10', 'meemo', days)).toBe(true)
+  })
+
+  it('읽기 전용이면 다시 시도는 빼고 취소는 항상 남긴다', () => {
+    const failed = { id: 'x', consultId: 'c', status: 'failed' as const, progress: 0, error: '', retryable: true }
+    const waiting = { ...failed, status: 'waiting' as const }
+    expect(pendingControls(failed, true)).toEqual({ retry: true, cancel: true })
+    expect(pendingControls(failed, false)).toEqual({ retry: false, cancel: true })
+    expect(pendingControls(waiting, false)).toEqual({ retry: false, cancel: true })
+    expect(pendingControls({ ...failed, retryable: false }, true)).toEqual({ retry: false, cancel: true })
   })
 })

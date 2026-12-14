@@ -1,0 +1,67 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const h = vi.hoisted(() => ({
+  list: vi.fn(),
+  sign: vi.fn(),
+  del: vi.fn(),
+  save: vi.fn(),
+}))
+
+vi.mock('../lib/supabase', () => ({
+  supabase: {
+    auth: {},
+    rpc: vi.fn(),
+    from: vi.fn(() => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+    })),
+  },
+}))
+
+vi.mock('../lib/photos', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/photos')>()
+  return {
+    ...actual,
+    listPhotos: (id: string) => h.list(id),
+    signedUrls: (paths: string[]) => h.sign(paths),
+    deletePhoto: (...args: unknown[]) => h.del(...args),
+    saveDayNote: (...args: unknown[]) => h.save(...args),
+  }
+})
+
+import { useConsultPhotos } from './consultPhotos'
+import { useSession } from './session'
+
+const photo = (id: string) => ({ id, day: '2026-12-14', width: 10, height: 10, createdBy: 'u', createdAt: '2026-12-14T01:00:00Z' })
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  useSession()
+  h.list.mockReset()
+  h.sign.mockReset()
+  h.del.mockReset()
+  h.save.mockReset()
+})
+
+describe('상담 사진 스토어', () => {
+  it('서명 주소를 못 받은 썸네일은 못 불러온 것으로 둔다', async () => {
+    h.list.mockResolvedValue({ photos: [photo('p1'), photo('p2')], notes: [] })
+    // p2만 주소를 받지 못한다
+    h.sign.mockImplementation(async (paths: string[]) => new Map(paths.filter((p) => p.includes('/p1.')).map((p) => [p, 'https://x'])))
+    const store = useConsultPhotos()
+    await store.open('c1', 't1')
+    expect(store.isBroken(store.pathOf('p2', true))).toBe(true)
+    expect(store.isBroken(store.pathOf('p1', true))).toBe(false)
+  })
+
+  it('삭제가 되었으면 다시 읽기가 실패해도 그 사진을 목록에서 뺀다', async () => {
+    h.list.mockResolvedValueOnce({ photos: [photo('p1'), photo('p2')], notes: [] })
+    h.sign.mockResolvedValue(new Map())
+    const store = useConsultPhotos()
+    await store.open('c1', 't1')
+    h.del.mockResolvedValue(undefined)
+    h.list.mockRejectedValueOnce(new Error('network'))
+    await store.remove('p1')
+    expect(store.photos.map((p) => p.id)).toEqual(['p2'])
+  })
+})

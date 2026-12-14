@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { fitWithin } from '../../lib/photoImage'
 import type { Photo } from '../../lib/photos'
-import { dayTitle, memoDirty, photoErrorText } from '../../lib/photoView'
+import { dayTitle, memoDirty, memoDirtyFor, photoErrorText, pendingControls } from '../../lib/photoView'
 import { UI } from '../../messages'
 import { useConsultPhotos } from '../../stores/consultPhotos'
 import { usePhotoUploads } from '../../stores/photoUploads'
@@ -28,12 +28,22 @@ const noteError = ref('')
 const memoEl = ref<HTMLTextAreaElement | null>(null)
 
 // 적던 글이 저장본과 다르면 참. 상담 화면이 나가기 전에 이 값을 본다.
-const dirty = computed(() => {
-  if (editingDay.value === null) return false
-  const view = store.days.find((d) => d.day === editingDay.value)
-  return memoDirty(draft.value, view?.note ?? null)
-})
+const dirty = computed(() => editingDay.value !== null && memoDirtyFor(editingDay.value, draft.value, store.days))
 defineExpose({ dirty })
+
+// 편집 중인 날짜가 사라졌거나(마지막 사진과 메모가 지워짐) 읽기 전용이 되면 편집기를 닫는다
+watch(
+  () => store.days,
+  () => {
+    if (editingDay.value !== null && !store.days.some((d) => d.day === editingDay.value)) cancelEdit()
+  },
+)
+watch(
+  () => props.canWrite,
+  (writable) => {
+    if (!writable) cancelEdit()
+  },
+)
 
 // 올리는 중·실패 개수가 바뀔 때만 읽히는 안내
 const announce = computed(() => {
@@ -223,7 +233,6 @@ onUnmounted(() => {
     </div>
 
     <p
-      v-if="announce"
       class="announce"
       aria-live="polite"
     >
@@ -400,12 +409,9 @@ onUnmounted(() => {
               class="tile-note"
             >{{ UI.photos.waiting }}</span>
           </div>
-          <div
-            v-if="item.status === 'failed'"
-            class="pending-actions"
-          >
+          <div class="pending-actions">
             <button
-              v-if="item.retryable"
+              v-if="pendingControls(item, canWrite).retry"
               type="button"
               class="secondary inline"
               :aria-label="UI.photos.retryLabel(pendingNumber(view.photos.length, j))"
@@ -504,7 +510,8 @@ h2 {
   color: #4a5568;
 }
 
-.announce {
+/* 안내 칸은 항상 있고 글이 있을 때만 간격을 준다(빈 칸이 빈 틈으로 보이지 않게) */
+.announce:not(:empty) {
   margin-bottom: 8px;
 }
 

@@ -50,6 +50,11 @@ const uploader = computed(() => {
 const removesNote = computed(() => cur.value !== null && cur.value.dayCount === 1 && cur.value.dayHasNote)
 
 onMounted(() => {
+  // 연 사진이 이미 목록에 없으면 빈 창을 열지 않고 바로 닫는다(닫기 버튼도 없으니)
+  if (index.value < 0) {
+    emit('close')
+    return
+  }
   dlg.value?.showModal()
   closeBtn.value?.focus()
 })

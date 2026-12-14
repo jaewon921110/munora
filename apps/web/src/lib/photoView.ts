@@ -56,6 +56,22 @@ export function dayViews(groups: DayGroup[], pending: PendingItem[], consultId: 
   return views.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))
 }
 
+// 편집 중인 날짜가 목록에 없으면(마지막 사진과 메모가 지워짐) 변경이 없다고 본다
+export function memoDirtyFor(day: string, draft: string, days: Pick<DayView, 'day' | 'note'>[]): boolean {
+  const view = days.find((d) => d.day === day)
+  return view === undefined ? false : memoDirty(draft, view.note)
+}
+
+// 서명 주소를 받지 못한 경로(목록에 없거나 주소가 빠진 것). 그림이 영영 안 뜨므로 못 불러온 것으로 둔다.
+export function unsignedBroken(paths: string[], signed: Map<string, string>): Set<string> {
+  return new Set(paths.filter((p) => !signed.has(p)))
+}
+
+// 올리는 중·실패 항목의 버튼. 취소는 언제나 보인다(읽기 전용이어도 올리기를 멈추고 목록에서 뺄 수 있어야 한다).
+export function pendingControls(item: PendingItem, canWrite: boolean): { retry: boolean; cancel: boolean } {
+  return { retry: canWrite && item.status === 'failed' && item.retryable, cancel: true }
+}
+
 // 늦게 온 응답이 새 응답을 덮지 못하게 한다. next()로 번호를 받고, 받은 번호가 아직 가장 최근인지 본다.
 export function latestOnly() {
   let seq = 0

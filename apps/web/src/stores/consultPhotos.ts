@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { deletePhoto, groupByDay, listPhotos, PhotoError, photoPath, saveDayNote, signedUrls, type DayNote, type Photo } from '../lib/photos'
-import { dayViews, latestOnly, photoErrorText, resignOnce, todayIn } from '../lib/photoView'
+import { dayViews, latestOnly, photoErrorText, resignOnce, todayIn, unsignedBroken } from '../lib/photoView'
 import { supabase } from '../lib/supabase'
 import { usePhotoUploads } from './photoUploads'
 
@@ -58,12 +58,14 @@ export const useConsultPhotos = defineStore('consultPhotos', () => {
     error.value = ''
     try {
       const listed = await listPhotos(id)
-      const signed = await signedUrls(listed.photos.map((p) => photoPath(tenant, id, p.id, true)))
+      const thumbs = listed.photos.map((p) => photoPath(tenant, id, p.id, true))
+      const signed = await signedUrls(thumbs)
       if (!latest.current(token) || consultId.value !== id) return
       photos.value = listed.photos
       notes.value = listed.notes
       setUrls(signed)
-      broken.value = new Set()
+      // 주소를 못 받은 썸네일은 그림 오류가 나지 않으므로 여기서 못 불러온 것으로 둔다
+      broken.value = unsignedBroken(thumbs, signed)
       resign.reset()
     } catch (e) {
       if (latest.current(token)) error.value = photoErrorText(e)
@@ -159,7 +161,14 @@ export const useConsultPhotos = defineStore('consultPhotos', () => {
     const tenant = tenantId.value
     if (id === null || tenant === null) throw new PhotoError('not_found', false)
     await deletePhoto(tenant, id, photoId)
-    if (consultId.value === id) await load()
+    if (consultId.value !== id) return
+    // 지운 사진은 바로 목록에서 뺀다. 뒤의 다시 읽기가 실패해도 화면에 남지 않게 한다.
+    const day = photos.value.find((p) => p.id === photoId)?.day
+    photos.value = photos.value.filter((p) => p.id !== photoId)
+    if (day !== undefined && !photos.value.some((p) => p.day === day)) {
+      notes.value = notes.value.filter((n) => n.day !== day)
+    }
+    await load()
   }
 
   return {
