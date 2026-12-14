@@ -6,7 +6,7 @@ import { UI } from '../../messages'
 // 서명 패드. 획은 패드 크기에 대한 0~1 좌표로 보관하고, 크기가 바뀌면 같은 획을 다시 그린다(회전·창 크기 변경).
 // 포인터는 한 번에 하나만 받는다. 펜·손가락 모두 같은 경로이고, 스크롤은 touch-action으로 막는다.
 // 내보내기는 흰 바탕 캔버스(가로 600, 패드 비율의 높이)에 다시 그린 PNG라서 기기 해상도와 무관하다.
-const props = defineProps<{ disabled: boolean }>()
+const props = defineProps<{ disabled: boolean; label?: string }>()
 const emit = defineEmits<{ change: [signed: boolean] }>()
 
 const SCREEN_LINE = 2.5
@@ -152,7 +152,7 @@ defineExpose({ toPng, undo, clear })
     ref="canvas"
     class="pad"
     role="img"
-    :aria-label="UI.quote.sign.pad"
+    :aria-label="label ?? UI.quote.sign.pad"
     @pointerdown="onDown"
     @pointermove="onMove"
     @pointerup="onUp"

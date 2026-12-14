@@ -3,9 +3,9 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import DocFrame from '../components/quote/DocFrame.vue'
 import SignaturePad from '../components/quote/SignaturePad.vue'
-import { approveApproval, readToken, reviseApproval, viewApproval, type ActionResult, type ViewResult } from '../lib/approval'
-import { kstStamp, type SignError } from '../lib/signing'
-import { DEFAULT_ERROR, ERROR_MESSAGES, UI } from '../messages'
+import { approvalErrorText, approveApproval, readToken, reviseApproval, viewApproval, type ActionResult, type ViewResult } from '../lib/approval'
+import { kstStamp } from '../lib/signing'
+import { UI } from '../messages'
 
 // 서명 PNG는 서버가 273,090자 이하만 받는다
 const PNG_MAX = 273090
@@ -60,13 +60,8 @@ const statusText = computed(() => {
 const alertText = computed(() => {
   if (actionError.value !== '') return actionError.value
   const s = screen.value
-  return s?.state === 'error' ? textFor(s.code) : ''
+  return s?.state === 'error' ? approvalErrorText(s.code) : ''
 })
-
-function textFor(code: SignError): string {
-  if (code === 'network') return UI.approve.offline
-  return ERROR_MESSAGES[code] ?? DEFAULT_ERROR
-}
 
 // 승인 버튼이 꺼진 이유 한 줄
 const reason = computed(() => {
@@ -111,7 +106,7 @@ function applyResult(result: ActionResult, target: 'approved' | 'revision'): voi
     screen.value = { state: result.state }
     return
   }
-  actionError.value = textFor(result.code)
+  actionError.value = approvalErrorText(result.code)
 }
 
 async function approve(): Promise<void> {
@@ -236,6 +231,7 @@ watch(
             <div class="pad-frame">
               <SignaturePad
                 ref="pad"
+                :label="UI.approve.pad"
                 :disabled="busy"
                 @change="onPad"
               />

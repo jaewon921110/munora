@@ -1,4 +1,4 @@
-import { UI, messageFor } from '../messages'
+import { DEFAULT_ERROR, ERROR_MESSAGES, UI, messageFor } from '../messages'
 import { failure, type SignError, type SignFailure } from './signing'
 import { supabase } from './supabase'
 
@@ -68,17 +68,28 @@ function readView(data: unknown): ViewResult {
   return out
 }
 
+// 고객 쪽 호출의 응답 시간 제한. 넘으면 연결 끊김(network)으로 보고, 화면은 링크를 다시 읽는다.
+export const PUBLIC_TIMEOUT_MS = 15_000
+
 type Reply = { data: unknown } | { error: SignFailure }
 
 // sign-quote 함수를 부른다. 던지지 않고, 성공 본문 또는 화면용 오류를 돌려준다.
 async function call(body: Record<string, unknown>): Promise<Reply> {
   try {
-    const { data, error } = await supabase.functions.invoke('sign-quote', { body })
+    const { data, error } = await supabase.functions.invoke('sign-quote', { body, timeout: PUBLIC_TIMEOUT_MS })
     if (error) return { error: await failure(error) }
     return { data }
   } catch (e) {
     return { error: await failure(e) }
   }
+}
+
+// 고객 화면이 보여 줄 오류 문구. 직원용 ERROR_MESSAGES 문구는 고객에게 보이지 않게 고객용 문구로 바꾼다.
+export function approvalErrorText(code: SignError): string {
+  if (code === 'network') return UI.approve.offline
+  if (code === 'conflict') return UI.approve.errors.conflict
+  if (code === 'consult_closed') return UI.approve.errors.consultClosed
+  return ERROR_MESSAGES[code] ?? DEFAULT_ERROR
 }
 
 // 링크 상태를 읽는다(고객). 인증 없이 토큰만 보낸다.

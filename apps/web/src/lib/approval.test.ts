@@ -1,12 +1,15 @@
 import { FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ERROR_MESSAGES, UI } from '../messages'
 import {
+  approvalErrorText,
   approvalLink,
   approvalPhase,
   approveApproval,
   cancelApproval,
   createApproval,
   lockReason,
+  PUBLIC_TIMEOUT_MS,
   type ApprovalInfo,
   readApproval,
   readToken,
@@ -129,7 +132,7 @@ describe('viewApproval', () => {
       docHtml: '<html>견적</html>',
       expiresAt: '2026-12-20T00:00:00.123456+00:00',
     })
-    expect(h.invoke).toHaveBeenCalledWith('sign-quote', { body: { action: 'approval_view', token: TOKEN } })
+    expect(h.invoke).toHaveBeenCalledWith('sign-quote', expect.objectContaining({ body: { action: 'approval_view', token: TOKEN } }))
   })
 
   it('대기가 아닌 상태는 문서 없이 상태만 돌려준다', async () => {
@@ -159,7 +162,7 @@ describe('approveApproval', () => {
   it('200이면 done이고 본문에 토큰과 서명만 싣는다', async () => {
     h.invoke.mockResolvedValueOnce({ data: { ok: true }, error: null })
     expect(await approveApproval(TOKEN, '김고객', SIGNATURE)).toEqual({ kind: 'done' })
-    expect(h.invoke).toHaveBeenCalledWith('sign-quote', { body: BODY })
+    expect(h.invoke).toHaveBeenCalledWith('sign-quote', expect.objectContaining({ body: BODY }))
   })
 
   it('conflict 뒤 조회가 approved면 done', async () => {
@@ -206,9 +209,9 @@ describe('reviseApproval', () => {
   it('200이면 done이고 수정 요청 본문을 보낸다', async () => {
     h.invoke.mockResolvedValueOnce({ data: { ok: true }, error: null })
     expect(await reviseApproval(TOKEN, '글자 크기를 키워 주세요')).toEqual({ kind: 'done' })
-    expect(h.invoke).toHaveBeenCalledWith('sign-quote', {
+    expect(h.invoke).toHaveBeenCalledWith('sign-quote', expect.objectContaining({
       body: { action: 'approval_revise', token: TOKEN, note: '글자 크기를 키워 주세요' },
-    })
+    }))
   })
 
   it('conflict 뒤 조회가 revision이면 done', async () => {
@@ -230,7 +233,7 @@ describe('createApproval', () => {
   it('200이면 토큰과 기한을 돌려준다', async () => {
     h.invoke.mockResolvedValueOnce({ data: { token: TOKEN, expiresAt: '2027-01-13T05:00:00.123456+00:00' }, error: null })
     expect(await createApproval(ARGS)).toEqual({ kind: 'created', token: TOKEN, expiresAt: '2027-01-13T05:00:00.123456+00:00' })
-    expect(h.invoke).toHaveBeenCalledWith('sign-quote', { body: { action: 'approval_create', ...ARGS } })
+    expect(h.invoke).toHaveBeenCalledWith('sign-quote', expect.objectContaining({ body: { action: 'approval_create', ...ARGS } }))
   })
 
   it('합계가 다르면 서버 합계를 돌려준다', async () => {
@@ -288,5 +291,41 @@ describe('상담자 쪽 RPC', () => {
 
   it('승인 행이 없으면 null', async () => {
     expect(await readApproval(QUOTE)).toBeNull()
+  })
+})
+
+describe('approvalErrorText', () => {
+  it('충돌과 종료 상담은 고객용 문구를 쓴다(직원용 ERROR_MESSAGES를 쓰지 않는다)', () => {
+    expect(approvalErrorText('conflict')).toBe(UI.approve.errors.conflict)
+    expect(approvalErrorText('consult_closed')).toBe(UI.approve.errors.consultClosed)
+    expect(approvalErrorText('conflict')).not.toBe(ERROR_MESSAGES.conflict)
+    expect(approvalErrorText('consult_closed')).not.toBe(ERROR_MESSAGES.consult_closed)
+  })
+
+  it('연결 끊김은 오프라인 문구, 그 밖은 ERROR_MESSAGES를 쓴다', () => {
+    expect(approvalErrorText('network')).toBe(UI.approve.offline)
+    expect(approvalErrorText('invalid_input')).toBe(ERROR_MESSAGES.invalid_input)
+  })
+})
+
+describe('응답 시간 제한', () => {
+  it('승인 요청에 시간 제한을 걸고, 멈추면 네트워크 오류로 보고 링크를 다시 읽는다', async () => {
+    vi.useFakeTimers()
+    try {
+      h.invoke.mockImplementationOnce(
+        (_name: string, opts: { timeout: number }) =>
+          new Promise((_resolve, reject) => {
+            setTimeout(() => reject(new FunctionsFetchError(new Error('aborted'))), opts.timeout)
+          }),
+      )
+      viewOk({ state: 'approved' })
+      const pending = approveApproval(TOKEN, '김고객', SIGNATURE)
+      await vi.advanceTimersByTimeAsync(PUBLIC_TIMEOUT_MS)
+      expect(await pending).toEqual({ kind: 'done' })
+      expect(h.invoke).toHaveBeenNthCalledWith(1, 'sign-quote', expect.objectContaining({ timeout: PUBLIC_TIMEOUT_MS }))
+      expect(h.invoke).toHaveBeenNthCalledWith(2, 'sign-quote', expect.objectContaining({ body: { action: 'approval_view', token: TOKEN } }))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
