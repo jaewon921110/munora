@@ -310,6 +310,66 @@ describe('usePhotoUploads 대기열', () => {
     expect(store.done.c1).toBeUndefined()
   })
 
+  it('취소해도 이전 올리기 start가 끝나기 전에는 올리기 칸을 비우지 않는다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg'), file('b.jpg'), file('c.jpg')])
+    await flush()
+    // 썸네일 올리기처럼 끊을 수 없는 start는 abort 뒤에도 돈다
+    fakes[0].abort.mockImplementationOnce(async () => undefined)
+
+    await store.cancel(store.items[0].id)
+    await flush()
+    expect(fakes[2].start).not.toHaveBeenCalled()
+
+    fakes[0].settle(new PhotoError('aborted', true))
+    await flush()
+    expect(fakes[2].start).toHaveBeenCalledTimes(1)
+  })
+
+  it('사용자가 바뀌어도 이전 올리기 start가 끝나기 전에는 올리기 칸을 비우지 않는다', async () => {
+    const session = signIn()
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg'), file('b.jpg')])
+    await flush()
+    fakes[0].abort.mockImplementationOnce(async () => undefined)
+    fakes[1].abort.mockImplementationOnce(async () => undefined)
+
+    session.user = { id: 'u9', email: 'u9@example.com' }
+    store.add('c1', [file('c.jpg')])
+    await flush()
+    expect(fakes[2].start).not.toHaveBeenCalled()
+
+    fakes[0].settle(new PhotoError('aborted', true))
+    await flush()
+    expect(fakes[2].start).toHaveBeenCalledTimes(1)
+  })
+
+  it('준비된 사진은 올리기 칸을 기다리며 두 장을 넘겨 쌓이지 않는다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+    store.add(
+      'c1',
+      Array.from({ length: 30 }, (_, i) => file(`${i}.jpg`)),
+    )
+    await flush()
+    // 올리기 두 장이 도는 동안 준비는 두 장 더(대기 두 장) 해 둔 네 장에서 멈춘다
+    expect(h.prepare).toHaveBeenCalledTimes(4)
+    expect(store.items.filter((i) => i.status === 'waiting')).toHaveLength(28)
+  })
+
+  it('다시 올리려고 남겨 둔 실패 항목은 뒤 항목을 막지 않는다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg'), file('b.jpg'), file('c.jpg')])
+    await flush()
+    fakes[0].settle(new PhotoError('network', true))
+    await flush()
+
+    expect(store.items[0]).toMatchObject({ status: 'failed', retryable: true })
+    expect(fakes[2].start).toHaveBeenCalledTimes(1)
+  })
+
   it('항목이 있으면 beforeunload를 막고, 없으면 막지 않는다', async () => {
     signIn()
     const store = usePhotoUploads()

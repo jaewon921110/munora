@@ -24,6 +24,8 @@ interface Job {
 
 // 사진 한 장을 줄이는 일은 한 번에 한 장, 올리는 일은 두 장까지만 한다.
 const UPLOAD_LIMIT = 2
+// 줄여 둔 사진이 올리기 칸을 기다리는 수의 상한. 넘으면 줄이기를 멈춰 blob이 쌓이지 않게 한다.
+const PREPARE_AHEAD = 2
 
 export const usePhotoUploads = defineStore('photoUploads', () => {
   const session = useSession()
@@ -60,17 +62,19 @@ export const usePhotoUploads = defineStore('photoUploads', () => {
     item.retryable = e instanceof PhotoError ? e.retryable : !(e instanceof UnsupportedImageError)
   }
 
-  // 빈 칸이 있으면 다음 항목을 채운다. 줄이기는 한 장씩, 올리기는 두 장씩 돈다.
+  // 빈 올리기 칸을 먼저 채우고, 그다음 줄여 둔 사진이 상한보다 적을 때만 다음 사진을 줄인다.
+  // 줄이기는 한 장씩 돈다. 실패해서 남은 항목은 waiting이 아니므로 어느 쪽도 막지 않는다.
   function pump(): void {
-    if (preparing === null) {
-      const next = items.value.find((i) => i.status === 'waiting' && jobs.get(i.id)?.handle === null)
-      if (next) void prepare(next.id)
-    }
     for (const item of items.value) {
       if (uploading.size >= UPLOAD_LIMIT) break
       const job = jobs.get(item.id)
       if (item.status === 'waiting' && job?.handle) void upload(item.id, job)
     }
+    if (preparing !== null) return
+    const ready = items.value.filter((i) => i.status === 'waiting' && jobs.get(i.id)?.handle).length
+    if (ready >= PREPARE_AHEAD) return
+    const next = items.value.find((i) => i.status === 'waiting' && jobs.get(i.id)?.handle === null)
+    if (next) void prepare(next.id)
   }
 
   async function prepare(id: string): Promise<void> {
@@ -158,16 +162,16 @@ export const usePhotoUploads = defineStore('photoUploads', () => {
     } catch {
       // 목록에서는 이미 뺐다. 중단이 실패해도 화면에 남기지 않는다.
     }
-    uploading.delete(job)
+    // 올리기 칸은 start가 실제로 끝날 때 upload의 finally에서 비운다(여기서 비우지 않는다)
     pump()
   }
 
   // 사용자나 업체가 바뀌면 전부 멈추고 비운다. 끝나지 않은 이전 작업은 jobs에 없으니 목록을 되살리지 못한다.
+  // 올리기 칸은 비우지 않는다: 이전 start가 끝나야 upload의 finally에서 빠진다.
   function reset(): void {
     const old = [...jobs.values()]
     jobs.clear()
     items.value = []
-    uploading.clear()
     for (const job of old) {
       if (job.handle) void Promise.resolve(job.handle.abort()).catch(() => undefined)
     }
