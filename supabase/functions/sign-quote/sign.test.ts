@@ -53,6 +53,11 @@ function fakeDeps(over: Partial<SignDeps> = {}) {
     readQuoteCosts: vi.fn(async () => null),
     readSupplier: vi.fn(async () => ({ name: '', owner: '', bizNo: '', address: '', phone: '', footer: '' })),
     commit: vi.fn(async () => 'sig-1'),
+    // 승인 링크 deps는 이 파일의 시험에서 쓰지 않는다(타입을 맞추는 빈 대역).
+    approvalCreate: vi.fn(async () => ({ token: '', expiresAt: '' })),
+    approvalView: vi.fn(async () => ({ state: 'not_found' })),
+    approvalApprove: vi.fn(async () => undefined),
+    approvalRevise: vi.fn(async () => undefined),
     now: () => new Date('2026-12-31T15:30:00Z'),
     ...over,
   }

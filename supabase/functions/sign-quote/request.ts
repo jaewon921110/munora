@@ -19,6 +19,7 @@ export type SignErrorCode =
   | 'conflict'
   | 'consult_closed'
   | 'amount_mismatch'
+  | 'expired'
   | 'method_not_allowed'
   | 'internal'
 
@@ -68,4 +69,70 @@ export function parseSignRequest(raw: string): SignRequest {
   if (!parsed.success) throw new SignError('invalid_input')
   const { quoteId, version, total, signerName, signaturePng } = parsed.data
   return { quoteId, version, total, signerName, signaturePng }
+}
+
+// ── 승인 링크 요청 ──────────────────────────────────────────────────────────
+// 링크 토큰은 base64url 43자(32바이트)다. 형식이 틀리면 DB를 부르지 않는다.
+export const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/
+export const NOTE_MAX_CHARS = 1000
+
+// 본문이 JSON 객체이고 action 키가 있으면 승인 계열 요청으로 본다. 길이 초과·JSON 아님·action 없음은 null(기존 경로).
+export function parseEnvelope(raw: string): Record<string, unknown> | null {
+  if (raw.length > MAX_BODY_CHARS) return null
+  let json: unknown
+  try {
+    json = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) return null
+  return 'action' in json ? (json as Record<string, unknown>) : null
+}
+
+const token = z.string().regex(TOKEN_RE, 'token')
+const note = z.string().refine((s) => s.trim() !== '' && Array.from(s).length <= NOTE_MAX_CHARS, 'note')
+
+const createBody = z.strictObject({
+  action: z.literal('approval_create'),
+  quoteId: z.string().refine((s) => UUID_RE.test(s), 'quoteId'),
+  version: z.int().min(1),
+  total: z.int().min(0),
+})
+
+const customerBody = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('approval_view'), token }),
+  z.strictObject({
+    action: z.literal('approval_approve'),
+    token,
+    signerName: z.string().trim().min(1).max(60),
+    signaturePng: signature,
+    agreed: z.literal(true),
+  }),
+  z.strictObject({ action: z.literal('approval_revise'), token, note }),
+])
+
+export interface CreateRequest { quoteId: string; version: number; total: number }
+export type CustomerRequest =
+  | { action: 'approval_view'; token: string }
+  | { action: 'approval_approve'; token: string; signerName: string; signaturePng: string }
+  | { action: 'approval_revise'; token: string; note: string }
+
+// 승인 링크 만들기 본문(사용자 JWT 필요). 모양이 틀리면 invalid_input.
+export function parseCreateRequest(json: unknown): CreateRequest {
+  const parsed = createBody.safeParse(json)
+  if (!parsed.success) throw new SignError('invalid_input')
+  const { quoteId, version, total } = parsed.data
+  return { quoteId, version, total }
+}
+
+// 고객 쪽 본문(조회·승인·수정 요청). 모르는 action과 모양 오류는 invalid_input이다.
+export function parseCustomerRequest(json: unknown): CustomerRequest {
+  const parsed = customerBody.safeParse(json)
+  if (!parsed.success) throw new SignError('invalid_input')
+  const data = parsed.data
+  if (data.action === 'approval_view') return { action: data.action, token: data.token }
+  if (data.action === 'approval_approve') {
+    return { action: data.action, token: data.token, signerName: data.signerName, signaturePng: data.signaturePng }
+  }
+  return { action: data.action, token: data.token, note: data.note }
 }
