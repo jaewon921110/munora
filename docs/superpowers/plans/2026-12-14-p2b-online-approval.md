@@ -26,7 +26,7 @@
 ## Review Focus
 
 1. 고객이 "승인하기"를 두 번 누르거나 응답이 끊긴 뒤 다시 보낸다 → 오류가 아니라 승인 완료로 보인다(Task 5).
-2. 다른 탭에서 편집 중인 견적이 승인 대기가 된다 → 자동 저장이 거부되고 "승인 요청 중" 안내가 보이며 고객이 본 내용은 안 바뀐다(Task 1, Task 6).
+2. 다른 탭에서 편집 중인 견적이 승인 대기가 된다 → 자동 저장이 거부되어 충돌 안내가 뜨고, 새로 불러오면 "승인 요청 중" 이유가 보이며 고객이 본 내용은 안 바뀐다(Task 1, Task 6).
 3. 토큰이 없거나 잘리거나 뒤에 글자가 붙은 주소 → "없는 링크" 안내, 빈 화면·오류 화면이 아니다(Task 4, Task 5).
 4. 기한 전에 열고 기한 뒤에 승인한다 → "승인 기간이 지났습니다"가 보이고 서명본이 생기지 않는다(Task 2, Task 5).
 5. 링크를 보낸 뒤 상담의 고객 이름·주소를 고친다 → 고객 화면과 서명본은 링크를 만든 때의 내용 그대로다(Task 4).
@@ -65,12 +65,13 @@
   - `public.quote_approval_cancel(p_quote_id uuid) returns void` — `authenticated`. `sent`·`revision_requested` → `draft`, `pending` 행은 `void`(`revision` 행은 그대로). 오류: `not_found`, `forbidden`(상담 쓰기 범위 밖·중지), `conflict`(그 밖의 상태).
   - `public.quote_approval_reissue(p_quote_id uuid) returns jsonb` `{"token","expiresAt"}` — `authenticated`. 토큰 해시만 바꾼다(문서·기한 유지). 오류: `not_found`, `forbidden`, `conflict`(`sent` 아님), `expired`.
   - 오류 코드 `quote_locked`: `draft`가 아닌 견적안의 `input`·`price_list_version_id` 변경, `sent` 견적안 삭제. 서명본의 `quote_signed`는 지금 그대로.
+  - `private.quote_costs_guard()`도 `create or replace`: `signed`는 `quote_signed`, 그 밖의 `draft` 아님은 `quote_locked`(지금은 전부 `quote_signed`라 승인 대기 중 원가만 고치면 "서명된 견적" 문구가 뜬다).
 
 - [ ] **Step 1: 실패하는 pgTAP 작성** — 확인 항목(문구는 자유):
   - `anon`·`authenticated`는 `quote_approval_create`를 실행 못 하고 `service_role`만 한다. `authenticated`는 `token_hash`·`costs`·`doc_html` 열 select 권한이 없고(`has_column_privilege` false) 표 insert·update·delete 권한이 없다.
   - `sign` 없는 구성원의 create → `throws_ok … 'forbidden'`; 버전 불일치·서명된 견적안 → `conflict`; 종료 상담 → `consult_closed`; 다른 업체 사용자 → `not_found`.
   - create 뒤: 견적안 `sent`, `pending` 1행, 반환 토큰의 SHA-256 = `token_hash`, `expires_at - now()`가 업체 설정값(7로 바꿔 확인)과 일치.
-  - `sent`: `input` 변경 → `quote_locked`, 가격표 버전 변경 → `quote_locked`, delete → `quote_locked`.
+  - `sent`: `input` 변경 → `quote_locked`, 가격표 버전 변경 → `quote_locked`, delete → `quote_locked`, `quote_costs` 변경 → `quote_locked`.
   - cancel 뒤 `draft` + 행 `void`; 같은 견적안 create를 다시 하면 성공(`pending` 1개).
   - reissue: 새 토큰, 옛 해시 없음, `expires_at` 그대로; `expires_at`을 과거로 만든 뒤 reissue → `expired`, cancel은 성공.
   - `draft`·`revision_requested` 견적안 삭제 시 승인 행도 지워진다. `tenant_profiles.approval_valid_days`에 0·91 → CHECK 위반.
@@ -104,7 +105,7 @@
   - 서명 확정된 상담의 재견적에 create·approve 성공, `signed_quote_id`가 새 견적안.
   - `channel` 추가 뒤에도 `quote_signatures` update·delete 거부, `anon`은 세 함수 실행 불가.
 - [ ] **Step 2:** `pnpm db:reset; pnpm db:test` → 새 항목 실패.
-- [ ] **Step 3:** 구현. 자동 취소는 `quote_signatures`의 `after insert` 트리거(현장·온라인 모두 지난다)와 `consult_close`·`consult_delete`의 `create or replace`(**상담 행을 바꾸기 전에** `void_approvals` 호출)로 건다. 승인은 견적안 → 상담 → 승인 행 순서로 잠근다. 다른 견적안의 승인과 겹쳐 교착(40P01)이 나면 한쪽이 실패하고 불변식은 남는다는 주석을 남긴다.
+- [ ] **Step 3:** 구현. 자동 취소는 `quote_signatures`의 `after insert` 트리거(현장·온라인 모두 지난다)와 `consult_close`·`consult_delete`의 `create or replace`(**상담 행을 바꾸기 전에** `void_approvals` 호출)로 건다. 승인은 견적안 → 상담 → 승인 행 순서로 잠근다. 교착(40P01)이 날 수 있는 두 경우(다른 견적안의 승인끼리, 그리고 상담 → 견적안 순서로 잠그는 `consult_close`·`consult_delete`와 승인)는 한쪽이 실패하고 불변식은 남는다는 주석을 남긴다.
 - [ ] **Step 4:** `pnpm db:reset; pnpm db:test` → 전부 PASS.
 - [ ] **Step 5:** 커밋 `feat(db): 고객 승인·수정 요청과 링크 자동 취소`.
 
@@ -153,9 +154,10 @@
   - view 응답의 키는 `state`·`docHtml`·`expiresAt`뿐.
   - revise: 공백뿐인 메시지 400, 1,001자 400.
   - `token`이 없거나 42·44자, 허용 밖 글자면 400이고 DB를 부르지 않는다.
+  - 본문 없음 + `Authorization` 없음 → 401, 깨진 JSON + `Authorization` 없음 → 401(지금 동작. CI의 준비 대기와 배포 확인이 이 401을 본다).
   - 40만 자 넘는 본문 400; `action` 없는 요청은 기존 경로(기존 `sign.test.ts` 무수정 통과).
 - [ ] **Step 2:** `pnpm exec vitest run supabase/functions` → FAIL.
-- [ ] **Step 3:** 구현. `signQuote`가 본문의 `action` 유무로 나눈다. `index.ts`는 새 deps를 서버 클라이언트 `rpc`로 연결하고 로그에는 코드만 남긴다.
+- [ ] **Step 3:** 구현. `signQuote`가 본문을 **한 번만** 읽어 문자열로 넘긴다. **JSON이 아니거나 `action`이 없으면 기존 경로**(토큰 확인이 본문 검사보다 먼저)다. `index.ts`는 새 deps를 서버 클라이언트 `rpc`로 연결하고 로그에는 코드만 남긴다.
 - [ ] **Step 4: 통합 시험 추가**(`sign.integration.test.ts`)
   - create → 로그인 없이 view(`pending`, 고객 이름 포함, `원가` 미포함) → 상담 고객 이름을 바꾼다 → approve → 서명본 `doc_html`에 **옛 이름**과 `온라인 승인`, `channel='online'`, 견적안 `signed`.
   - create → revise → 견적안 `revision_requested`, 같은 토큰 approve 409.
@@ -180,7 +182,7 @@
   - `interface ApprovalInfo { status: 'pending'|'approved'|'revision'|'void'; expiresAt: string; note: string | null }`, `readApproval(quoteId): Promise<ApprovalInfo | null>`(최신 1행)
   - `readToken(hash: string): string | null` — `#`을 뗀 값이 `^[A-Za-z0-9_-]{43}$`일 때만 돌려준다
   - `approvalPhase(quoteStatus: string, latest: ApprovalInfo | null, now: Date): 'sent' | 'expired' | 'revision' | null`
-  - `approvalLink(token: string, origin: string): string` → `${origin}/approve#${token}`; `smsHref(phone: string, text: string): string` → `sms:<숫자만>?&body=<encodeURIComponent>`
+  - `lockReason(quoteStatus: string): string | null` — `sent` → `승인 요청 중이라 고칠 수 없습니다.`, `revision_requested` → `수정 요청이 왔습니다. 수정 시작을 누르면 고칠 수 있습니다.`, 그 밖 `null`; `smsHref(phone: string, text: string): string` → `sms:<숫자만>?&body=<encodeURIComponent>`
 - `signing.ts`: `SignError`에 `'expired'`, 오류 해석 함수(`failure`)를 export. `ERROR_MESSAGES`에 `expired: '승인 기간이 지났습니다.'`, `quote_locked: '승인 요청 중인 견적은 고칠 수 없습니다.'`.
 
 - [ ] **Step 1: 실패하는 시험**
@@ -216,13 +218,13 @@
 - Consumes: Task 5의 `createApproval`, `cancelApproval`, `reissueApproval`, `readApproval`, `approvalPhase`, `approvalLink`, `smsHref`; `useQuoteEditor().flush()/load()`, `consult.customerPhone`.
 - Produces: `TotalBar`의 새 emit `approve`(버튼 `승인 링크 만들기`, `서명 받기`와 같은 조건으로 켜지고 꺼진다).
 
-- [ ] **Step 1: 회귀 시험 작성** — 저장이 `{ code: 'P0001', message: 'quote_locked' }`로 거부되면 상태가 `error`이고 문구가 `승인 요청 중인 견적은 고칠 수 없습니다.`
-- [ ] **Step 2:** `pnpm exec vitest run apps/web/src/stores/quoteEditor.test.ts` → Task 5의 문구로 PASS. 실패하면 저장 오류 처리를 고친다.
+- [ ] **Step 1: 시험 작성** — 상태가 바뀌면 `version`도 오르므로 다른 탭의 자동 저장은 0행 → 충돌이 된다. `quoteEditor.test.ts`: 저장이 0행이고 저장된 입력이 다르면 `conflict`, 다시 `load`한 견적이 `sent`면 `readonly`. `approval.test.ts`: `lockReason` 세 경우.
+- [ ] **Step 2:** `pnpm exec vitest run apps/web` → PASS(지금 동작과 Task 5의 함수를 고정하는 시험). 실패하면 저장 처리를 고친다.
 - [ ] **Step 3:** 구현.
   - 누르면 `flush()` → `createApproval`(합계는 화면 `view.total.total`) → `load()`. `amount`면 서명 화면과 같은 합계 변경 안내.
   - `ApprovalPanel`(고객 보기와 편집 화면 모두): `sent` → `승인 대기 · {기한}까지` + `링크 다시 보내기`(확인: `새 링크를 만들면 이전 링크는 열리지 않습니다. 계속할까요?`) · `승인 요청 취소`(확인: `보낸 링크를 막고 견적을 초안으로 되돌립니다. 계속할까요?`). `expired` → `승인 기한이 지났습니다.` + `다시 수정`. `revision` → `고객 수정 요청` + 메시지 + `수정 시작`. 최신 행이 `revision`이면 초안이 된 뒤에도 메시지를 보인다.
   - 링크 상자(만든 직후·다시 보낸 직후만): 링크, `보내기`(`navigator.share`가 있을 때만) · `문자로 보내기`(연락처가 있으면 번호 채움) · `링크 복사`(성공 `복사했습니다.`), `이 링크는 지금만 볼 수 있습니다.` 토큰은 컴포넌트 메모리에만 두고 견적 id가 바뀌면 버린다.
-  - 잠긴 이유: `sent` → `승인 요청 중이라 고칠 수 없습니다.`, `revision_requested` → `수정 요청이 왔습니다. 수정 시작을 누르면 고칠 수 있습니다.`(`서명된 견적…` 문구는 `signed`에만). `서명 받기` 옆 이유에도 같은 문구.
+  - 잠긴 이유는 `lockReason(status)`를 먼저 쓰고(`서명된 견적…` 문구는 `signed`에만), `서명 받기` 옆 이유에도 같은 문구를 쓴다.
 - [ ] **Step 4:** `pnpm verify; pnpm build` → PASS. 로컬에서 375·768·1024 폭으로 만들기 → 다시 보내기 → 취소를 눌러 본다.
 - [ ] **Step 5:** 커밋 `feat(web): 견적 화면 승인 요청`.
 
@@ -236,7 +238,7 @@
 - Produces:
   - `QuoteRow`에 `phase: 'sent'|'expired'|'revision'|null`, `note: string | null`(최신 행이 `revision`일 때).
   - `quoteStatusLabel`: `sent` → `승인 대기`, 만료 → `만료`, `revision_requested` → `수정 요청`.
-  - `useConsults().approvalBadges: Map<consultId, '승인 대기'|'만료'|'수정 요청'>`(우선순위 수정 요청 > 만료 > 승인 대기). `quotes`를 `status in ('sent','revision_requested')`로 한 번 더 읽어 만든다(`// ponytail:` 첫 1,000행).
+  - `useConsults().approvalBadges: Map<consultId, '승인 대기'|'만료'|'수정 요청'>`(우선순위 수정 요청 > 만료 > 승인 대기). `quotes`를 `status in ('sent','revision_requested')`로, `quote_approvals(status, expires_at, created_at)`를 함께 넣어(embed) 한 번 더 읽어 만든다(`// ponytail:` 첫 1,000행).
   - `SignedCopy.channel: 'onsite'|'online'`
   - `CompanyForm.approval_valid_days: number`(기본 30)
 
@@ -258,7 +260,7 @@
 - [ ] **Step 1: E2E 작성**
   - 승인: 로그인 → 상담 → 문 1개 견적 → `승인 링크 만들기` → 링크 글자를 읽는다 → **새 `browser.newContext()`**에서 열어 이름·서명·동의 → `승인하기` → `승인이 접수되었습니다.` → 직원 화면 서명본에 `온라인 승인`. 같은 링크를 다시 열면 `이미 승인이…`.
   - 수정 요청: 새 견적안 → 링크 → 새 context에서 `수정 요청` 전송 → 직원 상담 화면에 메시지 → `수정 시작` → 다시 링크를 만들 수 있다.
-  - 고객 context의 요청 어디에도 로그인 토큰이 없고 화면에 `원가`가 없다.
+  - 고객 context의 요청은 `Authorization`이 없거나 공개 키 그대로다(supabase-js는 세션이 없으면 공개 키를 bearer로 보낸다. 사용자 JWT가 아니어야 한다). 화면에 `원가`가 없다.
 - [ ] **Step 2:** `db:reset`, 함수 serve를 띄우고 `pnpm test:e2e` → PASS(두 파일).
 - [ ] **Step 3:** `docs/environments.md`: 8절에 "`sign-quote`가 승인 링크도 처리한다. 반영 순서는 **마이그레이션 0021 → 함수 배포 → 화면 병합**, 각각 사용자 승인" 추가, 3절의 마이그레이션 목록 방식이 있으면 0021 추가. 로드맵의 p2b 상태 갱신.
 - [ ] **Step 4:** `pnpm verify`, `pnpm build`, `pnpm db:reset; pnpm db:test` → PASS.
