@@ -296,10 +296,49 @@ describe('기존 경로 보존', () => {
     expect(res.status).toBe(401)
   })
 
-  it('40만 자를 넘는 본문은 Authorization이 있으면 400', async () => {
-    const res = await signQuote(post('x'.repeat(400_001)), fakeDeps())
+  it('40만 자를 넘는 본문은 Authorization이 있든 없든 400이고 DB를 부르지 않는다', async () => {
+    const deps = fakeDeps()
+    const withAuth = await signQuote(post('x'.repeat(400_001)), deps)
+    expect(withAuth.status).toBe(400)
+    expect(await withAuth.json()).toEqual({ code: 'invalid_input' })
+    const noAuth = await signQuote(post('x'.repeat(400_001), null), deps)
+    expect(noAuth.status).toBe(400)
+    expect(await noAuth.json()).toEqual({ code: 'invalid_input' })
+    expect(deps.verifyToken).not.toHaveBeenCalled()
+  })
+
+  it('길이 표시 없이 스트림으로 보낸 40만 자 넘는 본문은 400이고, 상한 뒤로는 읽지 않는다', async () => {
+    // 1,000자씩 1,000번(약 100만 자)을 pull할 때마다 세어, 상한 근처에서 멈추는지 본다.
+    let pulled = 0
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulled >= 1000) {
+          controller.close()
+          return
+        }
+        pulled += 1
+        controller.enqueue(new TextEncoder().encode('x'.repeat(1000)))
+      },
+    })
+    const req = new Request('https://example.test/functions/v1/sign-quote', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit)
+    const deps = fakeDeps()
+    const res = await signQuote(req, deps)
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ code: 'invalid_input' })
+    expect(deps.verifyToken).not.toHaveBeenCalled()
+    // 상한은 40만 자(약 400청크)다. 여유를 두고도 전부 읽히지 않았음을 확인한다.
+    expect(pulled).toBeLessThan(500)
+  })
+
+  it('상한 안의 빈 본문은 Authorization이 없으면 여전히 401', async () => {
+    const res = await signQuote(post('', null), fakeDeps())
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ code: 'unauthorized' })
   })
 
   it('pure helper: pendingDocHtml은 pending일 때만 문서를 준다', () => {

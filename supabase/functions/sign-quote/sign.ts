@@ -11,11 +11,13 @@ import {
 import { effectivePerm, type EffectiveInput } from '../../../packages/schema/src/index.ts'
 import { mergeCustomCosts, splitResult, type SignatureCosts } from './costs.ts'
 import {
+  MAX_BODY_CHARS,
   SignError,
   parseCreateRequest,
   parseCustomerRequest,
   parseEnvelope,
   parseSignRequest,
+  readBodyCapped,
   type SignErrorCode,
 } from './request.ts'
 import { hasInk } from './png.ts'
@@ -335,8 +337,10 @@ export async function signQuote(req: Request, deps: SignDeps): Promise<Response>
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: RESPONSE_HEADERS })
   if (req.method !== 'POST') return fail('method_not_allowed')
   try {
-    // 본문은 한 번만 읽는다. action이 있는 JSON 객체만 승인 경로로 가고, 나머지는 기존 현장 서명 경로다.
-    const raw = await req.text()
+    // 본문은 상한까지만 읽는다. 넘으면 누구의 요청이든 인증 확인 전에 400이다.
+    // 상한 안의 본문은 action이 있는 JSON 객체만 승인 경로로 가고, 나머지는 기존 현장 서명 경로다.
+    const raw = await readBodyCapped(req, MAX_BODY_CHARS)
+    if (raw === null) return fail('invalid_input')
     const envelope = parseEnvelope(raw)
     if (envelope === null) return await run(req, deps, raw)
     if (envelope.action === 'approval_create') return await runCreate(req, deps, envelope)

@@ -56,6 +56,35 @@ const body = z.strictObject({
   agreed: z.literal(true),
 })
 
+// 요청 본문을 상한까지만 읽는다. UTF-8에서 UTF-16 글자 수는 바이트 수를 넘지 않고, 글자 하나는 최대 3바이트다.
+// 그래서 바이트가 3×상한을 넘으면 글자 수도 상한을 넘는다. 상한을 넘는 순간 읽기를 멈추고 null을 돌려준다.
+// Content-Length는 추가 확인일 뿐이고, 스트림을 세는 것이 실제 막이다(길이 없이 보내는 본문도 막힌다).
+export async function readBodyCapped(req: Request, limit: number): Promise<string | null> {
+  const declared = req.headers.get('content-length')
+  if (declared !== null && Number(declared) > limit * 3) return null
+  if (req.body === null) return ''
+  const reader = req.body.getReader()
+  const decoder = new TextDecoder()
+  let bytes = 0
+  let text = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    bytes += value.byteLength
+    if (bytes > limit * 3) {
+      await reader.cancel()
+      return null
+    }
+    text += decoder.decode(value, { stream: true })
+    if (text.length > limit) {
+      await reader.cancel()
+      return null
+    }
+  }
+  text += decoder.decode()
+  return text.length > limit ? null : text
+}
+
 // 본문 길이를 먼저 보고, JSON 파싱과 모양 검사를 거쳐 SignRequest를 돌려준다. 실패는 모두 invalid_input.
 export function parseSignRequest(raw: string): SignRequest {
   if (raw.length > MAX_BODY_CHARS) throw new SignError('invalid_input')
