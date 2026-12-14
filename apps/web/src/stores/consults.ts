@@ -2,6 +2,7 @@ import type { PriceList } from '@munora/pricing'
 import type { Role } from '@munora/schema'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import { approvalPhase, type ApprovalInfo } from '../lib/approval'
 import { emptyInput, quoteView, toInput } from '../lib/quote'
 import { supabase } from '../lib/supabase'
 import { ERROR_MESSAGES, ROLE_LABELS, UI, messageFor } from '../messages'
@@ -31,6 +32,20 @@ export interface QuoteRow {
   total: number | null
   replaced: boolean
   createdAt: string
+  // 승인 단계: 승인 대기(sent)·만료(expired)·수정 요청(revision), 해당 없으면 null
+  phase: 'sent' | 'expired' | 'revision' | null
+  // 고객 수정 요청 메시지(최신 승인 요청이 revision일 때만). 화면에서는 글자로만 보인다.
+  note: string | null
+}
+
+// 상담 목록 배지 문구(승인 대기·만료·수정 요청)
+export type ApprovalBadge = string
+
+interface ApprovalDbRow {
+  status: string
+  expires_at: string
+  created_at: string
+  note: string | null
 }
 
 export interface Member {
@@ -81,6 +96,25 @@ interface QuoteDbRow {
   input: unknown
   price_list_version_id: string
   created_at: string
+  quote_approvals?: ApprovalDbRow[] | null
+}
+
+// 견적안의 가장 최근 승인 요청 한 행(없으면 null)
+function latestApproval(rows: ApprovalDbRow[] | null | undefined): ApprovalInfo | null {
+  if (!rows || rows.length === 0) return null
+  const last = rows.reduce((a, b) => (Date.parse(b.created_at) > Date.parse(a.created_at) ? b : a))
+  return { status: last.status as ApprovalInfo['status'], expiresAt: last.expires_at, note: last.note }
+}
+
+type ApprovalPhase = 'sent' | 'expired' | 'revision'
+
+// 배지 우선순위: 수정 요청 > 만료 > 승인 대기
+const PHASE_RANK: Record<ApprovalPhase, number> = { revision: 3, expired: 2, sent: 1 }
+
+function badgeLabel(phase: ApprovalPhase): ApprovalBadge {
+  if (phase === 'revision') return UI.consult.quoteStatus.revision
+  if (phase === 'expired') return UI.consult.quoteStatus.expired
+  return UI.consult.quoteStatus.sent
 }
 
 interface VersionRpc {
@@ -133,9 +167,12 @@ export function totalLabel(total: number | null): string {
 }
 
 // 견적안 상태 문구: 초안 / 서명 / 서명 · 대체됨(서명본이 지금 상담의 서명본이 아닐 때)
-export function quoteStatusLabel(q: Pick<QuoteRow, 'status' | 'replaced'>): string {
-  if (q.status !== 'signed') return UI.consult.quoteStatus.draft
-  return q.replaced ? UI.consult.quoteStatus.replaced : UI.consult.quoteStatus.signed
+// 승인 요청 중인 견적안은 승인 대기 / 만료 / 수정 요청으로 보인다.
+export function quoteStatusLabel(q: Pick<QuoteRow, 'status' | 'replaced' | 'phase'>): string {
+  if (q.status === 'signed') return q.replaced ? UI.consult.quoteStatus.replaced : UI.consult.quoteStatus.signed
+  if (q.status === 'revision_requested') return UI.consult.quoteStatus.revision
+  if (q.status === 'sent') return q.phase === 'expired' ? UI.consult.quoteStatus.expired : UI.consult.quoteStatus.sent
+  return UI.consult.quoteStatus.draft
 }
 
 export function consultStatusLabel(status: Consult['status']): string {
@@ -166,6 +203,8 @@ export const useConsults = defineStore('consults', () => {
   const current = ref<Consult | null>(null)
   const quotes = ref<QuoteRow[]>([])
   const members = ref<Member[]>([])
+  // 상담 id → 목록에 붙일 승인 배지(상담의 견적안 중 가장 급한 것 하나)
+  const approvalBadges = ref<Map<string, ApprovalBadge>>(new Map())
   const loading = ref(false)
   const error = ref('')
   // 사용자나 업체가 바뀔 때마다 올라간다. 바뀌기 전에 시작한 읽기는 상태를 건드리지 못한다(pricing 스토어와 같은 방식).
@@ -179,6 +218,7 @@ export const useConsults = defineStore('consults', () => {
     current.value = null
     quotes.value = []
     members.value = []
+    approvalBadges.value = new Map()
     loading.value = false
     error.value = ''
   }
@@ -244,12 +284,13 @@ export const useConsults = defineStore('consults', () => {
   async function readQuotes(consult: Consult): Promise<QuoteRow[]> {
     const res = await supabase
       .from('quotes')
-      .select('id, quote_no, status, input, price_list_version_id, created_at')
+      .select('id, quote_no, status, input, price_list_version_id, created_at, quote_approvals(status, expires_at, created_at, note)')
       .eq('consult_id', consult.id)
       .order('created_at', { ascending: true })
     if (res.error) throw res.error
     const rows = (res.data ?? []) as QuoteDbRow[]
     if (rows.length === 0) return []
+    const now = new Date()
 
     const signedIds = rows.filter((r) => r.status === 'signed').map((r) => r.id)
     const signedTotal = new Map<string, number | null>()
@@ -281,6 +322,8 @@ export const useConsults = defineStore('consults', () => {
         : doc
           ? (quoteView(doc, toInput(r.input), []).total?.total ?? null)
           : null
+      const latest = latestApproval(r.quote_approvals)
+      const phase = approvalPhase(r.status, latest, now)
       return {
         id: r.id,
         quoteNo: r.quote_no,
@@ -288,8 +331,30 @@ export const useConsults = defineStore('consults', () => {
         total,
         replaced: signed && r.id !== consult.signedQuoteId,
         createdAt: r.created_at,
+        phase,
+        note: phase === 'revision' ? (latest?.note ?? null) : null,
       }
     })
+  }
+
+  // 승인 배지: 진행 중 견적안(sent·revision_requested)과 최신 승인 요청만 읽어 상담별로 가장 급한 배지를 고른다.
+  // ponytail: 첫 1,000행만 읽는다. 진행 중 견적안이 그보다 많아지면 페이지를 넘겨 읽어야 한다.
+  async function readBadges(): Promise<Map<string, ApprovalBadge>> {
+    const res = await supabase
+      .from('quotes')
+      .select('consult_id, status, quote_approvals(status, expires_at, created_at, note)')
+      .in('status', ['sent', 'revision_requested'])
+      .range(0, 999)
+    if (res.error) throw res.error
+    const now = new Date()
+    const best = new Map<string, ApprovalPhase>()
+    for (const r of (res.data ?? []) as (QuoteDbRow & { consult_id: string })[]) {
+      const phase = approvalPhase(r.status, latestApproval(r.quote_approvals), now)
+      if (phase === null) continue
+      const prev = best.get(r.consult_id)
+      if (prev === undefined || PHASE_RANK[phase] > PHASE_RANK[prev]) best.set(r.consult_id, phase)
+    }
+    return new Map([...best].map(([id, phase]) => [id, badgeLabel(phase)]))
   }
 
   // 견적안 목록만 다시 읽는다. 실패하면 오류 문구를 남기고 끝낸다(부른 쪽은 이미 쓰기가 끝났다).
@@ -313,10 +378,11 @@ export const useConsults = defineStore('consults', () => {
     loading.value = true
     error.value = ''
     try {
-      const [rows, mem] = await Promise.all([readAllConsults(), readMembers()])
+      const [rows, mem, badges] = await Promise.all([readAllConsults(), readMembers(), readBadges()])
       if (!newest()) return
       list.value = rows
       members.value = mem
+      approvalBadges.value = badges
     } catch (e) {
       if (newest()) error.value = messageFor(e)
     } finally {
@@ -499,6 +565,7 @@ export const useConsults = defineStore('consults', () => {
     current,
     quotes,
     members,
+    approvalBadges,
     loading,
     error,
     loadList,

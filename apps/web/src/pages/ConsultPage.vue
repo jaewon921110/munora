@@ -322,6 +322,12 @@ async function removeQuote(quoteId: string): Promise<void> {
               <p class="row-sub">
                 {{ quoteStatusLabel(q) }}
               </p>
+              <p
+                v-if="q.note"
+                class="row-sub revision-note"
+              >
+                {{ UI.quote.approval.revisionTitle }}: {{ q.note }}
+              </p>
             </div>
             <span class="total">{{ totalLabel(q.total) }}</span>
             <div
@@ -329,7 +335,7 @@ async function removeQuote(quoteId: string): Promise<void> {
               class="row-actions"
             >
               <button
-                v-if="q.status === 'draft'"
+                v-if="q.status === 'draft' || q.status === 'revision_requested'"
                 type="button"
                 class="secondary inline"
                 :disabled="busy"
@@ -411,6 +417,12 @@ h2 {
 .notice {
   margin: 0;
   color: #4a5568;
+}
+
+/* 고객이 쓴 수정 요청 글은 글자로만 보이고, 긴 글은 칸 안에서 줄을 바꾼다 */
+.revision-note {
+  overflow-wrap: anywhere;
+  color: #b42318;
 }
 
 .alert-box {

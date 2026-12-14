@@ -11,11 +11,18 @@ export interface CompanyForm {
   address: string
   phone: string
   footer: string
+  // 승인 링크 유효기간(일). 1~90 정수만 저장한다.
+  approval_valid_days: number
 }
 
-const EMPTY: CompanyForm = { name: '', owner_name: '', biz_no: '', address: '', phone: '', footer: '' }
-const COLS = 'name, owner_name, biz_no, address, phone, footer'
+const EMPTY: CompanyForm = { name: '', owner_name: '', biz_no: '', address: '', phone: '', footer: '', approval_valid_days: 30 }
+const COLS = 'name, owner_name, biz_no, address, phone, footer, approval_valid_days'
 const FIELD_KEYS = Object.keys(EMPTY) as (keyof CompanyForm)[]
+
+// 유효기간 칸 검사: 1~90 사이의 정수만 맞다. 빈 칸(''), 소수, 범위 밖은 틀리다.
+export function isValidApprovalDays(v: unknown): boolean {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 90
+}
 
 export const useCompany = defineStore('company', () => {
   const session = useSession()
@@ -105,6 +112,11 @@ export const useCompany = defineStore('company', () => {
     // 불러오지 못했거나 불러오는 중이면 쓰지 않는다. 빈 칸이 실제 정보를 덮어쓰지 않게 한다.
     if (!loaded.value) {
       error.value = UI.company.notLoaded
+      return false
+    }
+    // 유효기간이 맞지 않으면 아무것도 쓰지 않는다(입력 칸은 그대로 둔다)
+    if (!isValidApprovalDays(form.value.approval_valid_days)) {
+      error.value = UI.company.validDays
       return false
     }
     const mine = epoch

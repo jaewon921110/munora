@@ -52,6 +52,11 @@ function assigneeName(id: string | null): string {
   return names.value.get(id) ?? UI.consults.unknownMember
 }
 
+// 상담의 승인 배지(승인 대기·만료·수정 요청). 없으면 undefined.
+function badgeOf(id: string): string | undefined {
+  return consults.approvalBadges.get(id)
+}
+
 async function load(): Promise<void> {
   const seq = ++loadSeq
   await consults.loadList()
@@ -225,7 +230,13 @@ async function createConsult(): Promise<void> {
               <td>{{ c.customerPhone }}</td>
               <td>{{ c.siteAddress }}</td>
               <td>{{ assigneeName(c.assigneeId) }}</td>
-              <td>{{ consultStatusLabel(c.status) }}</td>
+              <td>
+                {{ consultStatusLabel(c.status) }}
+                <span
+                  v-if="badgeOf(c.id)"
+                  class="approval-badge"
+                >{{ badgeOf(c.id) }}</span>
+              </td>
               <td>{{ dayLabel(c.updatedAt) }}</td>
             </tr>
           </tbody>
@@ -243,6 +254,10 @@ async function createConsult(): Promise<void> {
             <span class="row-title">{{ c.customerName }}</span>
             <span class="row-sub">{{ c.customerPhone }} · {{ c.siteAddress }}</span>
             <span class="row-sub">{{ UI.consults.columns.assignee }} {{ assigneeName(c.assigneeId) }} · {{ consultStatusLabel(c.status) }} · {{ dayLabel(c.updatedAt) }}</span>
+            <span
+              v-if="badgeOf(c.id)"
+              class="approval-badge"
+            >{{ badgeOf(c.id) }}</span>
           </RouterLink>
         </li>
       </ul>
@@ -441,6 +456,23 @@ h1 {
 .consult-card .row-sub {
   color: #4a5568;
   font-size: 14px;
+}
+
+.approval-badge {
+  display: inline-block;
+  align-self: flex-start;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border: 1px solid #6b7280;
+  border-radius: 999px;
+  color: #101c2e;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.consult-card .approval-badge {
+  margin-left: 0;
 }
 
 .consult-dialog {

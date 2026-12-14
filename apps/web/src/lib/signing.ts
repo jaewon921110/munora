@@ -58,17 +58,22 @@ export function kstStamp(iso: string): string {
   return `${k.slice(0, 10)} ${k.slice(11, 16)}`
 }
 
-export interface SignedCopy { docHtml: string; signedAt: string; signerName: string }
+export interface SignedCopy { docHtml: string; signedAt: string; signerName: string; channel: 'onsite' | 'online' }
 
 export async function readSigned(quoteId: string): Promise<SignedCopy | null> {
   const { data, error } = await supabase
     .from('quote_signatures')
-    .select('doc_html, signed_at, signer_name')
+    .select('doc_html, signed_at, signer_name, channel')
     .eq('quote_id', quoteId)
     .maybeSingle()
   if (error) throw error
   if (data === null) return null
-  return { docHtml: data.doc_html, signedAt: data.signed_at, signerName: data.signer_name }
+  return {
+    docHtml: data.doc_html,
+    signedAt: data.signed_at,
+    signerName: data.signer_name,
+    channel: data.channel === 'online' ? 'online' : 'onsite',
+  }
 }
 
 // 서명 전 미리보기. 원가 인자가 없고, 입력은 stripCost로 복사해 원가를 뺀 뒤 쓴다. 서명 칸은 없다.
