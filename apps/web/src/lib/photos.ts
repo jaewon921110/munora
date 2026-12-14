@@ -79,11 +79,17 @@ export function createPhotoUpload(args: UploadArgs): UploadHandle {
   let pending: { resolve: () => void; reject: (e: unknown) => void } | null = null
   let fullDone = false
   let thumbDone = false
-  let running: Promise<void> | null = null
-  let aborted = false
+  // 실행 한 번. stop이 서면 다음 단계 앞에서 멈춘다(실행마다 따로 둔다).
+  interface Run {
+    stop: boolean
+    done: Promise<void>
+  }
+  let current: Run | null = null
+  // 중단 뒤 저장소 이어받기 취소가 끝나는 신호. 새 실행은 이 뒤에 시작한다.
+  let aborting: Promise<void> | null = null
 
-  function checkAborted(): void {
-    if (aborted) throw new PhotoError('aborted', true)
+  function checkStop(r: Run): void {
+    if (r.stop) throw new PhotoError('aborted', true)
   }
 
   // 403·413·415는 최종이다: 파일을 지우고 다시 시도하지 않는다. 그 밖(401·408·423·429·5xx·연결 끊김)은 다시 시도한다.
@@ -177,36 +183,47 @@ export function createPhotoUpload(args: UploadArgs): UploadHandle {
   }
 
   // 끝난 단계는 건너뛰고, 단계마다 중단 표시를 본다
-  async function run(): Promise<void> {
-    checkAborted()
+  async function steps(r: Run): Promise<void> {
+    checkStop(r)
     if (!fullDone) {
       await uploadFull()
       fullDone = true
     }
-    checkAborted()
+    checkStop(r)
     if (!thumbDone) {
       await uploadThumb()
       thumbDone = true
     }
-    checkAborted()
+    checkStop(r)
     await insertRow()
   }
 
   return {
-    // 도는 중에 다시 부르면 같은 실행을 기다린다(두 번째 체인을 만들지 않는다)
+    // 도는 중에 다시 부르면 같은 실행을 기다린다. 중단된 실행이 끝나고 저장소 취소도 끝난 뒤에 새 실행을 한다(두 체인이 동시에 돌지 않게).
     start() {
-      if (!running) {
-        aborted = false
-        running = run().finally(() => {
-          running = null
-        })
-      }
-      return running
+      if (current && !current.stop) return current.done
+      const before: Promise<unknown>[] = []
+      if (current) before.push(current.done.catch(() => undefined))
+      if (aborting) before.push(aborting)
+      const r: Run = { stop: false, done: Promise.resolve() }
+      const body = before.length ? Promise.all(before).then(() => steps(r)) : steps(r)
+      r.done = body.finally(() => {
+        if (current === r) current = null
+      })
+      current = r
+      return r.done
     },
     async abort() {
-      aborted = true
-      await tus?.abort(false)
+      if (current) current.stop = true
+      // 대기 중인 요청은 저장소 취소 결과와 상관없이 먼저 푼다
       pending?.reject(new PhotoError('aborted', true))
+      aborting = Promise.resolve()
+        .then(() => tus?.abort(false))
+        .then(
+          () => undefined,
+          () => undefined,
+        )
+      await aborting
     },
   }
 }

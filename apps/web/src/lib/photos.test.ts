@@ -384,6 +384,47 @@ describe('최종 실패의 파일 보존과 재시도 판정 (검토 1차)', () 
   })
 })
 
+describe('중단 직후 다시 시작과 저장소 취소 실패 (검토 2차)', () => {
+  it('전체 올리기 중 abort한 뒤 바로 start하면, 이전 실행이 끝난 뒤 새로 올려 행을 한 번 넣는다', async () => {
+    h.tusStart.mockImplementationOnce(() => undefined)
+    const handle = createPhotoUpload(ARGS)
+    const first = handle.start().catch((e: unknown) => e)
+    await handle.abort()
+    const second = handle.start()
+
+    await expect(first).resolves.toMatchObject({ code: 'aborted', retryable: true })
+    await expect(second).resolves.toBeUndefined()
+    expect(h.tusStart).toHaveBeenCalledTimes(2)
+    expect(h.log.filter((l) => l.table === 'consult_photos')).toHaveLength(1)
+  })
+
+  it('작은 그림 올리는 중 abort한 뒤 바로 start하면, 이전 실행이 끝난 뒤 행을 한 번 넣는다', async () => {
+    const handle = createPhotoUpload(ARGS)
+    let second: Promise<void> | undefined
+    h.upload.mockImplementationOnce(async () => {
+      h.calls.push('thumb')
+      await handle.abort()
+      second = handle.start()
+      return { data: {}, error: null }
+    })
+    const first = handle.start().catch((e: unknown) => e)
+
+    await expect(first).resolves.toMatchObject({ code: 'aborted', retryable: true })
+    await expect(second).resolves.toBeUndefined()
+    expect(h.log.filter((l) => l.table === 'consult_photos')).toHaveLength(1)
+  })
+
+  it('저장소 취소가 실패해도 대기 중인 start는 aborted로 끝나고 abort도 실패하지 않는다', async () => {
+    h.tusStart.mockImplementationOnce(() => undefined)
+    h.tusAbort.mockRejectedValueOnce(new Error('cancel failed'))
+    const handle = createPhotoUpload(ARGS)
+    const first = handle.start().catch((e: unknown) => e)
+
+    await expect(handle.abort()).resolves.toBeUndefined()
+    await expect(first).resolves.toMatchObject({ code: 'aborted', retryable: true })
+  })
+})
+
 describe('deletePhoto 지우기', () => {
   it('행을 먼저 지우고 두 파일을 지운다', async () => {
     await deletePhoto('t', 'c', 'p')
