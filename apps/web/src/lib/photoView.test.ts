@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest'
+import { NETWORK_ERROR } from '../messages'
+import { dayTitle, dayViews, latestOnly, memoDirty, photoErrorText, resignOnce, todayIn } from './photoView'
+import type { DayGroup } from './photos'
+
+describe('사진 화면 계산', () => {
+  it('날짜를 점 표기로 바꾼다', () => {
+    expect(dayTitle('2026-12-14')).toBe('2026.12.14')
+  })
+
+  it('오늘은 업체 시간대로 정한다(UTC로는 어제)', () => {
+    const now = new Date('2026-12-13T16:30:00Z') // 서울은 12-14 01:30
+    expect(todayIn('Asia/Seoul', now)).toBe('2026-12-14')
+    expect(todayIn('UTC', now)).toBe('2026-12-13')
+  })
+
+  it('메모 변경은 앞뒤 공백을 뺀 글로 비교한다', () => {
+    const note = { day: '2026-12-14', memo: '현관 실측', version: 1 }
+    expect(memoDirty(' 현관 실측 ', note)).toBe(false)
+    expect(memoDirty('현관 실측 2', note)).toBe(true)
+    expect(memoDirty('', null)).toBe(false)
+    expect(memoDirty('새 메모', null)).toBe(true)
+  })
+
+  it('늦게 온 이전 응답은 버린다', () => {
+    const seq = latestOnly()
+    const first = seq.next()
+    const second = seq.next()
+    expect(seq.current(first)).toBe(false)
+    expect(seq.current(second)).toBe(true)
+    seq.cancel()
+    expect(seq.current(second)).toBe(false)
+  })
+
+  it('그림 주소는 사진마다 한 번만 다시 받는다', () => {
+    const once = resignOnce()
+    expect(once.take('a.thumb.jpg')).toBe(true)
+    expect(once.take('a.thumb.jpg')).toBe(false)
+    expect(once.take('b.thumb.jpg')).toBe(true)
+  })
+
+  it('올리는 중 항목은 같은 업체의 오늘 묶음에만 붙는다', () => {
+    const groups: DayGroup[] = [
+      { day: '2026-12-10', note: null, photos: [{ id: 'p1', day: '2026-12-10', width: 1, height: 1, createdBy: 'u', createdAt: '2026-12-10T01:00:00Z' }] },
+    ]
+    const pending = [
+      { id: 'x', consultId: 'c1', status: 'uploading' as const, progress: 40, error: '', retryable: true },
+      { id: 'y', consultId: 'c2', status: 'failed' as const, progress: 0, error: '실패', retryable: false },
+    ]
+    const views = dayViews(groups, pending, 'c1', '2026-12-14')
+    expect(views.map((v) => v.day)).toEqual(['2026-12-14', '2026-12-10'])
+    expect(views[0].pending.map((p) => p.id)).toEqual(['x'])
+    expect(views[0].photos).toEqual([])
+  })
+
+  it('오늘 묶음이 있으면 거기에 붙인다', () => {
+    const groups: DayGroup[] = [{ day: '2026-12-14', note: null, photos: [] }]
+    const pending = [{ id: 'x', consultId: 'c1', status: 'waiting' as const, progress: 0, error: '', retryable: true }]
+    const views = dayViews(groups, pending, 'c1', '2026-12-14')
+    expect(views).toHaveLength(1)
+    expect(views[0].pending).toHaveLength(1)
+  })
+
+  it('연결 끊김은 네트워크 안내로 보인다', () => {
+    expect(photoErrorText({ code: 'network' })).toBe(NETWORK_ERROR)
+  })
+})

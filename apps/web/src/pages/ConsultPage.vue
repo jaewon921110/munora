@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import ConsultForm from '../components/consult/ConsultForm.vue'
+import PhotoSection from '../components/consult/PhotoSection.vue'
 import { consultAbility } from '../lib/consultAbility'
 import { ERROR_MESSAGES, UI } from '../messages'
 import {
@@ -38,16 +39,22 @@ function savedFields(c: { customerName: string; customerPhone: string; siteAddre
 // 편집 칸이 저장된 상담과 다르면 저장하지 않은 변경이 있다
 const dirty = computed(() => editing.value && consults.current !== null && !sameFields(draft.value, savedFields(consults.current)))
 
+// 사진 메모 편집 중 적던 글이 저장본과 다르면 저장하지 않은 변경이다
+const photoSection = ref<InstanceType<typeof PhotoSection> | null>(null)
+function photoDirty(): boolean {
+  return photoSection.value?.dirty === true
+}
+
 // 저장하지 않은 변경이 있으면 나가기 전에 확인한다(뒤로 가기·다른 상담 링크 포함)
 function confirmLeave(): boolean {
-  return !dirty.value || window.confirm(UI.consult.confirmLeave)
+  return (!dirty.value && !photoDirty()) || window.confirm(UI.consult.confirmLeave)
 }
 onBeforeRouteLeave(() => confirmLeave())
 onBeforeRouteUpdate(() => confirmLeave())
 
 // 탭 닫기·새로고침에도 경고한다. 화면을 떠날 때 리스너를 뗀다.
 function onBeforeUnload(e: BeforeUnloadEvent): void {
-  if (!dirty.value) return
+  if (!dirty.value && !photoDirty()) return
   e.preventDefault()
   e.returnValue = ''
 }
@@ -356,6 +363,13 @@ async function removeQuote(quoteId: string): Promise<void> {
           </li>
         </ul>
       </section>
+
+      <PhotoSection
+        :key="current.id"
+        ref="photoSection"
+        :consult-id="current.id"
+        :can-write="ability.write && current.status !== 'closed'"
+      />
 
       <div
         v-if="!editing && (ability.close || ability.reopen || ability.remove)"
