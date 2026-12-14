@@ -25,6 +25,7 @@ type TusOpts = {
   onProgress?: (sent: number, total: number) => void
   onSuccess?: () => void
   onError?: (e: unknown) => void
+  onShouldRetry?: (e: unknown, attempt: number, opts: unknown) => boolean
 }
 
 // 실제 HTTP 없이 TUS 호출을 가짜로 바꾼다. tusStart가 성공·실패를 정한다.
@@ -112,8 +113,14 @@ function tusError(status: number): Error {
 }
 
 // 표 응답 한 번 설정(표 이름으로 나눈다)
+// 표 응답 기본값: 조회(select)는 행 없음, 넣기·고치기·지우기는 성공
+function defaultReply(ops: [string, unknown[]][]): unknown {
+  return ops[0]?.[0] === 'select' ? { data: [], error: null } : { data: [{}], error: null }
+}
+
+// 표 응답 한 번 설정(조회는 기본값 그대로)
 function dbReply(table: string, result: unknown): void {
-  h.reply.mockImplementation((t: string) => (t === table ? result : { data: [{}], error: null }))
+  h.reply.mockImplementation((t, ops) => (t === table && ops[0]?.[0] !== 'select' ? result : defaultReply(ops)))
 }
 
 beforeEach(() => {
@@ -122,7 +129,7 @@ beforeEach(() => {
   h.log.length = 0
   h.tusStart.mockReset().mockImplementation((u) => u.options.onSuccess?.())
   h.tusAbort.mockReset().mockResolvedValue(undefined)
-  h.reply.mockReset().mockImplementation(() => ({ data: [{}], error: null }))
+  h.reply.mockReset().mockImplementation((_t, ops) => defaultReply(ops))
   h.upload.mockReset().mockImplementation(async () => {
     h.calls.push('thumb')
     return { data: {}, error: null }
@@ -272,6 +279,108 @@ describe('createPhotoUpload 올리기', () => {
     await handle.abort()
     await expect(running).rejects.toMatchObject({ code: 'aborted', retryable: true })
     expect(h.tusAbort).toHaveBeenCalledWith(h.uploads[0], false)
+  })
+})
+
+describe('최종 실패의 파일 보존과 재시도 판정 (검토 1차)', () => {
+  it('행 넣기가 장수 초과로 실패해도 행이 이미 있으면(응답을 잃은 첫 넣기) 성공이고 파일을 지우지 않는다', async () => {
+    h.reply.mockImplementation((_t, ops) =>
+      ops[0]?.[0] === 'select' ? { data: [{ id: 'p' }], error: null } : { data: null, error: { code: 'P0001', message: 'photo_limit' } },
+    )
+    await expect(createPhotoUpload(ARGS).start()).resolves.toBeUndefined()
+    expect(h.remove).not.toHaveBeenCalled()
+  })
+
+  it('최종 행 오류 뒤 조회가 실패하면 재시도 가능한 오류이고 파일을 지우지 않는다', async () => {
+    h.reply.mockImplementation((_t, ops) =>
+      ops[0]?.[0] === 'select' ? { data: null, error: { code: '57014', message: 'timeout' } } : { data: null, error: { code: 'P0001', message: 'photo_limit' } },
+    )
+    await expect(createPhotoUpload(ARGS).start()).rejects.toMatchObject({ retryable: true })
+    expect(h.remove).not.toHaveBeenCalled()
+  })
+
+  it.each(['55P03', '40P01', '40001', '57014'])('행 넣기 오류 %s(잠금·교착·직렬화·시간 초과)는 재시도 가능이고 파일을 지우지 않는다', async (code) => {
+    dbReply('consult_photos', { data: null, error: { code, message: 'retryable' } })
+    await expect(createPhotoUpload(ARGS).start()).rejects.toMatchObject({ retryable: true })
+    expect(h.remove).not.toHaveBeenCalled()
+  })
+
+  it.each([401, 408, 423, 429, 500])('큰 그림 TUS %i는 재시도 가능한 network이고 파일을 지우지 않는다', async (status) => {
+    h.tusStart.mockImplementationOnce((u) => u.options.onError?.(tusError(status)))
+    await expect(createPhotoUpload(ARGS).start()).rejects.toMatchObject({ code: 'network', retryable: true })
+    expect(h.remove).not.toHaveBeenCalled()
+  })
+
+  it.each([413, 415])('큰 그림 TUS %i는 unsupported_image 최종 오류이고 파일을 지운다', async (status) => {
+    h.tusStart.mockImplementationOnce((u) => u.options.onError?.(tusError(status)))
+    await expect(createPhotoUpload(ARGS).start()).rejects.toMatchObject({ code: 'unsupported_image', retryable: false })
+    expect(h.remove).toHaveBeenCalledWith([FULL, THUMB])
+  })
+
+  it('작은 그림 statusCode 415는 unsupported_image 최종 오류다', async () => {
+    h.upload.mockResolvedValueOnce({ data: null, error: { statusCode: '415', message: 'mime' } })
+    await expect(createPhotoUpload(ARGS).start()).rejects.toMatchObject({ code: 'unsupported_image', retryable: false })
+    expect(h.remove).toHaveBeenCalledWith([FULL, THUMB])
+  })
+
+  it('작은 그림 statusCode 500은 재시도 가능한 network이다', async () => {
+    h.upload.mockResolvedValueOnce({ data: null, error: { statusCode: '500', message: 'boom' } })
+    await expect(createPhotoUpload(ARGS).start()).rejects.toMatchObject({ code: 'network', retryable: true })
+    expect(h.remove).not.toHaveBeenCalled()
+  })
+
+  describe('onShouldRetry', () => {
+    async function opts(): Promise<TusOpts> {
+      await createPhotoUpload(ARGS).start()
+      return h.uploads[0].options
+    }
+
+    it.each([409, 403, 413, 415])('최종 상태 %i는 재시도하지 않는다', async (status) => {
+      expect((await opts()).onShouldRetry?.(tusError(status), 0, {})).toBe(false)
+    })
+
+    it.each([423, 500])('서버 재시도 대상 %i는 라이브러리 기본대로 재시도한다', async (status) => {
+      expect((await opts()).onShouldRetry?.(tusError(status), 0, {})).toBe(true)
+    })
+
+    it.each([401, 408, 429])('그 밖의 4xx %i는 라이브러리 기본대로 재시도하지 않는다(화면에는 재시도 가능한 network로 나온다)', async (status) => {
+      expect((await opts()).onShouldRetry?.(tusError(status), 0, {})).toBe(false)
+    })
+
+    it('오프라인이면 재시도하지 않는다(기본 동작 유지)', async () => {
+      vi.stubGlobal('navigator', { onLine: false })
+      try {
+        expect((await opts()).onShouldRetry?.(tusError(500), 0, {})).toBe(false)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+  })
+
+  it('start가 도는 중에 다시 부르면 같은 실행을 기다리고, 새 체인을 시작하지 않는다', async () => {
+    h.tusStart.mockImplementationOnce(() => undefined)
+    const handle = createPhotoUpload(ARGS)
+    const first = handle.start()
+    const second = handle.start()
+    expect(h.tusStart).toHaveBeenCalledTimes(1)
+
+    h.uploads[0].options.onSuccess?.()
+    await expect(Promise.all([first, second])).resolves.toEqual([undefined, undefined])
+    expect(h.log.filter((l) => l.table === 'consult_photos')).toHaveLength(1)
+  })
+
+  it('작은 그림 올리는 중에 abort하면 행을 넣지 않고, 다시 start하면 이어서 넣는다', async () => {
+    const handle = createPhotoUpload(ARGS)
+    h.upload.mockImplementationOnce(async () => {
+      h.calls.push('thumb')
+      await handle.abort()
+      return { data: {}, error: null }
+    })
+    await expect(handle.start()).rejects.toMatchObject({ code: 'aborted', retryable: true })
+    expect(h.log.some((l) => l.table === 'consult_photos')).toBe(false)
+
+    await expect(handle.start()).resolves.toBeUndefined()
+    expect(h.log.some((l) => l.table === 'consult_photos')).toBe(true)
   })
 })
 

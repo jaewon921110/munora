@@ -54,7 +54,8 @@ function dbError(error: { code?: string; message?: string }): PhotoError {
   if (error.message === 'photo_limit') return new PhotoError('photo_limit', false)
   if (error.code === '42501') return new PhotoError('forbidden', false)
   if (error.code === undefined) return new PhotoError('network', true)
-  return new PhotoError('internal', false)
+  // 잠금·교착·직렬화·시간 초과 등은 다시 시도한다. 최종 오류는 위 셋뿐이다.
+  return new PhotoError('internal', true)
 }
 
 // 저장소 오류의 statusCode("409", "403" 같은 문자열)
@@ -78,6 +79,21 @@ export function createPhotoUpload(args: UploadArgs): UploadHandle {
   let pending: { resolve: () => void; reject: (e: unknown) => void } | null = null
   let fullDone = false
   let thumbDone = false
+  let running: Promise<void> | null = null
+  let aborted = false
+
+  function checkAborted(): void {
+    if (aborted) throw new PhotoError('aborted', true)
+  }
+
+  // 403·413·415는 최종이다: 파일을 지우고 다시 시도하지 않는다. 그 밖(401·408·423·429·5xx·연결 끊김)은 다시 시도한다.
+  async function failFile(status: number | undefined): Promise<never> {
+    if (status === 403 || status === 413 || status === 415) {
+      await removeFiles(args.tenantId, args.consultId, args.id)
+      throw new PhotoError(status === 403 ? 'forbidden' : 'unsupported_image', false)
+    }
+    throw new PhotoError('network', true)
+  }
 
   // TUS 한 번의 결과를 Promise로 기다린다
   function sendFull(): Promise<void> {
@@ -99,6 +115,13 @@ export function createPhotoUpload(args: UploadArgs): UploadHandle {
           onProgress: (sent, total) => args.onProgress(total > 0 ? Math.floor((sent * 100) / total) : 0),
           onSuccess: () => pending?.resolve(),
           onError: (e) => pending?.reject(e),
+          // 이미 있는 파일(409)과 최종 상태는 기다리지 않고 바로 알린다. 그 밖의 판정은 라이브러리 기본과 같다(4xx는 423 제외 재시도 안 함, 오프라인이면 재시도 안 함).
+          onShouldRetry: (e) => {
+            const status = tusStatus(e) ?? 0
+            if ([403, 409, 413, 415].includes(status)) return false
+            const online = typeof navigator === 'undefined' || navigator.onLine !== false
+            return (status < 400 || status >= 500 || status === 423) && online
+          },
         })
       }
       tus.start()
@@ -112,11 +135,7 @@ export function createPhotoUpload(args: UploadArgs): UploadHandle {
       if (e instanceof PhotoError) throw e
       const status = tusStatus(e)
       if (status === 409) return // 이미 있는 파일
-      if (status === 403) {
-        await removeFiles(args.tenantId, args.consultId, args.id)
-        throw new PhotoError('forbidden', false)
-      }
-      throw new PhotoError('network', true)
+      await failFile(status)
     }
   }
 
@@ -126,13 +145,9 @@ export function createPhotoUpload(args: UploadArgs): UploadHandle {
       .upload(photoPath(args.tenantId, args.consultId, args.id, true), args.thumb, { contentType: 'image/jpeg', upsert: false })
       .catch((e: unknown) => ({ error: e }))
     if (!error) return
-    const code = storageCode(error)
-    if (code === '409') return // 이미 있는 파일
-    if (code === '403') {
-      await removeFiles(args.tenantId, args.consultId, args.id)
-      throw new PhotoError('forbidden', false)
-    }
-    throw new PhotoError('network', true)
+    const status = Number(storageCode(error))
+    if (status === 409) return // 이미 있는 파일
+    await failFile(status)
   }
 
   async function insertRow(): Promise<void> {
@@ -145,24 +160,51 @@ export function createPhotoUpload(args: UploadArgs): UploadHandle {
       )
     if (!error || error.code === '23505') return // 이미 있는 행
     const mapped = dbError(error)
-    // 행이 들어가지 못했으니 올린 파일을 지운다. 재시도할 수 있는 오류는 파일을 남긴다.
-    if (!mapped.retryable) await removeFiles(args.tenantId, args.consultId, args.id)
+    if (mapped.retryable) throw mapped
+    // 최종 오류여도 행이 이미 있을 수 있다(응답을 잃은 첫 넣기가 들어간 경우). 있으면 성공이고 파일을 지우지 않는다.
+    // 조회가 실패하면 확인할 수 없으므로 파일을 남기고 다시 시도하게 한다.
+    let exists: boolean
+    try {
+      const { data, error: lookupError } = await supabase.from('consult_photos').select('id').eq('id', args.id)
+      if (lookupError) throw lookupError
+      exists = (data ?? []).length > 0
+    } catch {
+      throw new PhotoError('internal', true)
+    }
+    if (exists) return
+    await removeFiles(args.tenantId, args.consultId, args.id)
     throw mapped
   }
 
+  // 끝난 단계는 건너뛰고, 단계마다 중단 표시를 본다
+  async function run(): Promise<void> {
+    checkAborted()
+    if (!fullDone) {
+      await uploadFull()
+      fullDone = true
+    }
+    checkAborted()
+    if (!thumbDone) {
+      await uploadThumb()
+      thumbDone = true
+    }
+    checkAborted()
+    await insertRow()
+  }
+
   return {
-    async start() {
-      if (!fullDone) {
-        await uploadFull()
-        fullDone = true
+    // 도는 중에 다시 부르면 같은 실행을 기다린다(두 번째 체인을 만들지 않는다)
+    start() {
+      if (!running) {
+        aborted = false
+        running = run().finally(() => {
+          running = null
+        })
       }
-      if (!thumbDone) {
-        await uploadThumb()
-        thumbDone = true
-      }
-      await insertRow()
+      return running
     },
     async abort() {
+      aborted = true
       await tus?.abort(false)
       pending?.reject(new PhotoError('aborted', true))
     },
