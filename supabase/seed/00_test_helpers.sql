@@ -182,3 +182,22 @@ end;
 $$;
 
 revoke all on function tests.make_signature(uuid) from public, anon, authenticated, service_role;
+
+-- 상담 한 건과 그 상담의 사진 한 장을 세션(postgres) 역할에서 만든다. 상담 id를 돌려준다(날짜 메모 격리 시험용).
+create or replace function tests.make_photo_consult(p_tenant uuid)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_consult uuid;
+begin
+  v_consult := tests.make_consult(p_tenant);
+  insert into public.consult_photos (tenant_id, consult_id, width, height, created_by)
+  values (p_tenant, v_consult, 1, 1, gen_random_uuid());
+  return v_consult;
+end;
+$$;
+
+revoke all on function tests.make_photo_consult(uuid) from public, anon, authenticated, service_role;
