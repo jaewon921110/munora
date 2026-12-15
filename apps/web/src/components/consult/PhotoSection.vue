@@ -7,12 +7,15 @@ import { UI } from '../../messages'
 import { useConsultPhotos } from '../../stores/consultPhotos'
 import { usePhotoUploads } from '../../stores/photoUploads'
 import { useSession } from '../../stores/session'
+import CompositeEditor from './CompositeEditor.vue'
 import PhotoViewer, { type ViewerItem } from './PhotoViewer.vue'
 
 // 상담 상세의 사진 영역. 날짜 묶음마다 메모와 썸네일 격자를 보이고, 올리기·메모 쓰기·크게 보기를 연다.
 const props = defineProps<{
   consultId: string
   canWrite: boolean
+  // 서명한 견적 id(합성 화면이 기본으로 고를 견적)
+  signedQuoteId: string | null
 }>()
 
 const store = useConsultPhotos()
@@ -36,15 +39,49 @@ const noSavedPhotos = computed(() => {
   return view === undefined || view.photos.length === 0
 })
 
-// 적던 글이 저장본과 다르면 참. 상담 화면이 나가기 전에 이 값을 본다.
-const dirty = computed(() => {
+// 메모 글이 저장본과 다르면 참
+const memoEditDirty = computed(() => {
   if (editingDay.value === null) return false
   if (noSavedPhotos.value) return !closesEditor(draft.value, base.value)
   return memoDirtyFor(editingDay.value, draft.value, store.days)
 })
+// 합성 편집 화면에서 저장하지 않은 변경이 있는가(편집 화면이 알린다)
+const compositeDirty = ref(false)
+// 적던 글 또는 합성 편집이 저장본과 다르면 참. 상담 화면이 나가기 전에 이 값을 본다.
+const dirty = computed(() => memoEditDirty.value || compositeDirty.value)
 // 저장하지 않은 변경이 있는 날짜(크게 보기에서 마지막 사진을 지울 때 경고에 쓴다)
-const dirtyDay = computed(() => (dirty.value ? editingDay.value : null))
+const dirtyDay = computed(() => (memoEditDirty.value ? editingDay.value : null))
 defineExpose({ dirty })
+
+// 문 올려 보기: 편집 화면이 열린 사진 id. 닫으면 뷰어의 "문 올려 보기" 버튼으로 포커스를 돌린다.
+const compositing = ref<string | null>(null)
+const viewerEl = ref<InstanceType<typeof PhotoViewer> | null>(null)
+const compositePhoto = computed(() => store.photos.find((p) => p.id === compositing.value) ?? null)
+const compositeSrc = computed(() => (compositing.value ? store.urlOf(store.pathOf(compositing.value)) : undefined))
+
+function openComposite(photoId: string): void {
+  compositing.value = photoId
+  void store.ensure(store.pathOf(photoId))
+}
+
+async function onCompositeClose(): Promise<void> {
+  compositing.value = null
+  compositeDirty.value = false
+  await nextTick()
+  viewerEl.value?.focusComposite()
+}
+
+function onCompositeImageFailed(): void {
+  if (compositing.value) void store.imageFailed(store.pathOf(compositing.value))
+}
+
+// 편집 중인 사진이 목록에서 사라지면(다른 사람이 지움) 편집 화면도 닫는다
+watch(compositePhoto, (p) => {
+  if (compositing.value !== null && p === null) {
+    compositing.value = null
+    compositeDirty.value = false
+  }
+})
 
 // 목록에서 사라진 편집 날짜도 글 칸을 보여 준다(적은 글이 안 보이면 안 된다)
 const shownDays = computed(() => daysWithEditor(store.days, editingDay.value))
@@ -401,6 +438,10 @@ onUnmounted(() => {
               v-else
               class="tile-note"
             >{{ thumbBroken(photo.id) ? UI.photos.thumbFailed : UI.photos.loading }}</span>
+            <span
+              v-if="store.composited.has(photo.id)"
+              class="badge"
+            >{{ UI.photos.composite }}</span>
           </button>
         </li>
 
@@ -459,11 +500,28 @@ onUnmounted(() => {
 
     <PhotoViewer
       v-if="viewing"
+      ref="viewerEl"
       :items="viewerItems"
       :open-id="viewing.id"
       :can-write="canWrite"
       :dirty-day="dirtyDay"
       @close="onViewerClose"
+      @composite="openComposite"
+    />
+
+    <!-- 뷰어 밖(형제)에 둔다: 방향키가 사진 넘기기로 가지 않게 -->
+    <CompositeEditor
+      v-if="compositing !== null && compositePhoto !== null"
+      :key="compositing"
+      :photo="compositePhoto"
+      :src="compositeSrc"
+      :consult-id="consultId"
+      :signed-quote-id="signedQuoteId"
+      :can-write="canWrite"
+      @close="onCompositeClose"
+      @saved="store.refreshComposited()"
+      @image-failed="onCompositeImageFailed"
+      @dirty="(v: boolean) => (compositeDirty = v)"
     />
   </section>
 </template>
@@ -661,6 +719,17 @@ h2 {
 .tile:focus-visible {
   outline: 3px solid #7d6451;
   outline-offset: 2px;
+}
+
+.badge {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #fff;
+  background: rgb(16 28 46 / 0.8);
+  font-size: 13px;
 }
 
 .tile-note,

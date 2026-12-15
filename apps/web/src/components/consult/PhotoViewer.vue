@@ -25,12 +25,14 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   close: []
+  composite: [photoId: string]
 }>()
 
 const store = useConsultPhotos()
 const consults = useConsults()
 const dlg = ref<HTMLDialogElement | null>(null)
 const closeBtn = ref<HTMLButtonElement | null>(null)
+const compositeBtn = ref<HTMLButtonElement | null>(null)
 // 지금 보이는 사진은 id로 붙잡는다. 목록이 다시 읽혀도 같은 사진을 가리킨다.
 const currentId = ref(props.openId)
 const busy = ref(false)
@@ -52,6 +54,19 @@ const uploader = computed(() => {
 const removesNote = computed(
   () => cur.value !== null && removesDayMemo(cur.value.dayCount, cur.value.dayHasNote, props.dirtyDay === cur.value.day),
 )
+// 문 올려 보기: 쓸 수 있거나, 이미 합성이 있으면 보인다(읽기 전용이면 합성이 있을 때만)
+const canCompose = computed(() => cur.value !== null && (props.canWrite || store.composited.has(cur.value.photo.id)))
+
+// 합성 화면을 닫고 돌아왔을 때 포커스를 버튼에 둔다
+function focusComposite(): void {
+  compositeBtn.value?.focus()
+}
+
+defineExpose({ focusComposite })
+
+function openComposite(): void {
+  if (cur.value) emit('composite', cur.value.photo.id)
+}
 
 onMounted(() => {
   // 연 사진이 이미 목록에 없으면 빈 창을 열지 않고 바로 닫는다(닫기 버튼도 없으니)
@@ -106,7 +121,10 @@ function onImageError(): void {
 async function remove(): Promise<void> {
   const c = cur.value
   if (c === null || busy.value) return
-  const message = UI.photos.confirmDelete + (removesNote.value ? UI.photos.confirmDeleteNote : '')
+  const message =
+    UI.photos.confirmDelete +
+    (removesNote.value ? UI.photos.confirmDeleteNote : '') +
+    (store.composited.has(c.photo.id) ? UI.photos.confirmDeleteComposite : '')
   if (!window.confirm(message)) return
   // 다음 사진(없으면 이전 사진)을 먼저 골라 두어, 목록이 바뀌어도 창이 닫히지 않게 한다
   const before = currentId.value
@@ -189,6 +207,15 @@ async function remove(): Promise<void> {
       >
         {{ error }}
       </p>
+      <button
+        v-if="canCompose"
+        ref="compositeBtn"
+        type="button"
+        class="secondary big"
+        @click="openComposite"
+      >
+        {{ UI.composite.open }}
+      </button>
       <div class="nav">
         <button
           type="button"
