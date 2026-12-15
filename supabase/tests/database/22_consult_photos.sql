@@ -286,9 +286,9 @@ select lives_ok(
 );
 select is((select count(*) from public.consult_photo_notes where consult_id = current_setting('t.l')::uuid), 1::bigint, '사진이 한 장 남으면 메모는 남는다');
 
--- 12. 저장소 지우기 판정(정의된 함수로 시험한다): 쓰기 가능한 사람은 참
+-- 12. 저장소 지우기 판정(정의된 함수로 시험한다): 행이 있는 사진의 파일은 누구도 지울 수 없다(같은 경로에 다른 그림을 올리는 바꿔치기 방지)
 select tests.as_user(current_setting('t.c1')::uuid);
-select ok(private.photo_object_deletable(current_setting('t.path_p1'), current_setting('t.c1')), '쓰기 가능한 사람은 자기 상담 파일을 지울 수 있다');
+select ok(not private.photo_object_deletable(current_setting('t.path_p1'), current_setting('t.c1')), '쓰기 가능한 사람도 행이 있는 파일은 지울 수 없다');
 
 -- 12-1. 날짜 메모 갱신: 수정자와 수정 시각은 DB가 정한다. 중지 업체는 0행이고 오류가 없다. 남이 올린 파일도 쓸 수 있는 사람은 지울 수 있다.
 select tests.as_service();
@@ -317,8 +317,13 @@ select ok(
   '고친 뒤 updated_at은 DB가 다시 정한 값이다'
 );
 
-select ok(private.photo_object_deletable(current_setting('t.path_pc2'), current_setting('t.c2')), '쓸 수 있는 사람은 남이 올린 행 있는 파일을 지울 수 있다');
+select ok(not private.photo_object_deletable(current_setting('t.path_pc2'), current_setting('t.c2')), '행이 있으면 남이 올린 파일은 지울 수 없다');
 select ok(private.photo_object_deletable(current_setting('t.path_pc2n'), current_setting('t.c2')), '쓸 수 있는 사람은 남이 올린 행 없는 파일도 지울 수 있다');
+select lives_ok(
+  $$delete from public.consult_photos where id = current_setting('t.pc2')::uuid$$,
+  '행을 먼저 지운다'
+);
+select ok(private.photo_object_deletable(current_setting('t.path_pc2'), current_setting('t.c2')), '행을 지운 뒤에는 쓸 수 있는 사람이 남이 올린 파일을 지울 수 있다');
 
 select tests.as_service();
 update public.tenants set status = 'suspended' where id = current_setting('t.co')::uuid;

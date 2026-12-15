@@ -337,7 +337,8 @@ begin
   ) < 400;
 end;
 $$;
--- 저장소 지우기 판정: 쓸 수 있는 사람은 참. 아니면 올린 본인이고 그 사진의 행이 없을 때만 참.
+-- 저장소 지우기 판정: 그 사진의 행이 없어야 하고(지우기는 행 → 파일 순서), 그다음 쓸 수 있는 사람이거나 올린 본인이어야 한다.
+-- 행이 있는 동안 파일을 지울 수 있으면 같은 경로에 다른 그림을 올려 날짜·작성자를 둔 채 사진을 바꿀 수 있다.
 -- 행 없음은 경로의 (업체, 상담, 사진 id)로 정의자 권한에서 본다. 상담을 못 보게 된 호출자도 행을 없는 것으로 만들 수 없다.
 create function private.photo_object_deletable(p_name text, p_owner text) returns boolean
 language plpgsql stable security definer set search_path = ''
@@ -349,15 +350,14 @@ begin
   if v_parts is null then
     return false;
   end if;
-  if private.photo_object_access(p_name, true) then
-    return true;
+  if exists (
+    select 1 from public.consult_photos p
+    where p.tenant_id = v_parts[1] and p.consult_id = v_parts[2] and p.id = v_parts[3]
+  ) then
+    return false;
   end if;
-  return auth.uid() is not null
-    and p_owner = auth.uid()::text
-    and not exists (
-      select 1 from public.consult_photos p
-      where p.tenant_id = v_parts[1] and p.consult_id = v_parts[2] and p.id = v_parts[3]
-    );
+  return private.photo_object_access(p_name, true)
+    or (auth.uid() is not null and p_owner = auth.uid()::text);
 end;
 $$;
 
