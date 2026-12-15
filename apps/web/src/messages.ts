@@ -191,6 +191,7 @@ export const UI = {
     noteCancel: '취소',
     noteLabel: (day: string) => `${day} 메모`,
     noteConflict: '다른 사람이 먼저 고쳤습니다. 최신 메모를 확인해 주세요.',
+    noteNoPhotos: '이 날짜에는 사진이 남아 있지 않아 메모를 저장할 수 없습니다.',
     uploading: (n: number) => `${n}장 올리는 중`,
     failed: (n: number) => `${n}장 실패`,
     waiting: '기다리는 중',

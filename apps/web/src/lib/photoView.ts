@@ -62,6 +62,19 @@ export function memoDirtyFor(day: string, draft: string, days: Pick<DayView, 'da
   return view === undefined ? false : memoDirty(draft, view.note)
 }
 
+// 편집 중인 날짜의 저장된 사진이 다 없어졌을 때: 글을 고치지 않았으면 편집기를 닫아도 잃을 것이 없다(공백 차이는 무시)
+export function closesEditor(draft: string, base: string): boolean {
+  return draft.trim() === base.trim()
+}
+
+// 편집 중인 날짜가 목록에서 사라졌으면(사진이 다 지워짐) 글 칸을 붙들 빈 묶음을 붙인다. 목록에 있으면 그대로 둔다.
+export function daysWithEditor(days: DayView[], editingDay: string | null): DayView[] {
+  if (editingDay === null || days.some((d) => d.day === editingDay)) return days
+  return [...days, { day: editingDay, note: null, photos: [], pending: [] }].sort((a, b) =>
+    a.day < b.day ? 1 : a.day > b.day ? -1 : 0,
+  )
+}
+
 // 메모는 저장된 사진이 있는 날짜에만 쓴다(사진이 없으면 DB가 메모 넣기를 거부한다). 쓰기 권한도 있어야 한다.
 export function canEditMemo(photoCount: number, canWrite: boolean): boolean {
   return canWrite && photoCount > 0

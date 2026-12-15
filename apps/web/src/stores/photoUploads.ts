@@ -200,7 +200,10 @@ export const usePhotoUploads = defineStore('photoUploads', () => {
     })
     // 올리지 못한 사진이 남아 있으면 페이지를 떠나기 전에 묻는다
     window.addEventListener('beforeunload', (e) => {
-      if (items.value.length > 0) e.preventDefault()
+      if (items.value.length > 0) {
+        e.preventDefault()
+        e.returnValue = ''
+      }
     })
   }
 

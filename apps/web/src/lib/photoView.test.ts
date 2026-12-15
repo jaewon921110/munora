@@ -12,6 +12,8 @@ import {
   removesDayMemo,
   resignOnce,
   todayIn,
+  closesEditor,
+  daysWithEditor,
   unsignedBroken,
 } from './photoView'
 import type { DayGroup } from './photos'
@@ -109,5 +111,27 @@ describe('사진 화면 계산', () => {
     expect(pendingControls(failed, false)).toEqual({ retry: false, cancel: true })
     expect(pendingControls(waiting, false)).toEqual({ retry: false, cancel: true })
     expect(pendingControls({ ...failed, retryable: false }, true)).toEqual({ retry: false, cancel: true })
+  })
+})
+
+describe('편집 중인 날짜가 사진을 잃었을 때', () => {
+  it('글을 고치지 않았으면 편집기를 닫고, 고쳤으면 닫지 않는다(공백 차이는 무시)', () => {
+    expect(closesEditor('', '')).toBe(true)
+    expect(closesEditor('  메모 ', '메모')).toBe(true)
+    expect(closesEditor('', '메모')).toBe(false)
+    expect(closesEditor('새 글', '')).toBe(false)
+  })
+
+  it('목록에서 사라진 편집 날짜는 글 칸을 붙들 빈 묶음으로 다시 붙인다', () => {
+    const kept = daysWithEditor([{ day: '2026-12-10', note: null, photos: [], pending: [] }], '2026-12-14')
+    // 목록은 최신 날짜가 먼저다
+    expect(kept.map((d) => d.day)).toEqual(['2026-12-14', '2026-12-10'])
+    expect(kept[0]).toEqual({ day: '2026-12-14', note: null, photos: [], pending: [] })
+  })
+
+  it('목록에 있거나 편집 중이 아니면 목록을 그대로 돌려준다', () => {
+    const days = [{ day: '2026-12-14', note: null, photos: [], pending: [] }]
+    expect(daysWithEditor(days, '2026-12-14')).toBe(days)
+    expect(daysWithEditor(days, null)).toBe(days)
   })
 })

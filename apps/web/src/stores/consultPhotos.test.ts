@@ -64,4 +64,21 @@ describe('상담 사진 스토어', () => {
     await store.remove('p1')
     expect(store.photos.map((p) => p.id)).toEqual(['p2'])
   })
+
+  it('그림이 안 뜰 때 다시 받은 주소가 지금과 같으면 조회 값을 바꿔 다시 요청하게 한다', async () => {
+    const same = 'https://x/p1.jpg?token=same'
+    h.list.mockResolvedValue({ photos: [photo('p1')], notes: [] })
+    h.sign.mockImplementation(async (paths: string[]) => new Map(paths.map((p) => [p, same])))
+    const store = useConsultPhotos()
+    await store.open('c1', 't1')
+    const path = store.pathOf('p1', true)
+    expect(store.urlOf(path)).toBe(same)
+    // 다시 받은 주소도 같다(같은 초에 받은 토큰)
+    h.sign.mockResolvedValue(new Map([[path, same]]))
+    await store.imageFailed(path)
+    const next = store.urlOf(path)
+    expect(next).not.toBe(same)
+    expect(next?.startsWith(`${same}&retry=`)).toBe(true)
+    expect(store.isBroken(path)).toBe(false)
+  })
 })

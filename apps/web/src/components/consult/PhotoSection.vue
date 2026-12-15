@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { fitWithin } from '../../lib/photoImage'
 import type { Photo } from '../../lib/photos'
-import { canEditMemo, dayTitle, memoDirty, memoDirtyFor, pendingControls, photoErrorText } from '../../lib/photoView'
+import { canEditMemo, closesEditor, daysWithEditor, dayTitle, memoDirty, memoDirtyFor, pendingControls, photoErrorText } from '../../lib/photoView'
 import { UI } from '../../messages'
 import { useConsultPhotos } from '../../stores/consultPhotos'
 import { usePhotoUploads } from '../../stores/photoUploads'
@@ -22,25 +22,39 @@ const session = useSession()
 // 메모 편집 중인 날짜와 적던 글. 다시 읽어도 이 글은 남는다.
 const editingDay = ref<string | null>(null)
 const draft = ref('')
+// 편집을 시작할 때의 저장본 글
+const base = ref('')
 const saving = ref(false)
 const conflict = ref(false)
 const noteError = ref('')
 const memoEl = ref<HTMLTextAreaElement | null>(null)
 
+// 편집 중인 날짜에 저장된 사진이 없는가(다른 사람이 마지막 사진을 지움). 이때는 저장할 수 없다.
+const noSavedPhotos = computed(() => {
+  if (editingDay.value === null) return false
+  const view = store.days.find((d) => d.day === editingDay.value)
+  return view === undefined || view.photos.length === 0
+})
+
 // 적던 글이 저장본과 다르면 참. 상담 화면이 나가기 전에 이 값을 본다.
-const dirty = computed(() => editingDay.value !== null && memoDirtyFor(editingDay.value, draft.value, store.days))
+const dirty = computed(() => {
+  if (editingDay.value === null) return false
+  if (noSavedPhotos.value) return !closesEditor(draft.value, base.value)
+  return memoDirtyFor(editingDay.value, draft.value, store.days)
+})
 // 저장하지 않은 변경이 있는 날짜(크게 보기에서 마지막 사진을 지울 때 경고에 쓴다)
 const dirtyDay = computed(() => (dirty.value ? editingDay.value : null))
 defineExpose({ dirty })
 
-// 편집 중인 날짜에 저장된 사진이 없어졌으면(지워짐, 사진 없는 날짜) 편집기를 닫는다.
-// 읽기 전용이 되어도 닫지 않는다: 적은 글은 남기고 저장만 막는다.
+// 목록에서 사라진 편집 날짜도 글 칸을 보여 준다(적은 글이 안 보이면 안 된다)
+const shownDays = computed(() => daysWithEditor(store.days, editingDay.value))
+
+// 편집 중인 날짜의 저장된 사진이 없어졌으면: 글을 안 고쳤으면 닫고, 고쳤으면 글을 남기고 저장만 막는다.
 watch(
   () => store.days,
   () => {
-    if (editingDay.value === null) return
-    const view = store.days.find((d) => d.day === editingDay.value)
-    if (view === undefined || view.photos.length === 0) cancelEdit()
+    if (editingDay.value === null || !noSavedPhotos.value) return
+    if (closesEditor(draft.value, base.value)) cancelEdit()
   },
 )
 
@@ -137,6 +151,7 @@ watch(
 function startEdit(day: string, memo: string): void {
   editingDay.value = day
   draft.value = memo
+  base.value = memo
   conflict.value = false
   noteError.value = ''
   void nextTick(() => memoEl.value?.focus())
@@ -145,6 +160,7 @@ function startEdit(day: string, memo: string): void {
 function cancelEdit(): void {
   editingDay.value = null
   draft.value = ''
+  base.value = ''
   conflict.value = false
   noteError.value = ''
 }
@@ -157,7 +173,7 @@ async function saveNote(day: string): Promise<void> {
     cancelEdit()
     return
   }
-  if (!props.canWrite) return
+  if (!props.canWrite || noSavedPhotos.value) return
   saving.value = true
   conflict.value = false
   noteError.value = ''
@@ -271,7 +287,7 @@ onUnmounted(() => {
     </p>
 
     <div
-      v-for="view in store.days"
+      v-for="view in shownDays"
       :key="view.day"
       class="day"
     >
@@ -293,6 +309,13 @@ onUnmounted(() => {
             class="memo-label"
             :for="`memo-${view.day}`"
           >{{ UI.photos.noteLabel(dayTitle(view.day)) }}</label>
+          <p
+            v-if="noSavedPhotos"
+            role="alert"
+            class="alert"
+          >
+            {{ UI.photos.noteNoPhotos }}
+          </p>
           <p
             v-if="conflict"
             role="alert"
@@ -318,7 +341,7 @@ onUnmounted(() => {
           />
           <div class="memo-actions">
             <button
-              v-if="canWrite"
+              v-if="canWrite && !noSavedPhotos"
               type="submit"
               class="primary inline"
               :disabled="saving"

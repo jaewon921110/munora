@@ -382,7 +382,10 @@ describe('usePhotoUploads 대기열', () => {
     await flush()
 
     const busy = new Event('beforeunload', { cancelable: true })
+    // 브라우저가 대화상자를 띄우려면 returnValue를 정해 둬야 한다(ConsultPage와 같은 방식)
+    Object.defineProperty(busy, 'returnValue', { value: undefined, writable: true, configurable: true })
     window.dispatchEvent(busy)
     expect(busy.defaultPrevented).toBe(true)
+    expect(busy.returnValue).toBe('')
   })
 })

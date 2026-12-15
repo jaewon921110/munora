@@ -15,8 +15,9 @@ create table public.consult_photos (
   created_at timestamptz not null default now(),
   primary key (tenant_id, id),
   foreign key (tenant_id, consult_id) references public.consults (tenant_id, id),
-  constraint consult_photos_width_check check (width > 0),
-  constraint consult_photos_height_check check (height > 0)
+  -- 긴 변 상한: 사진 줄이기 상한(photoImage.ts의 FULL_EDGE 2000)보다 넉넉한 4000
+  constraint consult_photos_width_check check (width between 1 and 4000),
+  constraint consult_photos_height_check check (height between 1 and 4000)
 );
 -- 장수 세기와 날짜별 마지막 사진 확인용
 create index consult_photos_day_idx on public.consult_photos (tenant_id, consult_id, day);
@@ -32,7 +33,7 @@ create table public.consult_photo_notes (
   version integer not null default 1,
   primary key (tenant_id, consult_id, day),
   foreign key (tenant_id, consult_id) references public.consults (tenant_id, id),
-  constraint consult_photo_notes_memo_len check (char_length(memo) between 1 and 500 and btrim(memo) <> '')
+  constraint consult_photo_notes_memo_len check (char_length(memo) between 1 and 500 and btrim(memo, E' \t\r\n') <> '')
 );
 
 -- 상담을 보고 쓸 수 있는가(RLS용). 상담이 있고 지워지지 않았어야 한다.
@@ -175,7 +176,7 @@ begin
   if tg_op = 'DELETE' then
     return old;
   end if;
-  new.memo := btrim(new.memo);
+  new.memo := btrim(new.memo, E' \t\r\n');
   new.updated_by := auth.uid();
   return new;
 end;
@@ -317,16 +318,22 @@ language plpgsql stable security definer set search_path = ''
 as $$
 declare
   v_parts uuid[];
-  v_prefix text;
+  v_lo text;
+  v_hi text;
 begin
   v_parts := private.photo_path_parts(p_name);
   if v_parts is null then
     return false;
   end if;
-  v_prefix := v_parts[1]::text || '/' || v_parts[2]::text || '/';
+  -- 상담 폴더 이름은 [업체/상담/, 업체/상담0) 범위다('/'의 다음 글자는 '0'). 범위는 C 정렬로 잰다.
+  -- 인덱스 idx_objects_bucket_id_name(bucket_id, name COLLATE "C")를 쓰려면 같은 정렬이어야 한다.
+  v_lo := v_parts[1]::text || '/' || v_parts[2]::text || '/';
+  v_hi := v_parts[1]::text || '/' || v_parts[2]::text || '0';
   return (
     select count(*) from storage.objects o
-    where o.bucket_id = 'consult-photos' and starts_with(o.name, v_prefix)
+    where o.bucket_id = 'consult-photos'
+      and o.name COLLATE "C" >= v_lo COLLATE "C"
+      and o.name COLLATE "C" < v_hi COLLATE "C"
   ) < 400;
 end;
 $$;

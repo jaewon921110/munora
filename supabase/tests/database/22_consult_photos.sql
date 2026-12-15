@@ -352,6 +352,40 @@ select throws_ok(
   $$update public.consult_photo_notes set memo = repeat(' ', 20) where consult_id = current_setting('t.m')::uuid$$,
   '23514', null, '공백만 있는 메모는 거부된다'
 );
+select throws_ok(
+  $$update public.consult_photo_notes set memo = E'\t\r\n ' where consult_id = current_setting('t.m')::uuid$$,
+  '23514', null, '탭·줄바꿈만 있는 메모는 거부된다'
+);
+select lives_ok(
+  $$update public.consult_photo_notes set memo = E'\t 메모 \n' where consult_id = current_setting('t.m')::uuid$$,
+  '앞뒤 탭·줄바꿈이 있는 메모는 넣을 수 있다'
+);
+select is((select memo from public.consult_photo_notes where consult_id = current_setting('t.m')::uuid), '메모', '저장되는 메모는 탭·줄바꿈도 뺀 값이다');
+
+-- 12-2b. 사진 크기 상한: 긴 변은 사진 줄이기 상한(2000)보다 충분히 큰 4000까지만 받는다
+select throws_ok(
+  $$insert into public.consult_photos (consult_id, width, height) values (current_setting('t.m')::uuid, 4001, 1)$$,
+  '23514', null, '가로 4001은 거부된다'
+);
+select throws_ok(
+  $$insert into public.consult_photos (consult_id, width, height) values (current_setting('t.m')::uuid, 1, 4001)$$,
+  '23514', null, '세로 4001은 거부된다'
+);
+select lives_ok(
+  $$insert into public.consult_photos (consult_id, width, height) values (current_setting('t.m')::uuid, 4000, 4000)$$,
+  '가로·세로 4000은 받는다'
+);
+
+-- 12-2c. 같은 이름으로 다시 올리면 거부된다(덮어쓰기 없음): 이름은 유일하고 고치기 정책이 없다
+select tests.as_service();
+insert into storage.objects (bucket_id, name, owner_id)
+values ('consult-photos', format('%s/%s/11111111-1111-1111-1111-111111111111.jpg', current_setting('t.co'), current_setting('t.m')), current_setting('t.c1'));
+select tests.as_user(current_setting('t.c1')::uuid);
+select throws_ok(
+  format($$insert into storage.objects (bucket_id, name, owner_id) values ('consult-photos', %L, %L)$$,
+         format('%s/%s/11111111-1111-1111-1111-111111111111.jpg', current_setting('t.co'), current_setting('t.m')), current_setting('t.c1')),
+  '23505', null, '같은 이름의 저장소 객체는 다시 올릴 수 없다(덮어쓰기 없음)'
+);
 
 -- 12-3. 저장소 폴더 상한: 상담 폴더(업체/상담/)에 파일이 400개면 새 파일을 넣을 수 없다. 다른 상담 폴더는 영향이 없다.
 select tests.as_service();
@@ -380,6 +414,18 @@ select lives_ok(
          format('%s/%s/%s.jpg', current_setting('t.co'), current_setting('t.m'), gen_random_uuid()), current_setting('t.c1')),
   '다른 상담 폴더는 상한의 영향을 받지 않는다'
 );
+-- 12-4. 폴더 세기는 상담 폴더 하나만 센다: 옆 상담 폴더(m)가 400개여도 빈 상담 폴더(z)에는 넣을 수 있다
+select tests.as_service();
+select set_config('t.z', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
+insert into storage.objects (bucket_id, name, owner_id)
+select 'consult-photos', format('%s/%s/%s.jpg', current_setting('t.co'), current_setting('t.m'), gen_random_uuid()), current_setting('t.c1')
+from generate_series(1, 400 - (
+  select count(*)::int from storage.objects
+  where bucket_id = 'consult-photos' and starts_with(name, format('%s/%s/', current_setting('t.co'), current_setting('t.m')))));
+select tests.as_user(current_setting('t.c1')::uuid);
+select ok(not private.photo_folder_has_room(format('%s/%s/%s.jpg', current_setting('t.co'), current_setting('t.m'), gen_random_uuid())), '옆 상담 폴더가 400개면 그 폴더에는 넣을 수 없다');
+select ok(private.photo_folder_has_room(format('%s/%s/%s.jpg', current_setting('t.co'), current_setting('t.z'), gen_random_uuid())), '옆 폴더가 가득 차도 빈 상담 폴더에는 넣을 수 있다');
+
 -- 13. 정책 구조: consult-photos 버킷과 객체 정책
 select tests.as_service();
 select is((select public from storage.buckets where id = 'consult-photos'), false, '버킷은 비공개다');
