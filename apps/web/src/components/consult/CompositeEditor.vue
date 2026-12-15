@@ -22,10 +22,14 @@ import {
   newPlacement,
   pendingWrites,
   placementsOf,
+  previewGroups,
+  previewLookFor,
   refreshVersions,
   savedOf,
   stageMatrix,
   toPixels,
+  TWEEN_MS,
+  tween,
   type DoorRow,
   type Placement,
 } from '../../lib/compositeEdit'
@@ -82,6 +86,14 @@ const imgLoaded = ref(false)
 const imgFailed = ref(false)
 const box = ref({ width: 0, height: 0 })
 const offset = ref({ x: 0, y: 0 })
+// 보여 주기 모드: 편집 칸을 숨기고 사진과 미리 보기·열기만 남긴다
+const showMode = ref(false)
+const modeBtn = ref<HTMLButtonElement | null>(null)
+// 문마다 지금 열림 값(0..1)과 가려는 상태(열기면 1). 저장하지 않는다.
+const opens = ref<Record<string, number>>({})
+const wants = ref<Record<string, 0 | 1>>({})
+// 옵션 미리 보기: 그룹 id → 고른 옵션 id 목록. 없는 그룹은 견적대로. 저장하지 않는다.
+const picks = ref<Record<string, string[]>>({})
 
 const editable = computed(() => props.canWrite)
 const currentQuote = computed(() => quotes.value.find((q) => q.id === quoteId.value) ?? null)
@@ -135,8 +147,10 @@ const drawn = computed<Drawn[]>(() => {
   const sh = box.value.height
   const out: Drawn[] = []
   for (const p of placements.value) {
-    const look = lookFor(p, q, cat)
-    if (look === null) continue
+    const base = lookFor(p, q, cat)
+    if (base === null) continue
+    // 고른 문만 미리 본 옵션을 얹는다(저장 값은 placements에 없다)
+    const look = p.key === selected.value ? (previewLookFor(p, q, cat, picks.value) ?? base) : base
     const m = stageMatrix(p.corners, look.template, sw, sh)
     const size = DOOR_SIZE[look.template]
     out.push({
@@ -156,6 +170,24 @@ const drawn = computed<Drawn[]>(() => {
 })
 const selectedDrawn = computed(() => drawn.value.find((d) => d.selected) ?? null)
 
+// 열기·닫기 대상: 고른 문, 문이 하나뿐이면 그 문
+const openTarget = computed(() => selectedDrawn.value ?? (drawn.value.length === 1 ? drawn.value[0] : null))
+const allWanted = computed(() => drawn.value.length > 0 && drawn.value.every((d) => wantOf(d.key) === 1))
+
+// 미리 보기 대상: 고른 문의 견적 문과 상품 그룹
+const previewDoor = computed(() => {
+  const key = selected.value
+  const p = key === null ? null : (placements.value.find((x) => x.key === key) ?? null)
+  const q = currentQuote.value
+  if (p === null || p.orphan || q === null) return null
+  return q.doors[p.doorNo] ?? null
+})
+const previewList = computed(() => {
+  const d = previewDoor.value
+  const cat = catalog.value
+  return d && cat ? previewGroups(cat, d.productId) : []
+})
+
 const stageStyle = computed(() => ({
   left: `${offset.value.x}px`,
   top: `${offset.value.y}px`,
@@ -167,12 +199,16 @@ const stageStyle = computed(() => ({
 function measure(): void {
   const el = wrapEl.value
   if (el === null) return
-  const cw = Math.max(0, el.clientWidth - 2 * PAD)
-  const ch = Math.max(0, el.clientHeight - 2 * PAD)
+  // 보여 주기에서는 겹침 층이 없어 여백을 두지 않고 사진을 가장 크게 한다
+  const pad = showMode.value ? 0 : PAD
+  const cw = Math.max(0, el.clientWidth - 2 * pad)
+  const ch = Math.max(0, el.clientHeight - 2 * pad)
   const f = fitBox(props.photo.width, props.photo.height, cw, ch)
   box.value = f
-  offset.value = { x: PAD + (cw - f.width) / 2, y: PAD + (ch - f.height) / 2 }
+  offset.value = { x: pad + (cw - f.width) / 2, y: pad + (ch - f.height) / 2 }
 }
+
+watch(showMode, () => void nextTick(measure))
 
 let ro: ResizeObserver | null = null
 
@@ -210,6 +246,8 @@ function rebuild(): void {
   conflict.value = false
   saveError.value = ''
   announce.value = ''
+  resetAnimation()
+  resetPreview()
 }
 
 function findP(key: string): Placement | null {
@@ -223,6 +261,137 @@ function patch(key: string, change: Partial<Placement>): void {
 function select(key: string, part: Part): void {
   selected.value = key
   active.value = { key, part }
+}
+
+// 열림·닫힘: 문마다 열림 값을 rAF로 옮긴다. 같은 문을 다시 누르면 지금 값에서 출발한다.
+interface Anim {
+  from: number
+  to: number
+  start: number
+}
+const anims = new Map<string, Anim>()
+let raf: number | null = null
+
+function openOf(key: string): number {
+  return opens.value[key] ?? 0
+}
+function wantOf(key: string): 0 | 1 {
+  return wants.value[key] ?? 0
+}
+function isOpen(key: string): boolean {
+  return openOf(key) > 0
+}
+
+function frame(now: number): void {
+  raf = null
+  const next = { ...opens.value }
+  for (const [k, a] of anims) {
+    const elapsed = now - a.start
+    const done = elapsed >= TWEEN_MS
+    next[k] = done ? a.to : tween(elapsed, a.from, a.to, false)
+    if (done) anims.delete(k)
+  }
+  opens.value = next
+  if (anims.size > 0) raf = requestAnimationFrame(frame)
+}
+
+function resetAnimation(): void {
+  if (raf !== null) cancelAnimationFrame(raf)
+  raf = null
+  anims.clear()
+  opens.value = {}
+  wants.value = {}
+}
+
+function animateOpen(keys: string[], to: 0 | 1): void {
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const now = performance.now()
+  const nextWants = { ...wants.value }
+  const nextOpens = { ...opens.value }
+  for (const k of keys) {
+    const from = openOf(k)
+    nextWants[k] = to
+    if (reduced || from === to) {
+      anims.delete(k)
+      nextOpens[k] = to
+    } else {
+      anims.set(k, { from, to, start: now })
+    }
+  }
+  wants.value = nextWants
+  opens.value = nextOpens
+  if (anims.size > 0 && raf === null) raf = requestAnimationFrame(frame)
+}
+
+function toggleDoor(key: string): void {
+  const to: 0 | 1 = wantOf(key) === 1 ? 0 : 1
+  animateOpen([key], to)
+  announce.value = to === 1 ? UI.composite.opened : UI.composite.closed
+}
+
+function toggleAll(): void {
+  const to: 0 | 1 = allWanted.value ? 0 : 1
+  animateOpen(
+    drawn.value.map((d) => d.key),
+    to,
+  )
+  announce.value = to === 1 ? UI.composite.opened : UI.composite.closed
+}
+
+// 옵션 미리 보기: 문을 바꾸거나 닫거나 견적을 바꾸면 고른 것을 버린다
+function resetPreview(): void {
+  picks.value = {}
+}
+
+function chooseDoor(key: string): void {
+  if (key !== selected.value) resetPreview()
+  select(key, 'h')
+}
+
+function hasPick(groupId: string): boolean {
+  return Object.prototype.hasOwnProperty.call(picks.value, groupId)
+}
+
+// 그룹에서 지금 그려지는 선택: 미리 고른 것이 있으면 그것, 없으면 견적 선택
+function effectiveIds(groupId: string): string[] {
+  if (hasPick(groupId)) return picks.value[groupId]
+  return previewDoor.value?.options[groupId] ?? []
+}
+
+// 한 칸(단일 선택): 빈 값은 견적대로 돌아간다
+function pickOne(groupId: string, optionId: string): void {
+  if (optionId === '') {
+    picks.value = Object.fromEntries(Object.entries(picks.value).filter(([g]) => g !== groupId))
+    return
+  }
+  picks.value = { ...picks.value, [groupId]: [optionId] }
+}
+
+function toggleMulti(groupId: string, optionId: string): void {
+  const cur = effectiveIds(groupId)
+  const nextIds = cur.includes(optionId) ? cur.filter((x) => x !== optionId) : [...cur, optionId]
+  picks.value = { ...picks.value, [groupId]: nextIds }
+}
+
+// 보여 주기: 전환하면 전환 단추에 포커스를 둔다. Esc는 보여 주기이면 편집으로 먼저 돌아온다.
+function setShowMode(on: boolean): void {
+  showMode.value = on
+  announce.value = on ? UI.composite.showOn : UI.composite.showOff
+  void nextTick(() => modeBtn.value?.focus())
+}
+
+function onCancel(): void {
+  if (showMode.value) {
+    setShowMode(false)
+    return
+  }
+  requestClose()
+}
+
+// 닫힌 뒤: 미리 보기는 남기지 않는다(다시 열면 견적 모양이다)
+function closed(): void {
+  resetPreview()
+  emit('close')
 }
 
 // 모서리가 옮겨지지 않는 상태를 한 번만 알린다(같은 상태가 이어지면 다시 읽히지 않게)
@@ -265,8 +434,8 @@ function overlayPoint(e: PointerEvent): Point {
 
 // 화면 점으로 옮긴다. 모서리는 사진 기준, 손잡이는 문 기준. 꼬이는 모서리는 옮기지 않는다.
 function moveTo(key: string, part: Part, pt: Point): void {
-  // 저장 중에는 배치를 옮기지 않는다(저장이 쓴 값을 덮지 않게)
-  if (busy.value) return
+  // 저장 중에는 배치를 옮기지 않는다(저장이 쓴 값을 덮지 않게). 열린 문은 옮기지 않는다.
+  if (busy.value || isOpen(key)) return
   const p = findP(key)
   const q = currentQuote.value
   const cat = catalog.value
@@ -334,7 +503,7 @@ function onLostCapture(): void {
 
 // 방향키: 손잡이·모서리를 0.5%, Shift면 5% 옮긴다. 옮길 수 없으면 알린다.
 function nudge(key: string, part: Part, dx: number, dy: number): void {
-  if (busy.value) return
+  if (busy.value || isOpen(key)) return
   const p = findP(key)
   if (p === null) return
   // 움직이지 않는 칸(모서리·손잡이가 이미 끝에 있음)은 조용히 넘긴다. 못 옮기는 꼬임만 알린다.
@@ -375,7 +544,7 @@ function onKey(e: KeyboardEvent, key: string, part: Part): void {
 // 끌지 않고 옮기기(방향 버튼 4개): 고른 손잡이·모서리를 방향키와 같은 함수로 옮긴다.
 function moveActive(dx: number, dy: number): void {
   const a = active.value
-  if (a === null || !editable.value || busy.value) return
+  if (a === null || !editable.value || busy.value || isOpen(a.key)) return
   nudge(a.key, a.part, dx * 0.005, dy * 0.005)
 }
 
@@ -386,6 +555,7 @@ function placeNew(doorNo: number): void {
   const p = newPlacement(q, doorNo, cat, props.photo)
   if (p === null) return
   placements.value = [...placements.value, p]
+  resetPreview()
   select(p.key, 'h')
 }
 
@@ -395,6 +565,7 @@ function onLink(key: string, e: Event): void {
   // 저장 중에 연결하면 저장이 쓴 배치 값으로 되돌아가므로 막는다
   if (value === '' || !editable.value || busy.value) return
   patch(key, { doorNo: Number(value), orphan: false, dirty: true })
+  resetPreview()
   select(key, 'h')
 }
 
@@ -405,6 +576,7 @@ async function removePlacement(key: string): Promise<void> {
   if (selected.value === key) {
     selected.value = null
     active.value = null
+    resetPreview()
   }
   if (p.saved === null) {
     placements.value = placements.value.filter((x) => x.key !== key)
@@ -543,6 +715,7 @@ onMounted(() => {
 onUnmounted(() => {
   ro?.disconnect()
   ro = null
+  resetAnimation()
 })
 </script>
 
@@ -551,15 +724,15 @@ onUnmounted(() => {
     ref="dlg"
     class="composite"
     aria-labelledby="composite-title"
-    @cancel.prevent="requestClose"
-    @close="emit('close')"
+    @cancel.prevent="onCancel"
+    @close="closed"
   >
     <div class="shell">
       <header class="head">
         <button
           type="button"
           class="btn"
-          @click="requestClose"
+          @click="onCancel"
         >
           {{ UI.composite.close }}
         </button>
@@ -570,7 +743,15 @@ onUnmounted(() => {
           {{ UI.composite.title }}
         </h2>
         <button
-          v-if="editable"
+          ref="modeBtn"
+          type="button"
+          class="btn"
+          @click="setShowMode(!showMode)"
+        >
+          {{ showMode ? UI.composite.showExit : UI.composite.showToggle }}
+        </button>
+        <button
+          v-if="editable && !showMode"
           type="button"
           class="btn primary"
           :disabled="busy || !dirty"
@@ -587,6 +768,9 @@ onUnmounted(() => {
         aria-live="polite"
       >
         {{ announce }}
+      </p>
+      <p class="disclaimer">
+        {{ UI.composite.disclaimer }}
       </p>
       <div
         v-if="conflict"
@@ -619,6 +803,7 @@ onUnmounted(() => {
         <div
           ref="wrapEl"
           class="stage-wrap"
+          :class="{ show: showMode }"
         >
           <div
             v-if="box.width > 0"
@@ -653,18 +838,19 @@ onUnmounted(() => {
             >
               <DoorDrawing
                 :look="d.look"
-                :open="0"
+                :open="openOf(d.key)"
                 :handle-at="d.handleAt"
               />
             </div>
           </div>
           <div
-            v-if="editable && drawReady"
+            v-if="editable && drawReady && !showMode"
             ref="overlayEl"
             class="overlay"
             :style="stageStyle"
           >
-            <template v-if="selectedDrawn">
+            <!-- 열린 문은 모서리·손잡이를 보이지 않게 한다(옮기지 않는다) -->
+            <template v-if="selectedDrawn && !isOpen(selectedDrawn.key)">
               <button
                 v-for="(c, i) in selectedDrawn.corners"
                 :key="`c${i}`"
@@ -721,7 +907,10 @@ onUnmounted(() => {
               {{ UI.composite.needQuote }}
             </p>
             <template v-else>
-              <label class="field">
+              <label
+                v-if="!showMode"
+                class="field"
+              >
                 <span>{{ UI.composite.quoteLabel }}</span>
                 <select
                   ref="quoteSel"
@@ -740,91 +929,193 @@ onUnmounted(() => {
                 </select>
               </label>
               <p
-                v-if="!editable"
+                v-if="!editable && !showMode"
                 class="notice"
               >
                 {{ UI.composite.readOnly }}
               </p>
               <p
-                v-if="rowsView.length === 0"
+                v-if="rowsView.length === 0 && !showMode"
                 class="notice"
               >
                 {{ UI.composite.needQuote }}
               </p>
-              <h3 class="heading">
-                {{ UI.composite.doorsHeading }}
-              </h3>
-              <ul class="rows">
-                <li
-                  v-for="row in rowsView"
-                  :key="row.key"
-                  class="row"
-                >
-                  <span class="row-name">{{ row.label }}</span>
-                  <span
-                    class="row-status"
-                    :data-status="row.status"
-                  >{{ statusText(row.status) }}</span>
-                  <div class="row-actions">
-                    <button
-                      v-if="row.placement"
-                      type="button"
-                      class="btn small"
-                      :aria-label="UI.composite.selectLabel(row.label)"
-                      :aria-pressed="selected === row.placement.key"
-                      @click="select(row.placement.key, 'h')"
-                    >
-                      {{ UI.composite.select }}
-                    </button>
-                    <button
-                      v-if="row.status === 'unplaced' && editable"
-                      type="button"
-                      class="btn small"
-                      :aria-label="UI.composite.placeLabel(row.label)"
-                      @click="placeNew(row.doorNo)"
-                    >
-                      {{ UI.composite.place }}
-                    </button>
-                    <button
-                      v-if="row.placement && editable"
-                      type="button"
-                      class="btn small danger"
-                      :aria-label="UI.composite.removeLabel(row.label)"
-                      @click="removePlacement(row.placement.key)"
-                    >
-                      {{ UI.composite.remove }}
-                    </button>
-                    <p
-                      v-if="row.placement && row.placement.orphan && editable && unplacedDoors.length === 0"
-                      class="notice"
-                    >
-                      {{ UI.composite.linkNone }}
-                    </p>
-                    <select
-                      v-if="row.placement && row.placement.orphan && editable && unplacedDoors.length > 0"
-                      class="input"
-                      :disabled="busy"
-                      :aria-label="UI.composite.link"
-                      @change="onLink(row.placement.key, $event)"
-                    >
-                      <option value="">
-                        {{ UI.composite.link }}
-                      </option>
-                      <option
-                        v-for="u in unplacedDoors"
-                        :key="u.key"
-                        :value="u.doorNo"
-                        :aria-label="UI.composite.linkChoose(u.label)"
+              <template v-if="!showMode">
+                <h3 class="heading">
+                  {{ UI.composite.doorsHeading }}
+                </h3>
+                <ul class="rows">
+                  <li
+                    v-for="row in rowsView"
+                    :key="row.key"
+                    class="row"
+                  >
+                    <span class="row-name">{{ row.label }}</span>
+                    <span
+                      class="row-status"
+                      :data-status="row.status"
+                    >{{ statusText(row.status) }}</span>
+                    <div class="row-actions">
+                      <button
+                        v-if="row.placement"
+                        type="button"
+                        class="btn small"
+                        :aria-label="UI.composite.selectLabel(row.label)"
+                        :aria-pressed="selected === row.placement.key"
+                        @click="chooseDoor(row.placement.key)"
                       >
-                        {{ u.label }}
-                      </option>
-                    </select>
-                  </div>
-                </li>
-              </ul>
+                        {{ UI.composite.select }}
+                      </button>
+                      <button
+                        v-if="row.status === 'unplaced' && editable"
+                        type="button"
+                        class="btn small"
+                        :aria-label="UI.composite.placeLabel(row.label)"
+                        @click="placeNew(row.doorNo)"
+                      >
+                        {{ UI.composite.place }}
+                      </button>
+                      <button
+                        v-if="row.placement && editable"
+                        type="button"
+                        class="btn small danger"
+                        :aria-label="UI.composite.removeLabel(row.label)"
+                        @click="removePlacement(row.placement.key)"
+                      >
+                        {{ UI.composite.remove }}
+                      </button>
+                      <p
+                        v-if="row.placement && row.placement.orphan && editable && unplacedDoors.length === 0"
+                        class="notice"
+                      >
+                        {{ UI.composite.linkNone }}
+                      </p>
+                      <select
+                        v-if="row.placement && row.placement.orphan && editable && unplacedDoors.length > 0"
+                        class="input"
+                        :disabled="busy"
+                        :aria-label="UI.composite.link"
+                        @change="onLink(row.placement.key, $event)"
+                      >
+                        <option value="">
+                          {{ UI.composite.link }}
+                        </option>
+                        <option
+                          v-for="u in unplacedDoors"
+                          :key="u.key"
+                          :value="u.doorNo"
+                          :aria-label="UI.composite.linkChoose(u.label)"
+                        >
+                          {{ u.label }}
+                        </option>
+                      </select>
+                    </div>
+                  </li>
+                </ul>
+              </template>
 
               <div
-                v-if="editable"
+                v-if="openTarget || drawn.length >= 2"
+                class="open-row"
+              >
+                <button
+                  v-if="openTarget"
+                  type="button"
+                  class="btn"
+                  :aria-label="wantOf(openTarget.key) === 1 ? UI.composite.doorCloseLabel(openTarget.name) : UI.composite.doorOpenLabel(openTarget.name)"
+                  @click="toggleDoor(openTarget.key)"
+                >
+                  {{ wantOf(openTarget.key) === 1 ? UI.composite.doorClose : UI.composite.doorOpen }}
+                </button>
+                <button
+                  v-if="drawn.length >= 2"
+                  type="button"
+                  class="btn"
+                  @click="toggleAll"
+                >
+                  {{ allWanted ? UI.composite.closeAll : UI.composite.openAll }}
+                </button>
+              </div>
+
+              <section
+                v-if="selectedDrawn && previewList.length > 0"
+                class="preview"
+              >
+                <h3 class="heading">
+                  {{ UI.composite.previewHeading }}
+                </h3>
+                <p class="notice">
+                  {{ UI.composite.previewNote }}
+                </p>
+                <fieldset
+                  v-for="pg in previewList"
+                  :key="pg.group.id"
+                  class="group"
+                >
+                  <legend>{{ pg.group.name }}</legend>
+                  <template v-if="pg.group.select === 'single'">
+                    <label class="opt">
+                      <input
+                        type="radio"
+                        :name="`pv-${pg.group.id}`"
+                        :checked="!hasPick(pg.group.id)"
+                        @change="pickOne(pg.group.id, '')"
+                      >
+                      <span>{{ UI.composite.previewKeep }}</span>
+                    </label>
+                    <label
+                      v-for="o in pg.options"
+                      :key="o.id"
+                      class="opt"
+                    >
+                      <input
+                        type="radio"
+                        :name="`pv-${pg.group.id}`"
+                        :checked="hasPick(pg.group.id) && effectiveIds(pg.group.id).includes(o.id)"
+                        @change="pickOne(pg.group.id, o.id)"
+                      >
+                      <span>{{ o.name }}</span>
+                    </label>
+                  </template>
+                  <template v-else>
+                    <label
+                      v-for="o in pg.options"
+                      :key="o.id"
+                      class="opt"
+                    >
+                      <input
+                        type="checkbox"
+                        :checked="effectiveIds(pg.group.id).includes(o.id)"
+                        @change="toggleMulti(pg.group.id, o.id)"
+                      >
+                      <span>{{ o.name }}</span>
+                    </label>
+                  </template>
+                </fieldset>
+                <button
+                  v-if="Object.keys(picks).length > 0"
+                  type="button"
+                  class="btn"
+                  @click="resetPreview"
+                >
+                  {{ UI.composite.previewReset }}
+                </button>
+              </section>
+              <p
+                v-else-if="selectedDrawn"
+                class="notice"
+              >
+                {{ UI.composite.previewNone }}
+              </p>
+              <p
+                v-else
+                class="notice"
+              >
+                {{ UI.composite.noDoor }}
+              </p>
+
+              <div
+                v-if="editable && !showMode"
                 class="pad"
                 role="group"
                 :aria-label="UI.composite.padLabel"
@@ -832,7 +1123,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="btn pad-btn up"
-                  :disabled="!active"
+                  :disabled="!active || isOpen(active.key)"
                   :aria-label="UI.composite.moveUp"
                   @click="moveActive(0, -1)"
                 >
@@ -841,7 +1132,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="btn pad-btn left"
-                  :disabled="!active"
+                  :disabled="!active || isOpen(active.key)"
                   :aria-label="UI.composite.moveLeft"
                   @click="moveActive(-1, 0)"
                 >
@@ -850,7 +1141,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="btn pad-btn right"
-                  :disabled="!active"
+                  :disabled="!active || isOpen(active.key)"
                   :aria-label="UI.composite.moveRight"
                   @click="moveActive(1, 0)"
                 >
@@ -859,7 +1150,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="btn pad-btn down"
-                  :disabled="!active"
+                  :disabled="!active || isOpen(active.key)"
                   :aria-label="UI.composite.moveDown"
                   @click="moveActive(0, 1)"
                 >
@@ -1093,6 +1384,64 @@ onUnmounted(() => {
 .notice {
   margin: 0;
   color: #4a5568;
+}
+
+.disclaimer {
+  margin: 0;
+  color: #4a5568;
+  font-size: 14px;
+}
+
+.open-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.group legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.opt input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+
+.stage-wrap.show {
+  padding: 0;
+  min-height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    transition: none;
+  }
 }
 
 .rows {

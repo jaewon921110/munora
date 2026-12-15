@@ -15,10 +15,14 @@ import {
   newPlacement,
   pendingWrites,
   placementsOf,
+  previewGroups,
+  previewLook,
+  previewLookFor,
   refreshVersions,
   savedOf,
   stageMatrix,
   toPixels,
+  tween,
   type Placement,
 } from './compositeEdit'
 import { defaultHandle } from './doorShape'
@@ -206,6 +210,124 @@ describe('손잡이 좌표', () => {
   it('문 밖으로 끌면 0~1로 자른다', () => {
     const m = stageMatrix(Q, 'triple', 500, 1000)
     expect(handleFromScreen(m, 'triple', [-9999, 9999])).toEqual([0, 1])
+  })
+})
+
+describe('손잡이 좌표: 기울어진 사각형', () => {
+  it('기울어진 네 점에서도 문 안 점이 화면을 거쳐 같은 값으로 돌아온다', () => {
+    const skew: Quad = [
+      [0.1, 0.2],
+      [0.9, 0.1],
+      [0.8, 0.9],
+      [0.25, 0.75],
+    ]
+    const m = stageMatrix(skew, 'triple', 500, 1000)
+    for (const at of [
+      [0.3, 0.6],
+      [0.05, 0.95],
+      [0.9, 0.1],
+    ] as const) {
+      const screen = handleOnScreen(m, 'triple', [at[0], at[1]])
+      const back = handleFromScreen(m, 'triple', screen)
+      expect(back[0]).toBeCloseTo(at[0], 6)
+      expect(back[1]).toBeCloseTo(at[1], 6)
+    }
+  })
+})
+
+describe('previewLook', () => {
+  it('원래 모양 객체를 바꾸지 않고, 뒤의 선택이 이기며, 모양 종류(template)는 그대로다', () => {
+    const before = JSON.parse(JSON.stringify(LOOK)) as Look
+    const out = previewLook(LOOK, [{ frame: '#123456' }, { glass: 'bronze' }, { frame: '#abcdef' }])
+    expect(LOOK).toEqual(before)
+    expect(out).toEqual({ ...LOOK, frame: '#abcdef', glass: 'bronze' })
+    expect(out.template).toBe('triple')
+  })
+})
+
+describe('tween 열림·닫힘 값', () => {
+  it('0ms는 출발값, 600ms와 그 뒤는 도착값이다', () => {
+    expect(tween(0, 0, 1, false)).toBe(0)
+    expect(tween(600, 0, 1, false)).toBe(1)
+    expect(tween(900, 0, 1, false)).toBe(1)
+  })
+  it('음수 경과는 출발값이다', () => {
+    expect(tween(-50, 0, 1, false)).toBe(0)
+  })
+  it('ease-out cubic: 300ms는 출발값과 도착값 사이의 0.875 지점', () => {
+    expect(tween(300, 0, 1, false)).toBeCloseTo(0.875, 9)
+    expect(tween(300, 0.2, 0.6, false)).toBeCloseTo(0.2 + 0.4 * 0.875, 9)
+  })
+  it('거꾸로(1→0)도 같은 곡선을 따른다', () => {
+    expect(tween(300, 1, 0, false)).toBeCloseTo(0.125, 9)
+    expect(tween(600, 1, 0, false)).toBe(0)
+  })
+  it('움직임을 줄이면 바로 도착값이다', () => {
+    expect(tween(0, 0, 1, true)).toBe(1)
+    expect(tween(300, 0, 1, true)).toBe(1)
+  })
+})
+
+describe('미리 보기 모양', () => {
+  it('고른 값은 미리 보기에만 들어가고, 저장할 초안의 look은 그대로다', () => {
+    const ps = placementsOf(QUOTE, [comp({ id: 'a' })], CATALOG)
+    const before = draftOf(ps[0], 'ph1', QUOTE, CATALOG).look
+    const shown = previewLookFor(ps[0], QUOTE, CATALOG, { 'g-frame': ['o-dark'] })
+    expect(shown?.frame).toBe('#111111')
+    const after = draftOf(ps[0], 'ph1', QUOTE, CATALOG).look
+    expect(after).toEqual(before)
+    expect(after.frame).toBe('#111111')
+  })
+  it('미리 고른 것을 모두 빼면 견적 옵션이 없는 기본 모양이 된다', () => {
+    const ps = placementsOf(QUOTE, [comp({ id: 'a' })], CATALOG)
+    expect(lookFor(ps[0], QUOTE, CATALOG)?.frame).toBe('#111111')
+    expect(previewLookFor(ps[0], QUOTE, CATALOG, { 'g-frame': [] })?.frame).toBe('#C8C8C8')
+  })
+  it('미리 고른 것이 없으면 견적 모양 그대로다', () => {
+    const ps = placementsOf(QUOTE, [comp({ id: 'a' })], CATALOG)
+    expect(previewLookFor(ps[0], QUOTE, CATALOG, {})).toEqual(lookFor(ps[0], QUOTE, CATALOG))
+  })
+})
+
+describe('previewGroups 옵션 미리 보기 목록', () => {
+  const C: CompositeCatalog = {
+    products: [
+      {
+        id: 'p-x',
+        name: '상품',
+        template: 'triple',
+        hidden: false,
+        groupIds: ['g-a', 'g-b', 'g-hidden', 'g-empty', 'g-off'],
+        disabledOptionIds: ['o-off'],
+      },
+    ],
+    groups: [
+      { id: 'g-a', name: '색', select: 'single', sort: 2, hidden: false },
+      { id: 'g-b', name: '유리', select: 'multi', sort: 1, hidden: false },
+      { id: 'g-hidden', name: '숨김 그룹', select: 'single', sort: 3, hidden: true },
+      { id: 'g-empty', name: '그림 없는 그룹', select: 'single', sort: 4, hidden: false },
+      { id: 'g-off', name: '끈 옵션만 있는 그룹', select: 'single', sort: 5, hidden: false },
+      { id: 'g-other', name: '상품에 없는 그룹', select: 'single', sort: 0, hidden: false },
+    ],
+    options: [
+      { id: 'o-a1', groupId: 'g-a', name: '검정', look: { frame: '#111111' }, sort: 0, hidden: false },
+      { id: 'o-a-hidden', groupId: 'g-a', name: '숨김', look: { frame: '#222222' }, sort: 1, hidden: true },
+      { id: 'o-a-nolook', groupId: 'g-a', name: '없음', look: null, sort: 2, hidden: false },
+      { id: 'o-b1', groupId: 'g-b', name: '브론즈', look: { glass: 'bronze' }, sort: 0, hidden: false },
+      { id: 'o-hidden-grp', groupId: 'g-hidden', name: '숨김 그룹 옵션', look: { glass: 'gray' }, sort: 0, hidden: false },
+      { id: 'o-empty', groupId: 'g-empty', name: '그림 없음', look: null, sort: 0, hidden: false },
+      { id: 'o-off', groupId: 'g-off', name: '끈 옵션', look: { bars: 'grid' }, sort: 0, hidden: false },
+      { id: 'o-other', groupId: 'g-other', name: '다른 그룹', look: { bars: 'vertical' }, sort: 0, hidden: false },
+    ],
+  }
+  it('상품 그룹 중 보일 옵션이 있는 것만 정렬해 준다', () => {
+    const groups = previewGroups(C, 'p-x')
+    expect(groups.map((g) => g.group.id)).toEqual(['g-b', 'g-a'])
+    expect(groups[0].options.map((o) => o.id)).toEqual(['o-b1'])
+    expect(groups[1].options.map((o) => o.id)).toEqual(['o-a1'])
+  })
+  it('모르는 상품이면 빈 목록이다', () => {
+    expect(previewGroups(C, 'p-none')).toEqual([])
   })
 })
 

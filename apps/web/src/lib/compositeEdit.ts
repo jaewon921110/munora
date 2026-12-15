@@ -2,7 +2,7 @@
 // 화면(CompositeEditor.vue)은 이 함수들을 부르기만 한다.
 
 import type { Composite, CompositeDraft, CompositeQuote } from './composites'
-import { lookOf, matchDoors, type CompositeCatalog, type Look, type Template } from './doorLook'
+import { lookOf, matchDoors, type CompositeCatalog, type Effect, type Look, type Template } from './doorLook'
 import { DOOR_SIZE, defaultHandle } from './doorShape'
 import { applyH, defaultQuad, homography, invertH, isValidQuad, type Homography, type Point, type Quad } from './perspective'
 
@@ -112,6 +112,67 @@ export function draftOf(p: Placement, photoId: string, quote: CompositeQuote, ca
     look,
   }
   return p.saved ? { ...base, id: p.saved.id, version: p.saved.version } : { ...base, id: null, version: null }
+}
+
+// 미리 보기: 고른 효과를 차례로 얹는다(뒤가 이김). 입력 모양은 바꾸지 않는다.
+export function previewLook(look: Look, picks: Effect[]): Look {
+  let out: Look = { ...look }
+  for (const e of picks) out = { ...out, ...e }
+  return out
+}
+
+// 열림·닫힘 값: 경과 시간에 따라 from→to를 ease-out cubic으로 잇는다. 움직임을 줄이면 바로 to다.
+export const TWEEN_MS = 600
+export function tween(elapsedMs: number, from: number, to: number, reduced: boolean): number {
+  if (reduced) return to
+  const t = Math.min(1, Math.max(0, elapsedMs / TWEEN_MS))
+  return from + (to - from) * (1 - (1 - t) ** 3)
+}
+
+// 옵션 미리 보기 목록: 상품의 그룹 중 숨김이 아니고, 숨김·끈·그림 없는 옵션을 뺀 옵션이 남는 그룹만. 정렬은 sort 순.
+export interface PreviewGroup {
+  group: CompositeCatalog['groups'][number]
+  options: CompositeCatalog['options']
+}
+export function previewGroups(catalog: CompositeCatalog, productId: string): PreviewGroup[] {
+  const product = catalog.products.find((p) => p.id === productId)
+  if (!product) return []
+  const out: PreviewGroup[] = []
+  for (const group of [...catalog.groups].sort((a, b) => a.sort - b.sort)) {
+    if (group.hidden || !product.groupIds.includes(group.id)) continue
+    const options = catalog.options
+      .filter((o) => o.groupId === group.id && !o.hidden && o.look !== null && !product.disabledOptionIds.includes(o.id))
+      .sort((a, b) => a.sort - b.sort)
+    if (options.length > 0) out.push({ group, options })
+  }
+  return out
+}
+
+// 미리 고른 옵션(그룹 → 옵션 id 목록)의 효과. 카탈로그 옵션 순서로 얹으므로 뒤가 이긴다(lookOf와 같다).
+function previewEffects(catalog: CompositeCatalog, picks: Record<string, string[]>): Effect[] {
+  const out: Effect[] = []
+  for (const o of catalog.options) {
+    if (o.look && picks[o.groupId]?.includes(o.id)) out.push(o.look)
+  }
+  return out
+}
+
+// 화면에 그릴 미리 보기 모양. 미리 고른 그룹은 견적 선택을 빼고 기본에서 시작해 고른 효과를 얹는다
+// (고른 것을 모두 뺀 그룹도 기본 모양이 된다). 미리 고른 것이 없으면 견적 모양 그대로다.
+// 저장 초안(draftOf)은 lookFor를 쓰므로 이 값이 들어가지 않는다.
+export function previewLookFor(
+  p: Placement,
+  quote: CompositeQuote,
+  catalog: CompositeCatalog,
+  picks: Record<string, string[]>,
+): Look | null {
+  const base = lookFor(p, quote, catalog)
+  const door = p.orphan ? undefined : quote.doors[p.doorNo]
+  const groups = Object.keys(picks)
+  if (base === null || !door || groups.length === 0) return base
+  const options = Object.fromEntries(Object.entries(door.options).filter(([g]) => !groups.includes(g)))
+  const stripped = lookOf(catalog, { productId: door.productId, options }, p.saved?.look ?? null) ?? base
+  return previewLook(stripped, previewEffects(catalog, picks))
 }
 
 // 문 하나의 새 배치(가운데, 문 비율). 모양을 정할 수 없는 문이면 null.
