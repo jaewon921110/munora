@@ -4,6 +4,7 @@ import type { Composite, CompositeQuote } from './composites'
 import type { CompositeCatalog, Look } from './doorLook'
 import type { Quad } from './perspective'
 import {
+  alreadyPlaced,
   doorLabelOf,
   doorRowsOf,
   draftOf,
@@ -348,6 +349,32 @@ describe('doorRowsOf', () => {
     const rows = doorRowsOf(QUOTE, ps, CATALOG)
     expect(rows.map((r) => r.status)).toEqual(['placed', 'unplaced', 'nolook', 'stale'])
     expect(rows[3].placement?.key).toBe('c')
+  })
+})
+
+describe('alreadyPlaced 같은 문 중복 확인', () => {
+  it('다른 사람이 같은 견적의 같은 문에 먼저 넣었으면 참', () => {
+    const newP = newPlacement(QUOTE, 0, CATALOG, { width: 1000, height: 1000 })
+    if (newP === null) throw new Error('새 배치가 없습니다')
+    expect(alreadyPlaced([comp({ id: 'other', doorNo: 0 })], QUOTE, CATALOG, newP)).toBe(true)
+  })
+  it('다른 문이나 다른 견적의 배치는 무시한다', () => {
+    const newP = newPlacement(QUOTE, 0, CATALOG, { width: 1000, height: 1000 })
+    if (newP === null) throw new Error('새 배치가 없습니다')
+    expect(alreadyPlaced([comp({ id: 'x', doorNo: 1, doorLabel: '안방' })], QUOTE, CATALOG, newP)).toBe(false)
+    expect(alreadyPlaced([comp({ id: 'y', quoteId: 'other' })], QUOTE, CATALOG, newP)).toBe(false)
+  })
+  it('짝 없는(orphan) 배치는 같은 문으로 치지 않는다', () => {
+    const newP = newPlacement(QUOTE, 1, CATALOG, { width: 1000, height: 1000 })
+    if (newP === null) throw new Error('새 배치가 없습니다')
+    expect(alreadyPlaced([comp({ id: 'z', doorNo: 1, doorLabel: '없던 문', productId: 'p-gone' })], QUOTE, CATALOG, newP)).toBe(false)
+  })
+})
+
+describe('doorRowsOf 상품 모양이 없어도 저장 모양이 있으면 배치함', () => {
+  it('짝 있는 배치는 lookFor가 모양을 주면 견적에서 바뀐 문이 아니다', () => {
+    const ps = placementsOf(QUOTE, [comp({ id: 'e', doorNo: 2, doorLabel: '현관', productId: 'p-none' })], CATALOG)
+    expect(doorRowsOf(QUOTE, ps, CATALOG)[2].status).toBe('placed')
   })
 })
 

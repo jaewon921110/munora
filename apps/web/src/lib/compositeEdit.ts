@@ -235,7 +235,8 @@ export function doorRowsOf(quote: CompositeQuote, placements: Placement[], catal
   const rows: DoorRow[] = quote.doors.map((door, i) => {
     const p = placements.find((x) => !x.orphan && x.doorNo === i) ?? null
     if (p) {
-      const stale = lookOf(catalog, door, p.saved?.look ?? null) === null
+      // 모양을 정할 수 있으면(저장된 모양까지 포함) 견적에서 바뀐 문이 아니다
+      const stale = lookFor(p, quote, catalog) === null
       return { key: `door-${i}`, status: stale ? 'stale' : 'placed', doorNo: i, label: doorLabelOf(door.label, i), placement: p }
     }
     const hasLook = lookOf(catalog, door, null) !== null
@@ -245,6 +246,11 @@ export function doorRowsOf(quote: CompositeQuote, placements: Placement[], catal
     if (p.orphan) rows.push({ key: p.key, status: 'stale', doorNo: p.doorNo, label: p.saved?.doorLabel ?? '', placement: p })
   }
   return rows
+}
+
+// 새 배치를 넣기 전에, 다른 사람이 같은 견적의 같은 문에 이미 넣었는가(다시 읽은 목록 기준)
+export function alreadyPlaced(fresh: Composite[], quote: CompositeQuote, catalog: CompositeCatalog, p: Placement): boolean {
+  return placementsOf(quote, fresh, catalog).some((x) => !x.orphan && x.doorNo === p.doorNo)
 }
 
 // 저장할 것: 고칠 배치(이미 저장된 것)와 새로 넣을 배치

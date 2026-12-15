@@ -77,6 +77,16 @@ async function onCompositeClose(): Promise<void> {
   viewerEl.value?.focusComposite()
 }
 
+// 주소를 못 받은 사진은 다시 받고, 주소는 있는데 그림이 안 뜬 사진은 그림을 다시 받는다
+const compositeBroken = computed(() => (compositing.value ? store.isBroken(store.pathOf(compositing.value.id)) : false))
+
+function retryCompositeImage(): void {
+  if (compositing.value === null) return
+  const path = store.pathOf(compositing.value.id)
+  if (store.urlOf(path)) void store.imageFailed(path)
+  else void store.ensure(path)
+}
+
 function onCompositeImageFailed(): void {
   if (compositing.value) void store.imageFailed(store.pathOf(compositing.value.id))
 }
@@ -522,12 +532,14 @@ onUnmounted(() => {
       :photo="compositing"
       :label="compositeLabel"
       :src="compositeSrc"
+      :broken="compositeBroken"
       :consult-id="consultId"
       :signed-quote-id="signedQuoteId"
       :can-write="canWrite"
       @close="onCompositeClose"
       @saved="store.refreshComposited()"
       @image-failed="onCompositeImageFailed"
+      @retry-image="retryCompositeImage"
       @dirty="(v: boolean) => (compositeDirty = v)"
     />
   </section>

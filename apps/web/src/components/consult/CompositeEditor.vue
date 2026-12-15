@@ -11,6 +11,7 @@ import {
   type CompositeQuote,
 } from '../../lib/composites'
 import {
+  alreadyPlaced,
   doorRowsOf,
   draftOf,
   fitBox,
@@ -48,6 +49,8 @@ const props = defineProps<{
   // 화면에 읽히는 사진 설명(뷰어·타일과 같은 문구)
   label: string
   src: string | undefined
+  // 사진 주소를 받지 못했는가(주소가 없으면 그림 대신 오류와 다시 받기를 보인다)
+  broken: boolean
   consultId: string
   signedQuoteId: string | null
   canWrite: boolean
@@ -56,6 +59,7 @@ const emit = defineEmits<{
   close: []
   saved: []
   'image-failed': []
+  'retry-image': []
   dirty: [value: boolean]
 }>()
 
@@ -659,6 +663,12 @@ async function save(): Promise<void> {
       wrote = true
       patch(p.key, { dirty: false, saved: savedOf(draft, r) })
     }
+    // 새 배치 전에 다시 읽어, 다른 사람이 같은 견적의 같은 문에 먼저 넣었는지 본다(중복 행을 만들지 않게). 있으면 충돌로 두고 넣기를 멈춘다.
+    if (!conflict.value && inserts.length > 0) {
+      const fresh = await listComposites(props.photo.id)
+      rows.value = fresh
+      if (inserts.some((p) => alreadyPlaced(fresh, q, cat, p))) conflict.value = true
+    }
     // 새 배치: 넣은 행의 id를 결과로 받는다. 실패하면 새 배치인 채로 남는다(추측해서 붙이지 않는다).
     if (!conflict.value) {
       for (const p of inserts) {
@@ -676,6 +686,8 @@ async function save(): Promise<void> {
   try {
     rows.value = await listComposites(props.photo.id)
     placements.value = refreshVersions(placements.value, rows.value)
+    // 실패했으면 견적 목록도 다시 읽는다(지워진 견적이 선택에서 사라지게)
+    if (saveError.value !== '') await reloadQuotes()
   } catch (e) {
     saveError.value = saveError.value || photoErrorText(e)
   }
@@ -684,6 +696,26 @@ async function save(): Promise<void> {
     announce.value = saveError.value ? '' : UI.composite.saved
     emit('saved')
   }
+}
+
+// 견적 목록만 다시 읽는다. 고르던 견적이 사라졌으면 기본 견적으로 바꾸고 그 견적의 배치를 만든다.
+async function reloadQuotes(): Promise<void> {
+  const qs = await listCompositeQuotes(props.consultId)
+  quotes.value = qs
+  if (quoteId.value !== null && qs.some((q) => q.id === quoteId.value)) return
+  quoteId.value = defaultQuoteId(qs, props.signedQuoteId)
+  const q = currentQuote.value
+  const cat = catalog.value
+  placements.value = q && cat ? placementsOf(q, rows.value, cat) : []
+  selected.value = null
+  active.value = null
+}
+
+// 다시 불러오기: 저장하지 않은 편집이 있으면 먼저 묻는다
+function reloadAll(): void {
+  if (busy.value) return
+  if (dirty.value && !window.confirm(UI.composite.confirmReload)) return
+  void load()
 }
 
 function chooseQuote(e: Event): void {
@@ -724,6 +756,12 @@ function statusText(s: DoorRow['status']): string {
 function onImgError(): void {
   imgFailed.value = true
   emit('image-failed')
+}
+
+// 사진 주소를 다시 받는다(사진 주소 실패 또는 그림 오류 뒤)
+function retryImage(): void {
+  imgFailed.value = false
+  emit('retry-image')
 }
 
 onMounted(() => {
@@ -812,7 +850,7 @@ onUnmounted(() => {
           type="button"
           class="btn"
           :disabled="busy"
-          @click="load"
+          @click="reloadAll"
         >
           {{ UI.composite.reload }}
         </button>
@@ -823,6 +861,13 @@ onUnmounted(() => {
         class="alert"
       >
         {{ saveError }}
+      </p>
+      <p
+        v-if="!editable"
+        role="status"
+        class="status"
+      >
+        {{ UI.composite.readOnly }}
       </p>
 
       <div class="body">
@@ -844,12 +889,21 @@ onUnmounted(() => {
               @load="imgLoaded = true"
               @error="onImgError"
             >
-            <p
-              v-else-if="imgFailed"
-              class="notice"
+            <div
+              v-else-if="imgFailed || broken"
+              class="image-error"
             >
-              {{ UI.composite.imageFailed }}
-            </p>
+              <p class="notice">
+                {{ UI.composite.imageFailed }}
+              </p>
+              <button
+                type="button"
+                class="btn"
+                @click="retryImage"
+              >
+                {{ UI.composite.reload }}
+              </button>
+            </div>
             <p
               v-else
               class="notice"
@@ -957,12 +1011,6 @@ onUnmounted(() => {
                   </option>
                 </select>
               </label>
-              <p
-                v-if="!editable && !showMode"
-                class="notice"
-              >
-                {{ UI.composite.readOnly }}
-              </p>
               <p
                 v-if="rowsView.length === 0 && !showMode"
                 class="notice"

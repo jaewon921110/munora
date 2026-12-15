@@ -74,7 +74,8 @@ export function leafQuads(template: Template, open: number, handleAt: Point): Qu
     })
   }
   if (template === 'single_slide') {
-    const dx = (side === 'right' ? 1 : -1) * open * w + 0
+    // 0 - x 로 쓴다: 왼쪽 방향에서 open이 0이어도 -0이 되지 않게(시험은 -0과 0을 다르게 본다)
+  const dx = side === 'right' ? open * w : 0 - open * w
     return [rect(dx, w, h)]
   }
   return [swingLeaf(side, w, h, open)]
