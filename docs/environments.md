@@ -106,7 +106,7 @@
 
 ## 9. E2E 시험 (로컬 실행 절차)
 
-시험 파일은 `e2e/quote-sign.e2e.ts`(로그인부터 서명본까지), `e2e/approval.e2e.ts`(온라인 승인 링크: 승인과 수정 요청), `e2e/photos.e2e.ts`(현장 사진: 올리기·메모·지우기·상담 종료·다른 업체 접근, 10절)다. 승인 시험의 고객 쪽은 새 browser context에서 링크로 연다. 웹은 시험이 돌 때마다 `vite build` 후 `vite preview`로 `127.0.0.1:5173`에 띄운다. 기존 서버는 재사용하지 않는다. 5173이 쓰이면 실패한다.
+시험 파일은 `e2e/quote-sign.e2e.ts`(로그인부터 서명본까지), `e2e/approval.e2e.ts`(온라인 승인 링크: 승인과 수정 요청), `e2e/photos.e2e.ts`(현장 사진: 올리기·메모·지우기·상담 종료·다른 업체 접근, 10절), `e2e/composite.e2e.ts`(문 합성: 설정 → 견적 → 배치·옮기기·저장 → 견적 옵션 색 → 열기/닫기 → 보여 주기, 11절)다. 승인 시험의 고객 쪽은 새 browser context에서 링크로 연다. 웹은 시험이 돌 때마다 `vite build` 후 `vite preview`로 `127.0.0.1:5173`에 띄운다. 기존 서버는 재사용하지 않는다. 5173이 쓰이면 실패한다.
 
 1. 로컬 스택을 띄운다(이미 떠 있으면 생략): `pnpm db:start`, `pnpm db:reset`
 2. Edge 함수를 별도 터미널에서 띄워 둔다: `pnpm exec supabase functions serve sign-quote`
@@ -131,3 +131,11 @@
 - 반영 순서: **마이그레이션 0022 → 화면 병합**. 각각 사용자 승인을 받은 뒤에 한다. 0022 없이 화면이 나가면 사진 올리기가 실패한다.
 - 스테이징 반영 뒤 확인(대시보드에서 읽기만): 저장소에 `consult-photos` 버킷이 있고 비공개인지, 정책이 읽기·넣기·지우기 세 개인지 본다. 파일 내용이나 사진 주소는 기록하지 않는다.
 - 2026-12-15: 사용자가 PR 미리보기에서 확인한 뒤 PR #12를 병합(`e5d730e`). 운영 웹(`munora-eei.pages.dev`)이 사진 화면 코드를 제공하는 것을 확인.
+
+## 11. 문 합성 (마이그레이션 0023, consult_composites)
+
+- 마이그레이션 `0023_consult_composites.sql`이 합성 표 `consult_composites`, 조회 함수 `composite_catalog`(이름과 모양만 돌려준다)를 만든다. 표 정책과 트리거는 0022 사진 표와 같은 방식이다.
+- **반영 순서: 마이그레이션 0023을 대상 DB에 먼저 반영한 뒤 웹 변경을 병합한다.** 웹이 먼저 나가면 편집 화면이 `composite_catalog`를 부를 때 함수가 없어 화면이 실패한다.
+- Edge Function 배포는 없다. `sign-quote`는 이 변경에서 바뀌지 않는다.
+- 반영 명령과 확인은 3절과 같다(드라이런 → 사용자 승인 → `supabase db push --remote`). 반영 뒤 기록은 3절 표에 추가한다.
+- 로컬 확인: `pnpm db:reset` 뒤 `pnpm db:test`, `pnpm test:e2e`의 `composite.e2e.ts`(9절 목록에 포함).
