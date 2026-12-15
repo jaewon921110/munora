@@ -269,7 +269,8 @@ begin
         'id', g.id,
         'name', g.name,
         'select', g.select_mode,
-        'sort', g.sort_order
+        'sort', g.sort_order,
+        'hidden', g.hidden
       ) order by g.sort_order, g.id)
       from public.option_groups g
       where g.tenant_id = v_tenant
