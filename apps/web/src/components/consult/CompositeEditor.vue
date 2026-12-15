@@ -265,6 +265,8 @@ function overlayPoint(e: PointerEvent): Point {
 
 // 화면 점으로 옮긴다. 모서리는 사진 기준, 손잡이는 문 기준. 꼬이는 모서리는 옮기지 않는다.
 function moveTo(key: string, part: Part, pt: Point): void {
+  // 저장 중에는 배치를 옮기지 않는다(저장이 쓴 값을 덮지 않게)
+  if (busy.value) return
   const p = findP(key)
   const q = currentQuote.value
   const cat = catalog.value
@@ -275,6 +277,7 @@ function moveTo(key: string, part: Part, pt: Point): void {
     const look = lookFor(p, q, cat)
     if (look === null) return
     const m = stageMatrix(p.corners, look.template, sw, sh)
+    accept()
     patch(key, { handleAt: handleFromScreen(m, look.template, pt), dirty: true })
     return
   }
@@ -331,6 +334,7 @@ function onLostCapture(): void {
 
 // 방향키: 손잡이·모서리를 0.5%, Shift면 5% 옮긴다. 옮길 수 없으면 알린다.
 function nudge(key: string, part: Part, dx: number, dy: number): void {
+  if (busy.value) return
   const p = findP(key)
   if (p === null) return
   // 움직이지 않는 칸(모서리·손잡이가 이미 끝에 있음)은 조용히 넘긴다. 못 옮기는 꼬임만 알린다.
@@ -388,7 +392,8 @@ function placeNew(doorNo: number): void {
 // 짝 없는 배치를 배치 안 한 문에 연결한다
 function onLink(key: string, e: Event): void {
   const value = (e.target as HTMLSelectElement).value
-  if (value === '' || !editable.value) return
+  // 저장 중에 연결하면 저장이 쓴 배치 값으로 되돌아가므로 막는다
+  if (value === '' || !editable.value || busy.value) return
   patch(key, { doorNo: Number(value), orphan: false, dirty: true })
   select(key, 'h')
 }
@@ -798,6 +803,7 @@ onUnmounted(() => {
                     <select
                       v-if="row.placement && row.placement.orphan && editable && unplacedDoors.length > 0"
                       class="input"
+                      :disabled="busy"
                       :aria-label="UI.composite.link"
                       @change="onLink(row.placement.key, $event)"
                     >
