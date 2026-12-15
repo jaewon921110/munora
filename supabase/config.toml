@@ -1,5 +1,5 @@
 # MUNORA(무노라) 로컬 Supabase 설정 (P0: Postgres·Auth·REST·API 게이트웨이만 사용)
-# 메모리 절약을 위해 studio, realtime, storage, imgproxy, edge_runtime, analytics, 로컬 SMTP는 끈다.
+# 메모리 절약을 위해 studio, realtime, imgproxy, edge_runtime, analytics, 로컬 SMTP는 끈다. Storage(현장 사진 비공개 버킷)는 켠다.
 
 project_id = "munora"
 
@@ -26,7 +26,7 @@ enabled = false
 enabled = false
 
 [storage]
-enabled = false
+enabled = true
 
 [edge_runtime]
 enabled = false

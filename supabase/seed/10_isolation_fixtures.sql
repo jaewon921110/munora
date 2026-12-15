@@ -151,3 +151,17 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   $p$select tests.make_quote(%1$L)$p$,
   $i$insert into public.quote_approvals (tenant_id, quote_id, token_hash, status, expires_at, created_by, doc_html, snapshot, costs, supplier) values (%1$L, %2$L, gen_random_uuid()::text, 'void', now(), gen_random_uuid(), '', '{}', '{}', '{}')$i$
 );
+
+-- 현장 사진(0022): 상담이 필요하다. 작성자는 내부 uuid 하나다. 날짜는 DB가 정한다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'consult_photos',
+  $p$select tests.make_consult(%1$L)$p$,
+  $i$insert into public.consult_photos (tenant_id, consult_id, width, height, created_by) values (%1$L, %2$L, 1, 1, gen_random_uuid())$i$
+);
+
+-- 날짜 메모(0022): 사진이 있는 날짜에만 넣을 수 있으므로 사진이 있는 상담을 준비한다. 날짜는 그 사진의 날짜다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'consult_photo_notes',
+  $p$select tests.make_photo_consult(%1$L)$p$,
+  $i$insert into public.consult_photo_notes (tenant_id, consult_id, day, memo) values (%1$L, %2$L, (select p.day from public.consult_photos p where p.tenant_id = %1$L and p.consult_id = %2$L limit 1), 'iso')$i$
+);
