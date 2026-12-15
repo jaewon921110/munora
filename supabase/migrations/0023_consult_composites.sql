@@ -283,8 +283,9 @@ begin
         'look', private.composite_option_look(o.attrs -> 'look'),
         'sort', o.sort_order,
         'hidden', o.hidden
-      ) order by o.sort_order, o.id)
+      ) order by g.sort_order, g.id, o.sort_order, o.id)
       from public.options o
+      join public.option_groups g on g.tenant_id = o.tenant_id and g.id = o.group_id
       where o.tenant_id = v_tenant
     ), '[]'::jsonb)
   );

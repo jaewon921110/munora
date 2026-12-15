@@ -407,6 +407,7 @@ select set_config('t.o3', gen_random_uuid()::text, true);
 select set_config('t.o4', gen_random_uuid()::text, true);
 select set_config('t.o5', gen_random_uuid()::text, true);
 select set_config('t.g2', gen_random_uuid()::text, true);
+select set_config('t.o6', gen_random_uuid()::text, true);
 insert into public.products (tenant_id, id, name, price, cost, leaves, template_key, sort_order, hidden) values
   (current_setting('t.co')::uuid, current_setting('t.pA')::uuid, 'Triple door', 12345, 6789, 2, 'triple', 1, false),
   (current_setting('t.co')::uuid, current_setting('t.pB')::uuid, 'Hidden door', 111, 222, 1, null, 2, true),
@@ -415,6 +416,7 @@ insert into public.option_groups (tenant_id, id, name, select_mode, required, un
   (current_setting('t.co')::uuid, current_setting('t.g1')::uuid, 'Frame group', 'single', false, 'fixed', 1, false),
   (current_setting('t.co')::uuid, current_setting('t.g2')::uuid, 'Hidden group', 'multi', false, 'fixed', 2, true);
 insert into public.options (tenant_id, id, group_id, name, price, cost, attrs, sort_order, hidden) values
+  (current_setting('t.co')::uuid, current_setting('t.o6')::uuid, current_setting('t.g2')::uuid, 'Early option', 0, 0, '{"look":{"bars":"grid"}}', 0, false),
   (current_setting('t.co')::uuid, current_setting('t.o1')::uuid, current_setting('t.g1')::uuid, 'White frame', 100, 50, '{"look":{"frame":"#FFFFFF"}}', 1, false),
   (current_setting('t.co')::uuid, current_setting('t.o2')::uuid, current_setting('t.g1')::uuid, 'Bad glass', 0, 0, '{"look":{"glass":"pink"}}', 2, false),
   (current_setting('t.co')::uuid, current_setting('t.o3')::uuid, current_setting('t.g1')::uuid, 'Two keys', 0, 0, '{"look":{"frame":"#000000","glass":"clear"}}', 3, false),
@@ -443,7 +445,9 @@ select is(jsonb_array_length(public.composite_catalog() -> 'groups'), 2, '숨긴
 select is(public.composite_catalog() -> 'groups' -> 0 ->> 'select', 'single', '그룹의 select를 준다');
 select is(public.composite_catalog() -> 'groups' -> 0 ->> 'hidden', 'false', '보이는 그룹은 hidden이 거짓이다');
 select is(public.composite_catalog() -> 'groups' -> 1 ->> 'hidden', 'true', '숨긴 그룹은 hidden이 참이다');
-select is(jsonb_array_length(public.composite_catalog() -> 'options'), 5, '숨긴 옵션도 담아 다섯 개를 준다');
+select is(jsonb_array_length(public.composite_catalog() -> 'options'), 6, '숨긴 옵션도 담아 여섯 개를 준다');
+select is(public.composite_catalog() -> 'options' -> 0 ->> 'id', current_setting('t.o1'), '옵션 순서는 그룹 순서가 먼저다(앞 그룹의 옵션이 먼저 나온다)');
+select is(public.composite_catalog() -> 'options' -> 5 ->> 'id', current_setting('t.o6'), '뒤 그룹의 옵션(정렬이 더 작아도)은 뒤에 나온다');
 select is((select e -> 'look' from jsonb_array_elements(public.composite_catalog() -> 'options') e where e ->> 'id' = current_setting('t.o1')), '{"frame":"#FFFFFF"}'::jsonb, '프레임 색 옵션의 look을 준다');
 select is((select e -> 'look' from jsonb_array_elements(public.composite_catalog() -> 'options') e where e ->> 'id' = current_setting('t.o2')), 'null'::jsonb, '잘못된 유리 값은 look이 null이다');
 select is((select e -> 'look' from jsonb_array_elements(public.composite_catalog() -> 'options') e where e ->> 'id' = current_setting('t.o3')), 'null'::jsonb, '키가 두 개면 look이 null이다');
