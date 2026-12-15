@@ -8,11 +8,14 @@ import {
   condOf,
   docOptionVisible,
   formatWon,
+  lookPatch,
   optionChanges,
   parsePct,
   parseWon,
   promoKindPatch,
   publishErrorText,
+  templatePatch,
+  templateValue,
   unitPatch,
 } from './pricing'
 
@@ -133,4 +136,28 @@ it('publishErrorText', () => {
   expect(publishErrorText({ message: 'percent over 100', details: 'o6' }, names, users)).toBe('비율 항목(판매가·원가)은 100을 넘을 수 없습니다. (야간)')
   expect(publishErrorText({ message: 'condition option missing', details: 'o7' }, names, users)).toBe('조건에 쓴 옵션이 숨겨졌거나 지워졌습니다. (자동+센서)')
   expect(publishErrorText({ message: 'percent promos over 100' }, names, users)).toBe('정률 할인을 모두 더하면 100%를 넘습니다.')
+})
+
+it('templatePatch: 세 모양만 받고 그림 없음·모르는 값은 null', () => {
+  expect(templatePatch('swing')).toEqual({ template_key: 'swing' })
+  expect(templatePatch('triple')).toEqual({ template_key: 'triple' })
+  expect(templatePatch('single_slide')).toEqual({ template_key: 'single_slide' })
+  expect(templatePatch('')).toEqual({ template_key: null })
+  expect(templatePatch('bogus')).toEqual({ template_key: null })
+})
+
+it('templateValue: 화면에 보일 값, 모르는 값은 그림 없음(빈 문자열)', () => {
+  expect(templateValue('swing')).toBe('swing')
+  expect(templateValue(null)).toBe('')
+  expect(templateValue('bogus')).toBe('')
+})
+
+it('lookPatch는 다른 키를 남기고 효과를 look에 넣는다', () => {
+  expect(lookPatch({ note: 'x', look: { glass: 'frosted' } }, { frame: '#112233' })).toEqual({ attrs: { note: 'x', look: { frame: '#112233' } } })
+  expect(lookPatch({ note: 'x' }, { bars: 'grid' })).toEqual({ attrs: { note: 'x', look: { bars: 'grid' } } })
+})
+
+it('lookPatch가 null이면 look 키만 지운다', () => {
+  expect(lookPatch({ note: 'x', look: { handle: 'knob' } }, null)).toEqual({ attrs: { note: 'x' } })
+  expect(lookPatch({}, null)).toEqual({ attrs: {} })
 })

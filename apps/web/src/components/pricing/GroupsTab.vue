@@ -29,9 +29,10 @@ const UNITS = ['fixed', 'per_qty', 'per_length', 'percent'] as const
 const BASES = ['leaves', 'handle_leaves', 'panes'] as const
 const MODES = ['single', 'multi'] as const
 // 옵션 표의 나머지 칸(이름·판매가 다음). 좁은 화면에서는 펼침 줄에 같은 칸이 든다.
-const EXTRA = ['cost', 'hidden', 'order', 'status', 'delete'] as const
+const EXTRA = ['cost', 'look', 'hidden', 'order', 'status', 'delete'] as const
 const EXTRA_LABEL: Record<string, string> = {
   cost: UI.pricing.colCost,
+  look: UI.pricing.colLook,
   hidden: UI.pricing.colHidden,
   order: UI.pricing.colOrder,
   status: UI.pricing.colStatus,
@@ -434,6 +435,9 @@ function fieldLabel(f: string): string {
                   class="num"
                 >
                   {{ UI.pricing.colCost }}
+                </th>
+                <th scope="col">
+                  {{ UI.pricing.colLook }}
                 </th>
                 <th scope="col">
                   {{ UI.pricing.colHidden }}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { changedFields, docOptionVisible } from '../../lib/pricing'
+import { changedFields, docOptionVisible, templatePatch, templateValue } from '../../lib/pricing'
 import { UI } from '../../messages'
 import { usePricing, type ProductRow } from '../../stores/pricing'
 import MoneyInput from './MoneyInput.vue'
@@ -23,7 +23,7 @@ onUnmounted(() => {
   media?.removeEventListener('change', onMedia)
 })
 
-const colCount = computed(() => (narrow.value ? 2 : 9))
+const colCount = computed(() => (narrow.value ? 2 : 10))
 
 // 펼친 행(상품 id -> 펼침 여부)
 const open = ref<Record<string, boolean>>({})
@@ -136,6 +136,13 @@ function atEnd(idx: number, dir: -1 | 1): boolean {
   return idx + dir < 0 || idx + dir >= store.products.length
 }
 
+// 문 모양 선택: 그림 없음('')은 null로 저장한다. 실패하면 select를 원래 값으로 되돌린다.
+async function onTemplate(p: ProductRow, event: Event): Promise<void> {
+  const sel = event.target as HTMLSelectElement
+  const ok = await saveField(p.id, templatePatch(sel.value))
+  if (!ok) sel.value = templateValue(p.template_key)
+}
+
 async function addProduct(): Promise<void> {
   const id = await store.add('products', {
     name: UI.pricing.newProductName,
@@ -246,6 +253,9 @@ function expandId(id: string): string {
                 class="num"
               >
                 {{ UI.pricing.colLeaves }}
+              </th>
+              <th scope="col">
+                {{ UI.pricing.colTemplate }}
               </th>
               <th scope="col">
                 {{ UI.pricing.colAuto }}
@@ -388,6 +398,22 @@ function expandId(id: string): string {
                     class="sr-only"
                   >{{ UI.pricing.changedSr }}</span>
                 </td>
+                <td>
+                  <select
+                    :value="templateValue(p.template_key)"
+                    :aria-label="UI.pricing.templateLabel(p.name)"
+                    :disabled="store.readonly"
+                    @change="onTemplate(p, $event)"
+                  >
+                    <option
+                      v-for="(label, key) in UI.pricing.templateNames"
+                      :key="key"
+                      :value="key"
+                    >
+                      {{ label }}
+                    </option>
+                  </select>
+                </td>
                 <td :class="{ changed: isChanged(p.id, 'auto') }">
                   <input
                     type="checkbox"
@@ -515,6 +541,23 @@ function expandId(id: string): string {
                       v-if="isChanged(p.id, 'leaves')"
                       class="sr-only"
                     >{{ UI.pricing.changedSr }}</span>
+                  </div>
+                  <div class="narrow-field">
+                    <span class="field-name">{{ UI.pricing.colTemplate }}</span>
+                    <select
+                      :value="templateValue(p.template_key)"
+                      :aria-label="UI.pricing.templateLabel(p.name)"
+                      :disabled="store.readonly"
+                      @change="onTemplate(p, $event)"
+                    >
+                      <option
+                        v-for="(label, key) in UI.pricing.templateNames"
+                        :key="key"
+                        :value="key"
+                      >
+                        {{ label }}
+                      </option>
+                    </select>
                   </div>
                   <label
                     class="narrow-check"

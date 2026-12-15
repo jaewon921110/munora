@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick } from 'vue'
+import { DEFAULT_LOOK, parseEffect, type Effect } from '../../lib/doorLook'
+import { lookPatch } from '../../lib/pricing'
 import { UI } from '../../messages'
 import { usePricing, type GroupRow, type OptionRow } from '../../stores/pricing'
 import MoneyInput from './MoneyInput.vue'
 
-// 옵션 한 줄의 나머지 칸 하나(원가·숨김·순서·상태·삭제). 넓은 화면은 td, 좁은 화면은 펼침 줄의 칸에 담는다.
+// 옵션 한 줄의 나머지 칸 하나(원가·그림 효과·숨김·순서·상태·삭제). 넓은 화면은 td, 좁은 화면은 펼침 줄의 칸에 담는다.
 // 칸 모양과 동작은 이 파일에서만 정해서 두 폭이 어긋나지 않게 한다. 바뀐 칸 표시는 부모가 준 변경 목록으로 한다.
 const props = defineProps<{
   option: OptionRow
   group: GroupRow
-  field: 'cost' | 'hidden' | 'order' | 'status' | 'delete'
+  field: 'cost' | 'look' | 'hidden' | 'order' | 'status' | 'delete'
   changes: Set<string> | 'new'
 }>()
 
@@ -35,6 +37,33 @@ const statusText = computed(() => {
 })
 const statusClass = computed(() => (store.status[statusKey.value] === 'error' ? 'save-state error' : 'save-state'))
 
+// 그림에 반영되는 효과 종류. 프레임 색은 색 입력 칸, 나머지는 목록 칸이다.
+type LookKind = 'frame' | 'glass' | 'bars' | 'handle'
+const LOOK_KINDS: LookKind[] = ['frame', 'glass', 'bars', 'handle']
+function isLookKind(v: string): v is LookKind {
+  return (LOOK_KINDS as string[]).includes(v)
+}
+
+// 종류를 고르면 그 종류의 기본값으로 저장한다(프레임 색은 #C8C8C8)
+const LOOK_DEFAULT: Record<LookKind, Effect> = {
+  frame: { frame: DEFAULT_LOOK.frame },
+  glass: { glass: DEFAULT_LOOK.glass },
+  bars: { bars: DEFAULT_LOOK.bars },
+  handle: { handle: DEFAULT_LOOK.handle },
+}
+
+// 현재 그림 효과. 없거나 모르는 값이면 종류와 값은 ''이다.
+const effect = computed(() => parseEffect(props.option.attrs.look))
+const lookKind = computed(() => (effect.value === null ? '' : Object.keys(effect.value)[0]))
+const lookValue = computed(() => (effect.value === null ? '' : String(Object.values(effect.value)[0])))
+const choices = computed<[string, string][]>(() => {
+  const k = lookKind.value
+  if (k === 'glass') return Object.entries(UI.pricing.lookValues.glass)
+  if (k === 'bars') return Object.entries(UI.pricing.lookValues.bars)
+  if (k === 'handle') return Object.entries(UI.pricing.lookValues.handle)
+  return []
+})
+
 // 저장 성공은 화면 전체 상태 줄에 알린다. 실패는 스토어가 알린다.
 function done(ok: boolean): boolean {
   if (ok) store.say(UI.pricing.saveDone)
@@ -43,6 +72,28 @@ function done(ok: boolean): boolean {
 
 function saveCost(v: number | null): void {
   void store.update('options', id.value, { cost: v }).then(done)
+}
+
+function saveLook(next: Effect | null): Promise<boolean> {
+  return store.update('options', id.value, lookPatch(props.option.attrs, next)).then(done)
+}
+
+// 종류를 바꾸면 기본값으로 저장한다. 실패하면 select를 원래 종류로 되돌린다.
+async function onKind(event: Event): Promise<void> {
+  const sel = event.target as HTMLSelectElement
+  const before = lookKind.value
+  const kind = sel.value
+  const ok = await saveLook(isLookKind(kind) ? LOOK_DEFAULT[kind] : null)
+  if (!ok) sel.value = before
+}
+
+// 값을 바꾸면 현재 종류에 맞는 효과로 저장한다(색은 change 때만). 맞지 않는 값은 저장하지 않고 되돌린다.
+async function onValue(event: Event): Promise<void> {
+  const el = event.target as HTMLInputElement | HTMLSelectElement
+  const before = lookValue.value
+  const next = isLookKind(lookKind.value) ? parseEffect({ [lookKind.value]: el.value }) : null
+  const ok = next !== null && (await saveLook(next))
+  if (!ok) el.value = before
 }
 
 // 체크 칸은 저장이 실패하면 원래 상태로 되돌린다
@@ -109,6 +160,48 @@ async function remove(): Promise<void> {
       :id="`option-cost-hint-${option.id}`"
       class="sr-only"
     >{{ UI.pricing.estimateHint }}</span>
+  </span>
+  <span
+    v-else-if="field === 'look'"
+    class="look-cell"
+  >
+    <select
+      :value="lookKind"
+      :aria-label="UI.pricing.lookLabel(option.name)"
+      :disabled="store.readonly"
+      @change="onKind"
+    >
+      <option
+        v-for="(label, key) in UI.pricing.lookKinds"
+        :key="key"
+        :value="key"
+      >
+        {{ label }}
+      </option>
+    </select>
+    <input
+      v-if="lookKind === 'frame'"
+      type="color"
+      :value="lookValue"
+      :aria-label="UI.pricing.lookValueLabel(option.name)"
+      :disabled="store.readonly"
+      @change="onValue"
+    >
+    <select
+      v-else-if="choices.length > 0"
+      :value="lookValue"
+      :aria-label="UI.pricing.lookValueLabel(option.name)"
+      :disabled="store.readonly"
+      @change="onValue"
+    >
+      <option
+        v-for="[value, label] in choices"
+        :key="value"
+        :value="value"
+      >
+        {{ label }}
+      </option>
+    </select>
   </span>
   <span
     v-else-if="field === 'hidden'"
