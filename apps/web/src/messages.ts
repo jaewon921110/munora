@@ -224,6 +224,7 @@ export const UI = {
     loadFailed: '불러오지 못했습니다.',
     reload: '다시 불러오기',
     quoteLabel: '견적',
+    doorsHeading: '문',
     noDoors: '이 견적에는 문이 없습니다.',
     readOnly: '보기만 할 수 있습니다.',
     imageFailed: '사진을 불러오지 못해 문을 그리지 않습니다.',
