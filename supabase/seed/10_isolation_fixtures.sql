@@ -163,7 +163,7 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
 insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   'consult_composites',
   $p$select tests.make_composite_consult(%1$L)$p$,
-  $i$insert into public.consult_composites (tenant_id, photo_id, quote_id, door_no, door_label, corners, look) values (%1$L, (select p.id from public.consult_photos p where p.tenant_id = %1$L and p.consult_id = %2$L limit 1), (select q.id from public.quotes q where q.tenant_id = %1$L and q.consult_id = %2$L limit 1), 0, 'iso', '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$i$
+  $i$insert into public.consult_composites (tenant_id, photo_id, quote_id, door_no, door_label, product_id, corners, look) values (%1$L, (select p.id from public.consult_photos p where p.tenant_id = %1$L and p.consult_id = %2$L limit 1), (select q.id from public.quotes q where q.tenant_id = %1$L and q.consult_id = %2$L limit 1), 0, 'iso', gen_random_uuid(), '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$i$
 );
 
 -- 날짜 메모(0022): 사진이 있는 날짜에만 넣을 수 있으므로 사진이 있는 상담을 준비한다. 날짜는 그 사진의 날짜다.

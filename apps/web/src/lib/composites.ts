@@ -28,7 +28,7 @@ export interface CompositeQuote {
   doors: DoorInput[]
 }
 
-export type CompositeDraft = Omit<Composite, 'id' | 'version' | 'updatedAt'> & { id: string | null; version: number | null }
+export type CompositeDraft = Omit<Composite, 'id' | 'version' | 'updatedAt'> & ({ id: null; version: null } | { id: string; version: number })
 
 const COLUMNS = 'id, photo_id, quote_id, door_no, door_label, product_id, corners, handle_at, look, version, updated_at'
 

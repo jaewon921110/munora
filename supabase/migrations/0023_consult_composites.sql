@@ -82,7 +82,7 @@ create table public.consult_composites (
   consult_id uuid not null,
   door_no integer not null,
   door_label text not null,
-  product_id uuid,
+  product_id uuid not null,
   corners jsonb not null,
   handle_at jsonb,
   look jsonb not null,

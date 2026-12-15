@@ -57,8 +57,8 @@ as $$
 declare
   v_id uuid;
 begin
-  insert into public.consult_composites (tenant_id, photo_id, quote_id, door_no, door_label, corners, look)
-  values (p_tenant, p_photo, p_quote, 0, 'D0', '[[0,0],[1,0],[1,1],[0,1]]',
+  insert into public.consult_composites (tenant_id, photo_id, quote_id, door_no, door_label, product_id, corners, look)
+  values (p_tenant, p_photo, p_quote, 0, 'D0', current_setting('t.prod')::uuid, '[[0,0],[1,0],[1,1],[0,1]]',
           '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')
   returning id into v_id;
   return v_id;
@@ -103,12 +103,13 @@ select set_config('t.qo', pg_temp.cc_quote(current_setting('t.other')::uuid, cur
 
 select set_config('t.cx', gen_random_uuid()::text, true);
 select set_config('t.g1', gen_random_uuid()::text, true);
+select set_config('t.prod', gen_random_uuid()::text, true);
 
 -- 3. 작성자 상담원은 자기 상담의 사진·견적으로 넣는다. consult_id는 사진의 것이다.
 select tests.as_user(current_setting('t.c1')::uuid);
 select lives_ok(
   $$insert into public.consult_composites (id, photo_id, quote_id, door_no, door_label, product_id, corners, handle_at, look)
-    values (current_setting('t.cx')::uuid, current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 0, 'D1', null,
+    values (current_setting('t.cx')::uuid, current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 0, 'D1', current_setting('t.prod')::uuid,
             '[[0.1,0.1],[0.9,0.1],[0.9,0.9],[0.1,0.9]]', '[0.5,0.5]',
             '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   'c1은 자기 상담의 사진과 견적으로 문을 넣는다'
@@ -117,46 +118,54 @@ select is((select consult_id from public.consult_composites where id = current_s
 select is((select updated_by from public.consult_composites where id = current_setting('t.cx')::uuid), current_setting('t.c1')::uuid, 'updated_by는 로그인한 사람이다');
 select is((select version from public.consult_composites where id = current_setting('t.cx')::uuid), 1, '새 행의 version은 1이다');
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, consult_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, current_setting('t.x')::uuid, 1, 'D2',
+  $$insert into public.consult_composites (photo_id, quote_id, consult_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, current_setting('t.x')::uuid, 1, 'D2', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '42501', null, 'consult_id를 직접 넣을 수 없다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look, version)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 1, 'D2',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look, version)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 1, 'D2', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}', 9)$$,
   '42501', null, 'version을 직접 넣을 수 없다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look, updated_by)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 1, 'D2',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look, updated_by)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 1, 'D2', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}', current_setting('t.c2')::uuid)$$,
   '42501', null, 'updated_by를 직접 넣을 수 없다'
 );
 
--- 4. 참조 검사: 다른 상담의 견적, 다른 업체의 사진·견적, 없는 사진은 not_found
+-- 3-1. 상품 id는 필수다(not null): 빠지면 23502
 select throws_ok(
   $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qw')::uuid, 1, 'D3',
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 1, 'D9',
+            '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
+  '23502', null, '상품 id가 없으면 거부된다(23502)'
+);
+
+-- 4. 참조 검사: 다른 상담의 견적, 다른 업체의 사진·견적, 없는 사진은 not_found
+select throws_ok(
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qw')::uuid, 1, 'D3', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   'P0001', 'not_found', '다른 상담의 견적은 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.po')::uuid, current_setting('t.qx')::uuid, 1, 'D3',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.po')::uuid, current_setting('t.qx')::uuid, 1, 'D3', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   'P0001', 'not_found', '다른 업체의 사진은 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qo')::uuid, 1, 'D3',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qo')::uuid, 1, 'D3', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   'P0001', 'not_found', '다른 업체의 견적은 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (gen_random_uuid(), current_setting('t.qx')::uuid, 1, 'D3',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (gen_random_uuid(), current_setting('t.qx')::uuid, 1, 'D3', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   'P0001', 'not_found', '없는 사진은 거부된다'
 );
@@ -165,8 +174,8 @@ select throws_ok(
 select tests.as_user(current_setting('t.c2')::uuid);
 select is((select count(*) from public.consult_composites where consult_id = current_setting('t.x')::uuid), 0::bigint, 'c2는 남의 상담의 문을 0건 본다');
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 2, 'D4',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 2, 'D4', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '42501', null, 'c2는 남의 상담에 문을 넣을 수 없다'
 );
@@ -174,8 +183,8 @@ select throws_ok(
 select tests.as_user(current_setting('t.viewer')::uuid);
 select ok(exists (select 1 from public.consult_composites where id = current_setting('t.cx')::uuid), 'view_all 구성원은 문을 본다');
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 2, 'D4',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 2, 'D4', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '42501', null, 'view_all만 있는 구성원은 넣을 수 없다'
 );
@@ -183,8 +192,8 @@ select throws_ok(
 select tests.as_user(current_setting('t.oowner')::uuid);
 select is((select count(*) from public.consult_composites where consult_id = current_setting('t.x')::uuid), 0::bigint, '타사 사장은 문을 0건 본다');
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 2, 'D4',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 2, 'D4', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   'P0001', 'not_found', '타사 사장은 넣을 수 없다(사진이 그 업체에 없다)'
 );
@@ -192,88 +201,88 @@ select throws_ok(
 -- 6. 값 검사(23514): 점 네 개, 0~1, look의 모양 목록과 키 모두
 select tests.as_user(current_setting('t.c1')::uuid);
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 30, 'D5',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 30, 'D5', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '23514', null, '문 번호 30은 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, -1, 'D5',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, -1, 'D5', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '23514', null, '문 번호 -1은 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, '',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, '', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '23514', null, '빈 문 이름은 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, repeat('가', 41),
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, repeat('가', 41), current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '23514', null, '문 이름 41자는 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '23514', null, '점이 3개면 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5', current_setting('t.prod')::uuid,
             '[[0,0],[1.5,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '23514', null, '모서리 값 1.5는 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5', current_setting('t.prod')::uuid,
             '[["0",0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '23514', null, '모서리 값이 문자열이면 23514로 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, handle_at, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, handle_at, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '[1.2,0.5]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '23514', null, '손잡이 위치 1.2는 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none"}')$$,
   '23514', null, 'look 키가 빠지면 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"pink","bars":"none","handle":"bar"}')$$,
   '23514', null, 'look의 유리 값이 목록에 없으면 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"red","glass":"clear","bars":"none","handle":"bar"}')$$,
   '23514', null, 'look의 프레임 색이 #RRGGBB가 아니면 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar","extra":1}')$$,
   '23514', null, 'look에 키가 더 있으면 거부된다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 5, 'D5', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":null,"frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '23514', null, 'look의 모양은 비울 수 없다(세 값 중 하나)'
 );
 
 -- 7. 사진·견적 조합마다 30행: 29개를 서비스 역할로 더해 30행으로 만들고, 31번째는 composite_limit
 select tests.as_service();
-insert into public.consult_composites (tenant_id, photo_id, quote_id, door_no, door_label, corners, look)
-select current_setting('t.co')::uuid, current_setting('t.px')::uuid, current_setting('t.qx')::uuid, g % 30, 'L' || g,
+insert into public.consult_composites (tenant_id, photo_id, quote_id, door_no, door_label, product_id, corners, look)
+select current_setting('t.co')::uuid, current_setting('t.px')::uuid, current_setting('t.qx')::uuid, g % 30, 'L' || g, current_setting('t.prod')::uuid,
        '[[0,0],[1,0],[1,1],[0,1]]',
        '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}'
 from generate_series(1, 30 - (
@@ -285,8 +294,8 @@ select is(
 );
 select tests.as_user(current_setting('t.c1')::uuid);
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 7, 'D31',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.px')::uuid, current_setting('t.qx')::uuid, 7, 'D31', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   'P0001', 'composite_limit', '31번째는 composite_limit으로 거부된다'
 );
@@ -341,8 +350,8 @@ update public.consults set status = 'closed' where id = current_setting('t.y')::
 select tests.as_user(current_setting('t.c1')::uuid);
 select is((select count(*) from public.consult_composites where id = current_setting('t.cy')::uuid), 1::bigint, '종료 상담의 문은 읽는다');
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.py')::uuid, current_setting('t.qy')::uuid, 9, 'D9',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.py')::uuid, current_setting('t.qy')::uuid, 9, 'D9', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   'P0001', 'consult_closed', '종료 상담에는 문을 넣을 수 없다'
 );
@@ -376,8 +385,8 @@ select lives_ok(
   '지운 상담: 지우기는 오류 없이 0행이다'
 );
 select throws_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.pd')::uuid, current_setting('t.qd')::uuid, 1, 'D1',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.pd')::uuid, current_setting('t.qd')::uuid, 1, 'D1', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   'P0001', 'consult_closed', '지운 상담에는 문을 넣을 수 없다'
 );
@@ -390,8 +399,8 @@ update public.consults set status = 'signed' where id = current_setting('t.s')::
 update public.quotes set status = 'signed' where id = current_setting('t.qs')::uuid;
 select tests.as_user(current_setting('t.c1')::uuid);
 select lives_ok(
-  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, corners, look)
-    values (current_setting('t.ps')::uuid, current_setting('t.qs')::uuid, 0, 'S0',
+  $$insert into public.consult_composites (photo_id, quote_id, door_no, door_label, product_id, corners, look)
+    values (current_setting('t.ps')::uuid, current_setting('t.qs')::uuid, 0, 'S0', current_setting('t.prod')::uuid,
             '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"swing","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$$,
   '서명한 상담·견적에도 문을 배치한다'
 );
