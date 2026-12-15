@@ -162,6 +162,18 @@ export const useConsultPhotos = defineStore('consultPhotos', () => {
     return result
   }
 
+  // 합성(문 배치) 저장·지우기 뒤 "합성" 표시만 다시 읽는다. 늦게 온 응답과 상담이 바뀐 뒤의 응답은 버린다.
+  async function refreshComposited(): Promise<void> {
+    const id = consultId.value
+    if (id === null) return
+    try {
+      const marked = await compositedPhotoIds(id)
+      if (consultId.value === id) composited.value = marked
+    } catch {
+      // 표시를 못 읽으면 이전 표시를 둔다
+    }
+  }
+
   // 사진 완전 삭제 뒤 다시 읽는다. 권한이 없으면 PhotoError forbidden이 그대로 올라온다.
   async function remove(photoId: string): Promise<void> {
     const id = consultId.value
@@ -196,5 +208,6 @@ export const useConsultPhotos = defineStore('consultPhotos', () => {
     imageFailed,
     saveNote,
     remove,
+    refreshComposited,
   }
 })

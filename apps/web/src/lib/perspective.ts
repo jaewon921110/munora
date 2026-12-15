@@ -87,10 +87,14 @@ export function isValidQuad(q: Quad): boolean {
   return true
 }
 
-/** 가운데에 사진 높이의 70%, 문 비율을 지킨 사각형(0~1 값) */
+/** 가운데에 사진 높이의 70%, 문 비율을 지킨 사각형(0~1 값). 폭이 사진의 90%를 넘으면 폭을 90%로 두고 높이를 줄인다(세로로 긴 사진). */
 export function defaultQuad(photoW: number, photoH: number, doorW: number, doorH: number): Quad {
-  const hN = 0.7
-  const wN = ((hN * photoH * doorW) / doorH) / photoW
+  let hN = 0.7
+  let wN = ((hN * photoH * doorW) / doorH) / photoW
+  if (wN > 0.9) {
+    wN = 0.9
+    hN = ((wN * photoW * doorH) / doorW) / photoH
+  }
   const left = (1 - wN) / 2
   const right = left + wN
   const top = (1 - hN) / 2

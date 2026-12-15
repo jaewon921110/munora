@@ -88,3 +88,22 @@ describe('defaultQuad', () => {
     }
   })
 })
+
+describe('defaultQuad 세로로 긴 사진', () => {
+  it('폭이 사진 폭의 90%를 넘지 않고 문 비율을 지키며 0~1 안에 든다', () => {
+    const q = defaultQuad(600, 3000, 1350, 2100)
+    for (const [x, y] of q) {
+      expect(x).toBeGreaterThanOrEqual(0)
+      expect(x).toBeLessThanOrEqual(1)
+      expect(y).toBeGreaterThanOrEqual(0)
+      expect(y).toBeLessThanOrEqual(1)
+    }
+    const wPx = (q[1][0] - q[0][0]) * 600
+    const hPx = (q[2][1] - q[0][1]) * 3000
+    expect(wPx).toBeCloseTo(540, 6)
+    expect(wPx / hPx).toBeCloseTo(1350 / 2100, 6)
+    expect((q[0][0] + q[1][0]) / 2).toBeCloseTo(0.5, 6)
+    expect((q[0][1] + q[2][1]) / 2).toBeCloseTo(0.5, 6)
+    expect(isValidQuad(q)).toBe(true)
+  })
+})
