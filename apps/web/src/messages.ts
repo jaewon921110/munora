@@ -275,6 +275,7 @@ export const UI = {
     previewHeading: '옵션 미리 보기',
     previewNote: '고른 모양은 그림에만 보입니다. 견적과 저장에는 들어가지 않고, 닫으면 사라집니다.',
     previewKeep: '견적대로',
+    previewKeepNamed: (name: string) => `견적대로 (현재: ${name})`,
     previewReset: '견적대로 되돌리기',
     previewNone: '이 문에는 미리 볼 옵션이 없습니다.',
     noDoor: '문을 고르면 문 열기·닫기와 옵션 미리 보기를 쓸 수 있습니다.',

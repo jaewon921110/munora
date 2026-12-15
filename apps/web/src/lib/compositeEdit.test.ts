@@ -283,6 +283,13 @@ describe('미리 보기 모양', () => {
     expect(lookFor(ps[0], QUOTE, CATALOG)?.frame).toBe('#111111')
     expect(previewLookFor(ps[0], QUOTE, CATALOG, { 'g-frame': [] })?.frame).toBe('#C8C8C8')
   })
+  it('지워진 옵션이 있는 문은 미리 고르기를 빼도 저장된 값 대신 기본값을 쓰지 않는다', () => {
+    const gone = { ...QUOTE, doors: [door('거실', 'p-triple', { 'g-frame': ['o-dark', 'o-gone'] }), QUOTE.doors[1], QUOTE.doors[2]] }
+    const ps = placementsOf(gone, [comp({ id: 'g', look: { ...LOOK, glass: 'bronze' } })], CATALOG)
+    const base = lookFor(ps[0], gone, CATALOG)
+    expect(base?.glass).toBe('bronze')
+    expect(previewLookFor(ps[0], gone, CATALOG, { 'g-frame': [] })?.glass).toBe('bronze')
+  })
   it('미리 고른 것이 없으면 견적 모양 그대로다', () => {
     const ps = placementsOf(QUOTE, [comp({ id: 'a' })], CATALOG)
     expect(previewLookFor(ps[0], QUOTE, CATALOG, {})).toEqual(lookFor(ps[0], QUOTE, CATALOG))

@@ -115,6 +115,7 @@ export function draftOf(p: Placement, photoId: string, quote: CompositeQuote, ca
 }
 
 // 미리 보기: 고른 효과를 차례로 얹는다(뒤가 이김). 입력 모양은 바꾸지 않는다.
+// 미리 고른 효과는 같은 모양 값을 가진 원래 값을 이긴다(뒤가 이긴다). 입력 look은 바꾸지 않는다.
 export function previewLook(look: Look, picks: Effect[]): Look {
   let out: Look = { ...look }
   for (const e of picks) out = { ...out, ...e }
@@ -160,6 +161,8 @@ function previewEffects(catalog: CompositeCatalog, picks: Record<string, string[
 // 화면에 그릴 미리 보기 모양. 미리 고른 그룹은 견적 선택을 빼고 기본에서 시작해 고른 효과를 얹는다
 // (고른 것을 모두 뺀 그룹도 기본 모양이 된다). 미리 고른 것이 없으면 견적 모양 그대로다.
 // 저장 초안(draftOf)은 lookFor를 쓰므로 이 값이 들어가지 않는다.
+// 미리 고른 것은 안 고른 그룹보다 우선한다(picks deliberately win over untouched groups).
+// 지워진 옵션 id는 남겨 둔다: lookOf의 "지워진 옵션" 판단(저장된 값 쓰기)이 바뀌지 않게.
 export function previewLookFor(
   p: Placement,
   quote: CompositeQuote,
@@ -170,7 +173,10 @@ export function previewLookFor(
   const door = p.orphan ? undefined : quote.doors[p.doorNo]
   const groups = Object.keys(picks)
   if (base === null || !door || groups.length === 0) return base
-  const options = Object.fromEntries(Object.entries(door.options).filter(([g]) => !groups.includes(g)))
+  const known = new Set(catalog.options.map((o) => o.id))
+  const options = Object.fromEntries(
+    Object.entries(door.options).map(([g, ids]) => [g, groups.includes(g) ? ids.filter((id) => !known.has(id)) : ids]),
+  )
   const stripped = lookOf(catalog, { productId: door.productId, options }, p.saved?.look ?? null) ?? base
   return previewLook(stripped, previewEffects(catalog, picks))
 }

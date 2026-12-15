@@ -295,6 +295,22 @@ function frame(now: number): void {
   if (anims.size > 0) raf = requestAnimationFrame(frame)
 }
 
+// 저장으로 새 배치의 키가 바뀌면 열림 상태와 진행 중인 움직임을 새 키로 옮긴다(열린 문이 닫혀 보이지 않게)
+function rekeyOpen(from: string, to: string): void {
+  if (from === to) return
+  const move = <T,>(rec: Record<string, T>): Record<string, T> => {
+    if (!(from in rec)) return rec
+    return { ...Object.fromEntries(Object.entries(rec).filter(([k]) => k !== from)), [to]: rec[from] }
+  }
+  const a = anims.get(from)
+  if (a) {
+    anims.delete(from)
+    anims.set(to, a)
+  }
+  opens.value = move(opens.value)
+  wants.value = move(wants.value)
+}
+
 function resetAnimation(): void {
   if (raf !== null) cancelAnimationFrame(raf)
   raf = null
@@ -367,6 +383,13 @@ function pickOne(groupId: string, optionId: string): void {
   picks.value = { ...picks.value, [groupId]: [optionId] }
 }
 
+// 견적대로 줄의 글: 견적이 고른 옵션이 있으면 그 이름을 붙인다(이름만, 가격 없음)
+function keepLabel(groupId: string): string {
+  const id = previewDoor.value?.options[groupId]?.[0]
+  const name = id === undefined ? undefined : catalog.value?.options.find((o) => o.id === id)?.name
+  return name ? UI.composite.previewKeepNamed(name) : UI.composite.previewKeep
+}
+
 function toggleMulti(groupId: string, optionId: string): void {
   const cur = effectiveIds(groupId)
   const nextIds = cur.includes(optionId) ? cur.filter((x) => x !== optionId) : [...cur, optionId]
@@ -388,9 +411,10 @@ function onCancel(): void {
   requestClose()
 }
 
-// 닫힌 뒤: 미리 보기는 남기지 않는다(다시 열면 견적 모양이다)
+// 닫힌 뒤: 미리 보기와 열림 상태는 남기지 않는다(다시 열면 견적 모양이다)
 function closed(): void {
   resetPreview()
+  resetAnimation()
   emit('close')
 }
 
@@ -642,6 +666,7 @@ async function save(): Promise<void> {
         const r = await saveComposite(draft)
         wrote = true
         patch(p.key, { key: r.result === 'ok' ? r.id : p.key, dirty: false, saved: r.result === 'ok' ? savedOf(draft, r) : p.saved })
+        if (r.result === 'ok') rekeyOpen(p.key, r.id)
         if (selected.value === p.key && r.result === 'ok') select(r.id, active.value?.part ?? 'h')
       }
     }
@@ -725,6 +750,7 @@ onUnmounted(() => {
     class="composite"
     aria-labelledby="composite-title"
     @cancel.prevent="onCancel"
+    @keydown.esc.prevent="onCancel"
     @close="closed"
   >
     <div class="shell">
@@ -732,7 +758,7 @@ onUnmounted(() => {
         <button
           type="button"
           class="btn"
-          @click="onCancel"
+          @click="requestClose"
         >
           {{ UI.composite.close }}
         </button>
@@ -885,7 +911,10 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <aside class="panel">
+        <aside
+          class="panel"
+          :class="{ compact: showMode }"
+        >
           <p
             v-if="loading"
             class="notice"
@@ -1053,44 +1082,46 @@ onUnmounted(() => {
                   class="group"
                 >
                   <legend>{{ pg.group.name }}</legend>
-                  <template v-if="pg.group.select === 'single'">
-                    <label class="opt">
-                      <input
-                        type="radio"
-                        :name="`pv-${pg.group.id}`"
-                        :checked="!hasPick(pg.group.id)"
-                        @change="pickOne(pg.group.id, '')"
+                  <div class="opts">
+                    <template v-if="pg.group.select === 'single'">
+                      <label class="opt">
+                        <input
+                          type="radio"
+                          :name="`pv-${pg.group.id}`"
+                          :checked="!hasPick(pg.group.id)"
+                          @change="pickOne(pg.group.id, '')"
+                        >
+                        <span>{{ keepLabel(pg.group.id) }}</span>
+                      </label>
+                      <label
+                        v-for="o in pg.options"
+                        :key="o.id"
+                        class="opt"
                       >
-                      <span>{{ UI.composite.previewKeep }}</span>
-                    </label>
-                    <label
-                      v-for="o in pg.options"
-                      :key="o.id"
-                      class="opt"
-                    >
-                      <input
-                        type="radio"
-                        :name="`pv-${pg.group.id}`"
-                        :checked="hasPick(pg.group.id) && effectiveIds(pg.group.id).includes(o.id)"
-                        @change="pickOne(pg.group.id, o.id)"
+                        <input
+                          type="radio"
+                          :name="`pv-${pg.group.id}`"
+                          :checked="hasPick(pg.group.id) && effectiveIds(pg.group.id).includes(o.id)"
+                          @change="pickOne(pg.group.id, o.id)"
+                        >
+                        <span>{{ o.name }}</span>
+                      </label>
+                    </template>
+                    <template v-else>
+                      <label
+                        v-for="o in pg.options"
+                        :key="o.id"
+                        class="opt"
                       >
-                      <span>{{ o.name }}</span>
-                    </label>
-                  </template>
-                  <template v-else>
-                    <label
-                      v-for="o in pg.options"
-                      :key="o.id"
-                      class="opt"
-                    >
-                      <input
-                        type="checkbox"
-                        :checked="effectiveIds(pg.group.id).includes(o.id)"
-                        @change="toggleMulti(pg.group.id, o.id)"
-                      >
-                      <span>{{ o.name }}</span>
-                    </label>
-                  </template>
+                        <input
+                          type="checkbox"
+                          :checked="effectiveIds(pg.group.id).includes(o.id)"
+                          @change="toggleMulti(pg.group.id, o.id)"
+                        >
+                        <span>{{ o.name }}</span>
+                      </label>
+                    </template>
+                  </div>
                 </fieldset>
                 <button
                   v-if="Object.keys(picks).length > 0"
@@ -1433,9 +1464,45 @@ onUnmounted(() => {
   margin: 0;
 }
 
+/* 보여 주기: 사진이 우선이다. 폰에서는 화면의 큰 부분을 사진에 주고, 조작부는 아래에서 스크롤한다 */
 .stage-wrap.show {
+  flex: 0 0 auto;
+  height: 62dvh;
+  min-height: 240px;
   padding: 0;
-  min-height: 0;
+}
+
+@media (min-width: 768px) {
+  .stage-wrap.show {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
+}
+
+/* 보여 주기의 미리 보기·열기/닫기는 작게: 간격을 줄이고 옵션은 줄바꿈으로 나란히 둔다(칸은 44px 유지) */
+.compact {
+  gap: 8px;
+}
+
+.compact .preview {
+  gap: 6px;
+}
+
+.compact .group {
+  gap: 2px;
+}
+
+.compact .opts {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.opts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
