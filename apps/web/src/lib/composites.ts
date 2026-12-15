@@ -104,8 +104,18 @@ export function defaultQuoteId(quotes: CompositeQuote[], signedQuoteId: string |
   return quotes[0]?.id ?? null
 }
 
-// 넣기(id가 없으면)는 행을 넣고, 고치기는 버전이 맞을 때만 고친다. 0행이면 다른 사람이 먼저 고친 것이다.
-export async function saveComposite(d: CompositeDraft): Promise<'ok' | 'conflict'> {
+// 저장 결과: 쓴 행의 id·버전·갱신 시각을 돌려준다(다시 읽지 않고 화면 값을 맞출 수 있게).
+export type SaveResult = { result: 'ok'; id: string; version: number; updatedAt: string } | { result: 'conflict' }
+
+const WRITE_COLUMNS = 'id, version, updated_at'
+interface WriteRow {
+  id: string
+  version: number
+  updated_at: string
+}
+
+// 넣기(id가 없으면)는 행을 넣고 넣은 행을 돌려준다. 고치기는 버전이 맞을 때만 고치고, 0행이면 다른 사람이 먼저 고친 것이다.
+export async function saveComposite(d: CompositeDraft): Promise<SaveResult> {
   const fields = {
     door_no: d.doorNo,
     door_label: d.doorLabel,
@@ -115,14 +125,17 @@ export async function saveComposite(d: CompositeDraft): Promise<'ok' | 'conflict
     look: d.look,
   }
   const table = supabase.from('consult_composites')
-  if (d.id === null) {
-    const { error } = await table.insert({ photo_id: d.photoId, quote_id: d.quoteId, ...fields })
-    if (error) throw dbError(error)
-    return 'ok'
-  }
-  const { data, error } = await table.update(fields).eq('id', d.id).eq('version', d.version).select('id')
+  const { data, error } =
+    d.id === null
+      ? await table.insert({ photo_id: d.photoId, quote_id: d.quoteId, ...fields }).select(WRITE_COLUMNS)
+      : await table.update(fields).eq('id', d.id).eq('version', d.version).select(WRITE_COLUMNS)
   if (error) throw dbError(error)
-  return data && data.length > 0 ? 'ok' : 'conflict'
+  const row = ((data ?? []) as WriteRow[])[0]
+  if (row === undefined) {
+    if (d.id === null) throw new PhotoError('internal', true)
+    return { result: 'conflict' }
+  }
+  return { result: 'ok', id: row.id, version: row.version, updatedAt: row.updated_at }
 }
 
 // 문 하나 지우기. 0행이면 권한이 없거나 이미 지운 것이다(deletePhoto와 같이 forbidden으로 본다).

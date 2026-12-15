@@ -27,11 +27,37 @@ export type DoorRow = {
 
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n))
 
+// DB의 door_label은 1~40자다. 견적 문 이름을 이 규칙으로 정해 저장하고, 맞추기·화면도 같은 값을 쓴다.
+// 앞뒤 공백을 떼고, 빈 이름이면 "문 {번호}", 40자를 넘으면 자른다(글자 단위).
+export const DOOR_LABEL_MAX = 40
+export function doorLabelOf(label: string, doorNo: number): string {
+  const t = label.trim()
+  const base = t === '' ? `문 ${doorNo + 1}` : t
+  return Array.from(base).slice(0, DOOR_LABEL_MAX).join('')
+}
+
+// 저장 결과(id·버전·갱신 시각)와 쓴 값으로 저장된 배치를 만든다(다시 읽지 않는다)
+export function savedOf(d: CompositeDraft, r: { id: string; version: number; updatedAt: string }): Composite {
+  return {
+    id: r.id,
+    photoId: d.photoId,
+    quoteId: d.quoteId,
+    doorNo: d.doorNo,
+    doorLabel: d.doorLabel,
+    productId: d.productId,
+    corners: d.corners,
+    handleAt: d.handleAt,
+    look: d.look,
+    version: r.version,
+    updatedAt: r.updatedAt,
+  }
+}
+
 // 저장된 배치를 이 견적의 문에 붙인다. 다른 견적의 배치는 뺀다. 문을 못 찾은 배치는 orphan이다.
 export function placementsOf(quote: CompositeQuote, saved: Composite[], catalog: CompositeCatalog): Placement[] {
   const mine = saved.filter((c) => c.quoteId === quote.id)
   const at = matchDoors(
-    quote.doors.map((d) => ({ label: d.label, productId: d.productId })),
+    quote.doors.map((d, i) => ({ label: doorLabelOf(d.label, i), productId: d.productId })),
     mine.map((c) => ({ doorNo: c.doorNo, doorLabel: c.doorLabel, productId: c.productId, updatedAt: c.updatedAt })),
   )
   return mine.map((c, i) => {
@@ -79,7 +105,7 @@ export function draftOf(p: Placement, photoId: string, quote: CompositeQuote, ca
     photoId,
     quoteId: quote.id,
     doorNo: door ? p.doorNo : (p.saved?.doorNo ?? p.doorNo),
-    doorLabel: door ? door.label : (p.saved?.doorLabel ?? ''),
+    doorLabel: door ? doorLabelOf(door.label, p.doorNo) : (p.saved?.doorLabel ?? ''),
     productId: door ? door.productId : (p.saved?.productId ?? ''),
     corners: p.corners,
     handleAt: p.handleAt,
@@ -143,10 +169,10 @@ export function doorRowsOf(quote: CompositeQuote, placements: Placement[], catal
     const p = placements.find((x) => !x.orphan && x.doorNo === i) ?? null
     if (p) {
       const stale = lookOf(catalog, door, p.saved?.look ?? null) === null
-      return { key: `door-${i}`, status: stale ? 'stale' : 'placed', doorNo: i, label: door.label, placement: p }
+      return { key: `door-${i}`, status: stale ? 'stale' : 'placed', doorNo: i, label: doorLabelOf(door.label, i), placement: p }
     }
     const hasLook = lookOf(catalog, door, null) !== null
-    return { key: `door-${i}`, status: hasLook ? 'unplaced' : 'nolook', doorNo: i, label: door.label, placement: null }
+    return { key: `door-${i}`, status: hasLook ? 'unplaced' : 'nolook', doorNo: i, label: doorLabelOf(door.label, i), placement: null }
   })
   for (const p of placements) {
     if (p.orphan) rows.push({ key: p.key, status: 'stale', doorNo: p.doorNo, label: p.saved?.doorLabel ?? '', placement: p })
@@ -158,11 +184,6 @@ export function doorRowsOf(quote: CompositeQuote, placements: Placement[], catal
 export function pendingWrites(ps: Placement[]): { updates: Placement[]; inserts: Placement[] } {
   const dirty = ps.filter((p) => p.dirty)
   return { updates: dirty.filter((p) => p.saved !== null), inserts: dirty.filter((p) => p.saved === null) }
-}
-
-// 넣기 뒤 다시 읽은 목록에서, 전에 없던 id 가운데 이 견적·문 번호의 행을 찾는다.
-export function newRowOf(fresh: Composite[], known: ReadonlySet<string>, quoteId: string, doorNo: number): Composite | null {
-  return fresh.find((c) => !known.has(c.id) && c.quoteId === quoteId && c.doorNo === doorNo) ?? null
 }
 
 // 저장을 마친 배치의 버전을 다시 읽은 값으로 맞춘다. 고칠 것이 남은 배치는 옛 버전을 둬서 다음 저장이 충돌을 보게 한다.
@@ -177,5 +198,6 @@ export function refreshVersions(ps: Placement[], fresh: Composite[]): Placement[
 // 화면에 쓰는 문 이름: 짝 있는 배치는 지금 견적의 문 이름, 짝 없는 배치는 저장된 이름
 export function labelOf(p: Placement, quote: CompositeQuote): string {
   if (p.orphan) return p.saved?.doorLabel ?? ''
-  return quote.doors[p.doorNo]?.label ?? p.saved?.doorLabel ?? ''
+  const door = quote.doors[p.doorNo]
+  return door ? doorLabelOf(door.label, p.doorNo) : (p.saved?.doorLabel ?? '')
 }

@@ -4,6 +4,7 @@ import type { Composite, CompositeQuote } from './composites'
 import type { CompositeCatalog, Look } from './doorLook'
 import type { Quad } from './perspective'
 import {
+  doorLabelOf,
   doorRowsOf,
   draftOf,
   fitBox,
@@ -12,10 +13,10 @@ import {
   lookFor,
   moveCorner,
   newPlacement,
-  newRowOf,
   pendingWrites,
   placementsOf,
   refreshVersions,
+  savedOf,
   stageMatrix,
   toPixels,
   type Placement,
@@ -154,6 +155,36 @@ describe('lookFor와 newPlacement', () => {
   })
 })
 
+describe('doorLabelOf 문 이름 정리', () => {
+  it('앞뒤 공백을 떼고, 빈 이름(공백만 포함)은 문 번호로 대신한다', () => {
+    expect(doorLabelOf('  거실 ', 0)).toBe('거실')
+    expect(doorLabelOf('', 0)).toBe('문 1')
+    expect(doorLabelOf('   ', 2)).toBe('문 3')
+  })
+  it('40자를 넘는 이름은 40자로 자른다', () => {
+    const long = 'ㄱ'.repeat(50)
+    expect(doorLabelOf(long, 0)).toBe('ㄱ'.repeat(40))
+    expect(Array.from(doorLabelOf(long, 0))).toHaveLength(40)
+  })
+})
+
+describe('빈 이름 문과 저장 행 맞추기', () => {
+  it('빈 이름 문은 문 번호 이름으로 저장되고, 저장된 행이 같은 문에 붙는다', () => {
+    const quote: CompositeQuote = { ...QUOTE, doors: [QUOTE.doors[0], door('   ', 'p-triple'), QUOTE.doors[2]] }
+    const saved = comp({ id: 'b', doorNo: 1, doorLabel: '문 2', productId: 'p-triple' })
+    const ps = placementsOf(quote, [saved], CATALOG)
+    expect(ps[0]).toMatchObject({ orphan: false, doorNo: 1 })
+    const d = draftOf(ps[0], 'ph1', quote, CATALOG)
+    expect(d.doorLabel).toBe('문 2')
+  })
+  it('40자 넘는 이름도 저장 이름으로 자른 값끼리 맞는다', () => {
+    const long = 'ㄱ'.repeat(50)
+    const quote: CompositeQuote = { ...QUOTE, doors: [door(long, 'p-triple'), QUOTE.doors[1], QUOTE.doors[2]] }
+    const saved = comp({ id: 'c', doorNo: 0, doorLabel: 'ㄱ'.repeat(40), productId: 'p-triple' })
+    expect(placementsOf(quote, [saved], CATALOG)[0].orphan).toBe(false)
+  })
+})
+
 describe('fitBox', () => {
   it('사진 비율을 지키며 상자 안에 맞춘다', () => {
     expect(fitBox(1000, 2000, 500, 500)).toEqual({ width: 250, height: 500 })
@@ -200,10 +231,14 @@ describe('저장 순서와 버전', () => {
     expect(w.updates.map((p) => p.key)).toEqual(['x'])
     expect(w.inserts.map((p) => p.key)).toEqual(['n'])
   })
-  it('새로 넣은 행은 아직 모르는 id에서 찾는다', () => {
-    const fresh = [comp({ id: 'old', doorNo: 0 }), comp({ id: 'new', doorNo: 1 })]
-    expect(newRowOf(fresh, new Set(['old']), 'q1', 1)?.id).toBe('new')
-    expect(newRowOf(fresh, new Set(['old']), 'q1', 2)).toBeNull()
+  it('저장 결과로 화면 배치를 만든다(다시 읽지 않는다)', () => {
+    const p = newPlacement(QUOTE, 1, CATALOG, { width: 1000, height: 1000 })
+    if (p === null) throw new Error('새 배치가 없습니다')
+    const d = draftOf(p, 'ph1', QUOTE, CATALOG)
+    const s = savedOf(d, { id: 'n1', version: 1, updatedAt: '2026-12-15T02:00:00Z' })
+    expect(s).toMatchObject({ id: 'n1', version: 1, photoId: 'ph1', quoteId: 'q1', doorNo: 1, doorLabel: '안방', productId: 'p-triple', updatedAt: '2026-12-15T02:00:00Z' })
+    expect(s.corners).toEqual(p.corners)
+    expect(s.look).toEqual(d.look)
   })
   it('깨끗한 배치의 버전은 다시 읽은 값으로 바꾸고, 고칠 것이 남은 배치는 그대로 둔다', () => {
     const ps = [

@@ -80,9 +80,9 @@ beforeEach(() => {
 })
 
 describe('saveComposite 저장', () => {
-  it('새 저장은 insert에 consult_id와 version을 넣지 않는다', async () => {
-    replyFor('consult_composites', { data: [{}], error: null })
-    expect(await saveComposite(DRAFT)).toBe('ok')
+  it('새 저장은 insert에 consult_id와 version을 넣지 않고, 넣은 행의 id와 버전을 돌려준다', async () => {
+    replyFor('consult_composites', { data: [{ id: 'c9', version: 1, updated_at: '2026-12-15T00:00:00Z' }], error: null })
+    expect(await saveComposite(DRAFT)).toEqual({ result: 'ok', id: 'c9', version: 1, updatedAt: '2026-12-15T00:00:00Z' })
 
     const ops = callsOf('consult_composites')[0].ops
     expect(ops).toEqual([
@@ -90,23 +90,35 @@ describe('saveComposite 저장', () => {
         'insert',
         [{ photo_id: 'p1', quote_id: 'q1', door_no: 0, door_label: '문 1', product_id: 'pr1', corners: CORNERS, handle_at: null, look: LOOK }],
       ],
+      ['select', ['id, version, updated_at']],
     ])
   })
 
-  it('고치기는 id와 version을 맞춰 바꾸고 바뀐 행을 확인한다', async () => {
-    replyFor('consult_composites', { data: [{ id: 'c1' }], error: null })
-    expect(await saveComposite({ ...DRAFT, id: 'c1', version: 2, doorLabel: '새 이름' })).toBe('ok')
+  it('넣은 행을 돌려주지 않으면 internal 오류', async () => {
+    replyFor('consult_composites', { data: [], error: null })
+    const err = await saveComposite(DRAFT).catch((e: unknown) => e)
+    expect(err).toMatchObject({ code: 'internal' })
+  })
+
+  it('고치기는 id와 version을 맞춰 바꾸고 새 버전을 돌려준다', async () => {
+    replyFor('consult_composites', { data: [{ id: 'c1', version: 3, updated_at: '2026-12-15T01:00:00Z' }], error: null })
+    expect(await saveComposite({ ...DRAFT, id: 'c1', version: 2, doorLabel: '새 이름' })).toEqual({
+      result: 'ok',
+      id: 'c1',
+      version: 3,
+      updatedAt: '2026-12-15T01:00:00Z',
+    })
 
     const ops = callsOf('consult_composites')[0].ops
     expect(ops).toContainEqual(['update', [{ door_no: 0, door_label: '새 이름', product_id: 'pr1', corners: CORNERS, handle_at: null, look: LOOK }]])
     expect(ops).toContainEqual(['eq', ['id', 'c1']])
     expect(ops).toContainEqual(['eq', ['version', 2]])
-    expect(ops).toContainEqual(['select', ['id']])
+    expect(ops).toContainEqual(['select', ['id, version, updated_at']])
   })
 
   it('고치기가 0행이면 conflict', async () => {
     replyFor('consult_composites', { data: [], error: null })
-    expect(await saveComposite({ ...DRAFT, id: 'c1', version: 1 })).toBe('conflict')
+    expect(await saveComposite({ ...DRAFT, id: 'c1', version: 1 })).toEqual({ result: 'conflict' })
   })
 
   it.each([

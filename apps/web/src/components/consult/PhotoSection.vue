@@ -54,13 +54,19 @@ const dirtyDay = computed(() => (memoEditDirty.value ? editingDay.value : null))
 defineExpose({ dirty })
 
 // 문 올려 보기: 편집 화면이 열린 사진 id. 닫으면 뷰어의 "문 올려 보기" 버튼으로 포커스를 돌린다.
-const compositing = ref<string | null>(null)
+// 편집 화면에는 연 순간의 사진을 그대로 넘긴다(목록이 잠깐 비어도 편집 중인 값이 사라지지 않게)
+const compositing = ref<Photo | null>(null)
 const viewerEl = ref<InstanceType<typeof PhotoViewer> | null>(null)
-const compositePhoto = computed(() => store.photos.find((p) => p.id === compositing.value) ?? null)
-const compositeSrc = computed(() => (compositing.value ? store.urlOf(store.pathOf(compositing.value)) : undefined))
+const compositeSrc = computed(() => (compositing.value ? store.urlOf(store.pathOf(compositing.value.id)) : undefined))
+const compositeLabel = computed(() => {
+  const item = viewerItems.value.find((i) => i.photo.id === compositing.value?.id)
+  return item ? UI.photos.tileLabel(dayTitle(item.day), item.ordinal) : ''
+})
 
 function openComposite(photoId: string): void {
-  compositing.value = photoId
+  const photo = store.photos.find((p) => p.id === photoId)
+  if (!photo) return
+  compositing.value = photo
   void store.ensure(store.pathOf(photoId))
 }
 
@@ -72,16 +78,16 @@ async function onCompositeClose(): Promise<void> {
 }
 
 function onCompositeImageFailed(): void {
-  if (compositing.value) void store.imageFailed(store.pathOf(compositing.value))
+  if (compositing.value) void store.imageFailed(store.pathOf(compositing.value.id))
 }
 
-// 편집 중인 사진이 목록에서 사라지면(다른 사람이 지움) 편집 화면도 닫는다
-watch(compositePhoto, (p) => {
-  if (compositing.value !== null && p === null) {
-    compositing.value = null
-    compositeDirty.value = false
-  }
-})
+// 편집 중인 사진이 목록에서 사라지면(다른 사람이 지움) 닫는다. 저장하지 않은 편집이 있으면 남겨 둔다(값을 잃지 않게).
+watch(
+  () => store.photos.some((p) => p.id === compositing.value?.id),
+  (present) => {
+    if (compositing.value !== null && !present && !compositeDirty.value) void onCompositeClose()
+  },
+)
 
 // 목록에서 사라진 편집 날짜도 글 칸을 보여 준다(적은 글이 안 보이면 안 된다)
 const shownDays = computed(() => daysWithEditor(store.days, editingDay.value))
@@ -511,9 +517,10 @@ onUnmounted(() => {
 
     <!-- 뷰어 밖(형제)에 둔다: 방향키가 사진 넘기기로 가지 않게 -->
     <CompositeEditor
-      v-if="compositing !== null && compositePhoto !== null"
-      :key="compositing"
-      :photo="compositePhoto"
+      v-if="compositing !== null"
+      :key="compositing.id"
+      :photo="compositing"
+      :label="compositeLabel"
       :src="compositeSrc"
       :consult-id="consultId"
       :signed-quote-id="signedQuoteId"

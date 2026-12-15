@@ -20,10 +20,10 @@ import {
   lookFor,
   moveCorner,
   newPlacement,
-  newRowOf,
   pendingWrites,
   placementsOf,
   refreshVersions,
+  savedOf,
   stageMatrix,
   toPixels,
   type DoorRow,
@@ -41,6 +41,8 @@ import DoorDrawing from './DoorDrawing.vue'
 // 손잡이·모서리는 변환 밖의 겹침 층에 둔다(44px 누르는 칸이 문 변환을 따라 커지거나 작아지지 않게).
 const props = defineProps<{
   photo: Photo
+  // 화면에 읽히는 사진 설명(뷰어·타일과 같은 문구)
+  label: string
   src: string | undefined
   consultId: string
   signedQuoteId: string | null
@@ -175,6 +177,8 @@ function measure(): void {
 let ro: ResizeObserver | null = null
 
 async function load(): Promise<void> {
+  // 저장·지우기 중에는 다시 읽지 않는다(사용자가 고친 값을 덮지 않게)
+  if (busy.value) return
   loading.value = true
   error.value = ''
   try {
@@ -219,6 +223,16 @@ function patch(key: string, change: Partial<Placement>): void {
 function select(key: string, part: Part): void {
   selected.value = key
   active.value = { key, part }
+}
+
+// 모서리가 옮겨지지 않는 상태를 한 번만 알린다(같은 상태가 이어지면 다시 읽히지 않게)
+let blocked = false
+function refuse(): void {
+  if (!blocked) announce.value = UI.composite.unmovable
+  blocked = true
+}
+function accept(): void {
+  blocked = false
 }
 
 const pct = (v: number): number => Math.round(v * 100)
@@ -266,10 +280,16 @@ function moveTo(key: string, part: Part, pt: Point): void {
   }
   const next = moveCorner(p.corners, part, [pt[0] / sw, pt[1] / sh])
   if (next === p.corners) {
-    announce.value = UI.composite.unmovable
+    refuse()
     return
   }
+  accept()
+  if (sameCorner(next[part], p.corners[part])) return
   patch(key, { corners: next, dirty: true })
+}
+
+function sameCorner(a: Point, b: Point): boolean {
+  return a[0] === b[0] && a[1] === b[1]
 }
 
 interface Drag {
@@ -284,6 +304,7 @@ function onPointerDown(e: PointerEvent, key: string, part: Part): void {
   if (!editable.value || busy.value) return
   const el = e.currentTarget as HTMLElement
   el.setPointerCapture(e.pointerId)
+  blocked = false
   select(key, part)
   const d = drawn.value.find((x) => x.key === key)
   const c: Point = d ? (part === 'h' ? d.handle : d.corners[part]) : [0, 0]
@@ -312,9 +333,10 @@ function onLostCapture(): void {
 function nudge(key: string, part: Part, dx: number, dy: number): void {
   const p = findP(key)
   if (p === null) return
+  // 움직이지 않는 칸(모서리·손잡이가 이미 끝에 있음)은 조용히 넘긴다. 못 옮기는 꼬임만 알린다.
   if (part === 'h') {
     const next: Point = [clamp01(p.handleAt[0] + dx), clamp01(p.handleAt[1] + dy)]
-    if (next[0] === p.handleAt[0] && next[1] === p.handleAt[1]) return
+    if (sameCorner(next, p.handleAt)) return
     patch(key, { handleAt: next, dirty: true })
     announcePlacement(key, part)
     return
@@ -322,9 +344,11 @@ function nudge(key: string, part: Part, dx: number, dy: number): void {
   const c = p.corners[part]
   const next = moveCorner(p.corners, part, [c[0] + dx, c[1] + dy])
   if (next === p.corners) {
-    announce.value = UI.composite.unmovable
+    refuse()
     return
   }
+  accept()
+  if (sameCorner(next[part], c)) return
   patch(key, { corners: next, dirty: true })
   announcePlacement(key, part)
 }
@@ -383,8 +407,9 @@ async function removePlacement(key: string): Promise<void> {
   }
   busy.value = true
   saveError.value = ''
+  const savedId = p.saved.id
   try {
-    await deleteComposite(p.saved.id)
+    await deleteComposite(savedId)
     rows.value = await listComposites(props.photo.id)
     placements.value = refreshVersions(
       placements.value.filter((x) => x.key !== key),
@@ -393,6 +418,17 @@ async function removePlacement(key: string): Promise<void> {
     emit('saved')
   } catch (e) {
     saveError.value = photoErrorText(e)
+    // 실패하면 목록을 다시 읽는다. 이미 없는 행이면 배치도 뺀다.
+    try {
+      rows.value = await listComposites(props.photo.id)
+      if (!rows.value.some((c) => c.id === savedId)) {
+        placements.value = placements.value.filter((x) => x.key !== key)
+        saveError.value = UI.composite.gone
+      }
+      placements.value = refreshVersions(placements.value, rows.value)
+    } catch {
+      // 다시 읽기도 실패하면 처음 오류 문구를 둔다
+    }
   } finally {
     busy.value = false
   }
@@ -411,34 +447,25 @@ async function save(): Promise<void> {
   conflict.value = false
   let wrote = false
   try {
+    // 고칠 배치: 결과의 새 버전을 바로 화면 값에 넣는다(뒤의 다시 읽기가 실패해도 다음 저장이 충돌하지 않게)
     for (const p of updates) {
-      const r = await saveComposite(draftOf(p, props.photo.id, q, cat))
-      if (r === 'conflict') {
+      const draft = draftOf(p, props.photo.id, q, cat)
+      const r = await saveComposite(draft)
+      if (r.result === 'conflict') {
         conflict.value = true
         break
       }
       wrote = true
-      patch(p.key, { dirty: false })
+      patch(p.key, { dirty: false, saved: savedOf(draft, r) })
     }
+    // 새 배치: 넣은 행의 id를 결과로 받는다. 실패하면 새 배치인 채로 남는다(추측해서 붙이지 않는다).
     if (!conflict.value) {
       for (const p of inserts) {
         const draft = draftOf(p, props.photo.id, q, cat)
-        const known = new Set(rows.value.map((c) => c.id))
-        try {
-          await saveComposite(draft)
-        } finally {
-          // 넣기는 행 번호를 돌려주지 않는다. 실패해도 다시 읽어 실제로 들어갔는지 본다.
-          const fresh = await listComposites(props.photo.id)
-          rows.value = fresh
-          const row = newRowOf(fresh, known, q.id, draft.doorNo)
-          if (row !== null) {
-            wrote = true
-            placements.value = placements.value.map((x) =>
-              x.key === p.key ? { ...x, key: row.id, saved: row, dirty: false } : x,
-            )
-            if (selected.value === p.key) select(row.id, active.value?.part ?? 'h')
-          }
-        }
+        const r = await saveComposite(draft)
+        wrote = true
+        patch(p.key, { key: r.result === 'ok' ? r.id : p.key, dirty: false, saved: r.result === 'ok' ? savedOf(draft, r) : p.saved })
+        if (selected.value === p.key && r.result === 'ok') select(r.id, active.value?.part ?? 'h')
       }
     }
   } catch (e) {
@@ -461,6 +488,11 @@ function chooseQuote(e: Event): void {
   const target = e.target as HTMLSelectElement
   const next = target.value
   if (next === quoteId.value) return
+  // 저장 중에는 견적을 바꾸지 않는다(화면 기준이 바뀌지 않게)
+  if (busy.value) {
+    target.value = quoteId.value ?? ''
+    return
+  }
   if (dirty.value && !window.confirm(UI.composite.confirmQuote)) {
     target.value = quoteId.value ?? ''
     return
@@ -499,8 +531,8 @@ onMounted(() => {
     ro.observe(wrapEl.value)
   }
   measure()
-  void nextTick(() => quoteSel.value?.focus())
-  void load()
+  // 견적 선택은 읽기가 끝나야 그려진다. 그 뒤에 처음 포커스를 준다.
+  void load().then(() => nextTick(() => quoteSel.value?.focus()))
 })
 
 onUnmounted(() => {
@@ -564,6 +596,7 @@ onUnmounted(() => {
         <button
           type="button"
           class="btn"
+          :disabled="busy"
           @click="load"
         >
           {{ UI.composite.reload }}
@@ -590,7 +623,7 @@ onUnmounted(() => {
             <img
               v-if="src && !imgFailed"
               :src="src"
-              :alt="UI.composite.title"
+              :alt="label"
               draggable="false"
               @load="imgLoaded = true"
               @error="onImgError"
@@ -673,7 +706,7 @@ onUnmounted(() => {
             role="alert"
             class="alert"
           >
-            {{ error }}
+            {{ error || UI.composite.loadFailed }}
           </p>
           <template v-else>
             <p
@@ -689,6 +722,7 @@ onUnmounted(() => {
                   ref="quoteSel"
                   :value="quoteId"
                   class="input"
+                  :disabled="busy"
                   @change="chooseQuote"
                 >
                   <option
@@ -710,7 +744,7 @@ onUnmounted(() => {
                 v-if="rowsView.length === 0"
                 class="notice"
               >
-                {{ UI.composite.noDoors }}
+                {{ UI.composite.needQuote }}
               </p>
               <h3 class="heading">
                 {{ UI.composite.doorsHeading }}
@@ -731,6 +765,7 @@ onUnmounted(() => {
                       v-if="row.placement"
                       type="button"
                       class="btn small"
+                      :aria-label="UI.composite.selectLabel(row.label)"
                       :aria-pressed="selected === row.placement.key"
                       @click="select(row.placement.key, 'h')"
                     >
@@ -740,6 +775,7 @@ onUnmounted(() => {
                       v-if="row.status === 'unplaced' && editable"
                       type="button"
                       class="btn small"
+                      :aria-label="UI.composite.placeLabel(row.label)"
                       @click="placeNew(row.doorNo)"
                     >
                       {{ UI.composite.place }}
@@ -748,13 +784,20 @@ onUnmounted(() => {
                       v-if="row.placement && editable"
                       type="button"
                       class="btn small danger"
+                      :aria-label="UI.composite.removeLabel(row.label)"
                       @click="removePlacement(row.placement.key)"
                     >
                       {{ UI.composite.remove }}
                     </button>
+                    <p
+                      v-if="row.placement && row.placement.orphan && editable && unplacedDoors.length === 0"
+                      class="notice"
+                    >
+                      {{ UI.composite.linkNone }}
+                    </p>
                     <select
                       v-if="row.placement && row.placement.orphan && editable && unplacedDoors.length > 0"
-                      class="input small"
+                      class="input"
                       :aria-label="UI.composite.link"
                       @change="onLink(row.placement.key, $event)"
                     >
@@ -778,7 +821,7 @@ onUnmounted(() => {
                 v-if="editable"
                 class="pad"
                 role="group"
-                aria-label="손잡이·모서리 옮기기"
+                :aria-label="UI.composite.padLabel"
               >
                 <button
                   type="button"
@@ -1033,10 +1076,6 @@ onUnmounted(() => {
   border-radius: 10px;
   color: #101c2e;
   background: #fff;
-}
-
-.input.small {
-  min-height: 36px;
 }
 
 .heading {
