@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   sign: vi.fn(),
   del: vi.fn(),
   save: vi.fn(),
+  composited: vi.fn(),
 }))
 
 vi.mock('../lib/supabase', () => ({
@@ -16,6 +17,10 @@ vi.mock('../lib/supabase', () => ({
       select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
     })),
   },
+}))
+
+vi.mock('../lib/composites', () => ({
+  compositedPhotoIds: (id: string) => h.composited(id),
 }))
 
 vi.mock('../lib/photos', async (importOriginal) => {
@@ -41,6 +46,7 @@ beforeEach(() => {
   h.sign.mockReset()
   h.del.mockReset()
   h.save.mockReset()
+  h.composited.mockReset().mockResolvedValue(new Set())
 })
 
 describe('상담 사진 스토어', () => {
@@ -80,5 +86,25 @@ describe('상담 사진 스토어', () => {
     expect(next).not.toBe(same)
     expect(next?.startsWith(`${same}&retry=`)).toBe(true)
     expect(store.isBroken(path)).toBe(false)
+  })
+  it('composite 읽기가 실패해도 사진 목록은 채운다', async () => {
+    h.list.mockResolvedValue({ photos: [photo('p1'), photo('p2')], notes: [] })
+    h.sign.mockResolvedValue(new Map())
+    h.composited.mockRejectedValueOnce(new Error('network'))
+    const store = useConsultPhotos()
+    await store.open('c1', 't1')
+    expect(store.photos.map((p) => p.id)).toEqual(['p1', 'p2'])
+    expect(store.composited.size).toBe(0)
+  })
+
+  it('배치가 있는 사진 id를 composited에 담는다', async () => {
+    h.list.mockResolvedValue({ photos: [photo('p1'), photo('p2')], notes: [] })
+    h.sign.mockResolvedValue(new Map())
+    h.composited.mockResolvedValue(new Set(['p2']))
+    const store = useConsultPhotos()
+    await store.open('c1', 't1')
+    expect(h.composited).toHaveBeenCalledWith('c1')
+    expect(store.composited.has('p2')).toBe(true)
+    expect(store.composited.has('p1')).toBe(false)
   })
 })

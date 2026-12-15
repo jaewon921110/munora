@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import { compositedPhotoIds } from '../lib/composites'
 import { deletePhoto, groupByDay, listPhotos, PhotoError, photoPath, saveDayNote, signedUrls, type DayNote, type Photo } from '../lib/photos'
 import { dayViews, latestOnly, photoErrorText, resignOnce, todayIn, unsignedBroken } from '../lib/photoView'
 import { supabase } from '../lib/supabase'
@@ -18,6 +19,8 @@ export const useConsultPhotos = defineStore('consultPhotos', () => {
   const urls = ref(new Map<string, string>())
   // 주소를 다시 받았는데도 그림이 안 뜬 경로
   const broken = ref(new Set<string>())
+  // 문 배치가 있는 사진 id(읽기가 실패하면 비어 있다)
+  const composited = ref(new Set<string>())
   const loading = ref(false)
   const error = ref('')
   const latest = latestOnly()
@@ -59,10 +62,11 @@ export const useConsultPhotos = defineStore('consultPhotos', () => {
     try {
       const listed = await listPhotos(id)
       const thumbs = listed.photos.map((p) => photoPath(tenant, id, p.id, true))
-      const signed = await signedUrls(thumbs)
+      const [signed, marked] = await Promise.all([signedUrls(thumbs), compositedPhotoIds(id).catch(() => new Set<string>())])
       if (!latest.current(token) || consultId.value !== id) return
       photos.value = listed.photos
       notes.value = listed.notes
+      composited.value = marked
       setUrls(signed)
       // 주소를 못 받은 썸네일은 그림 오류가 나지 않으므로 여기서 못 불러온 것으로 둔다
       broken.value = unsignedBroken(thumbs, signed)
@@ -94,6 +98,7 @@ export const useConsultPhotos = defineStore('consultPhotos', () => {
     notes.value = []
     urls.value = new Map()
     broken.value = new Set()
+    composited.value = new Set()
     error.value = ''
     resign.reset()
     await Promise.all([loadTimezone(id, tenant), load()])
@@ -107,6 +112,7 @@ export const useConsultPhotos = defineStore('consultPhotos', () => {
     notes.value = []
     urls.value = new Map()
     broken.value = new Set()
+    composited.value = new Set()
     loading.value = false
     error.value = ''
     resign.reset()
@@ -176,6 +182,7 @@ export const useConsultPhotos = defineStore('consultPhotos', () => {
     days,
     photos,
     notes,
+    composited,
     loading,
     error,
     timezone,
