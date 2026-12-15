@@ -42,6 +42,7 @@ interface Fake {
   args: UploadArgs
   start: ReturnType<typeof vi.fn>
   abort: ReturnType<typeof vi.fn>
+  discard: ReturnType<typeof vi.fn>
   // 진행 중인 start가 있으면 끝낸다(e가 없으면 성공)
   settle: (e?: unknown) => void
   // 진행 중인 start가 있는지
@@ -67,6 +68,10 @@ function fakeHandle(args: UploadArgs): Fake {
     ),
     abort: vi.fn(async () => {
       finish?.(new PhotoError('aborted', true))
+    }),
+    // 취소: 실제 모듈처럼 멈춘 뒤 파일을 지운다(여기서는 호출만 본다)
+    discard: vi.fn(async () => {
+      await (fake.abort as () => Promise<void>)()
     }),
     settle: (e) => finish?.(e),
     running: false,
@@ -258,7 +263,7 @@ describe('usePhotoUploads 대기열', () => {
     expect(fakes[0].start).toHaveBeenCalledTimes(1)
   })
 
-  it('cancel은 abort를 부르고 항목을 지운다', async () => {
+  it('cancel은 올라간 파일 정리까지 하는 discard를 부르고 항목을 지운다', async () => {
     signIn()
     const store = usePhotoUploads()
     store.add('c1', [file('a.jpg')])
@@ -266,7 +271,7 @@ describe('usePhotoUploads 대기열', () => {
 
     await store.cancel(store.items[0].id)
 
-    expect(fakes[0].abort).toHaveBeenCalledTimes(1)
+    expect(fakes[0].discard).toHaveBeenCalledTimes(1)
     expect(store.items).toHaveLength(0)
     expect(store.done.c1).toBeUndefined()
   })
@@ -293,6 +298,7 @@ describe('usePhotoUploads 대기열', () => {
     session.user = null
 
     expect(fakes[0].abort).toHaveBeenCalled()
+    expect(fakes[0].discard).not.toHaveBeenCalled() // 로그아웃 뒤에는 지울 권한이 없다
     expect(store.items).toHaveLength(0)
   })
 

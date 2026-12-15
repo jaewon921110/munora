@@ -158,7 +158,7 @@ export const usePhotoUploads = defineStore('photoUploads', () => {
     jobs.delete(id)
     items.value = items.value.filter((i) => i.id !== id)
     try {
-      await job.handle?.abort()
+      await job.handle?.discard()
     } catch {
       // 목록에서는 이미 뺐다. 중단이 실패해도 화면에 남기지 않는다.
     }

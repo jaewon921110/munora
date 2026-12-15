@@ -36,6 +36,7 @@ export interface UploadArgs {
 export interface UploadHandle {
   start(): Promise<void> // 다시 부르면 이어 올린다
   abort(): Promise<void>
+  discard(): Promise<void> // 사용자가 취소: 멈추고 올라간 파일을 지운다
 }
 
 // 저장소 경로: {tenant}/{consult}/{id}.jpg, 작은 그림은 .thumb.jpg
@@ -79,6 +80,7 @@ export function createPhotoUpload(args: UploadArgs): UploadHandle {
   let pending: { resolve: () => void; reject: (e: unknown) => void } | null = null
   let fullDone = false
   let thumbDone = false
+  let touched = false // 저장소에 무언가 보낸 적이 있다(취소 때 지울 것이 있다)
   // 실행 한 번. stop이 서면 다음 단계 앞에서 멈춘다(실행마다 따로 둔다).
   interface Run {
     stop: boolean
@@ -186,6 +188,7 @@ export function createPhotoUpload(args: UploadArgs): UploadHandle {
   async function steps(r: Run): Promise<void> {
     checkStop(r)
     if (!fullDone) {
+      touched = true
       await uploadFull()
       fullDone = true
     }
@@ -198,7 +201,29 @@ export function createPhotoUpload(args: UploadArgs): UploadHandle {
     await insertRow()
   }
 
+  async function abort(): Promise<void> {
+    if (current) current.stop = true
+    // 대기 중인 요청은 저장소 취소 결과와 상관없이 먼저 푼다
+    pending?.reject(new PhotoError('aborted', true))
+    aborting = Promise.resolve()
+      .then(() => tus?.abort(false))
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+    await aborting
+  }
+
   return {
+    abort,
+    // 끊을 수 없는 작은 그림 올리기가 지우기 뒤에 도착하지 않게, 도는 실행이 끝난 다음에 지운다.
+    // 그 사이 행이 들어갔다면 지우기 정책(행 없는 파일만)이 막으므로 사진은 깨지지 않는다.
+    async discard() {
+      const running = current?.done.catch(() => undefined)
+      await abort()
+      await running
+      if (touched) await removeFiles(args.tenantId, args.consultId, args.id)
+    },
     // 도는 중에 다시 부르면 같은 실행을 기다린다. 중단된 실행이 끝나고 저장소 취소도 끝난 뒤에 새 실행을 한다(두 체인이 동시에 돌지 않게).
     start() {
       if (current && !current.stop) return current.done
@@ -212,18 +237,6 @@ export function createPhotoUpload(args: UploadArgs): UploadHandle {
       })
       current = r
       return r.done
-    },
-    async abort() {
-      if (current) current.stop = true
-      // 대기 중인 요청은 저장소 취소 결과와 상관없이 먼저 푼다
-      pending?.reject(new PhotoError('aborted', true))
-      aborting = Promise.resolve()
-        .then(() => tus?.abort(false))
-        .then(
-          () => undefined,
-          () => undefined,
-        )
-      await aborting
     },
   }
 }

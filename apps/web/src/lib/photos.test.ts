@@ -425,6 +425,36 @@ describe('중단 직후 다시 시작과 저장소 취소 실패 (검토 2차)',
   })
 })
 
+describe('discard 취소한 사진의 파일 정리', () => {
+  it('작은 그림을 올리는 중이면 그 요청이 끝난 뒤에 두 파일을 지우고 행은 넣지 않는다', async () => {
+    let finishThumb = (): void => undefined
+    h.upload.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishThumb = () => resolve({ data: {}, error: null })
+        }),
+    )
+    const handle = createPhotoUpload(ARGS)
+    const first = handle.start().catch((e: unknown) => e)
+    await vi.waitFor(() => expect(h.upload).toHaveBeenCalled())
+
+    const discarded = handle.discard()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(h.remove).not.toHaveBeenCalled()
+
+    finishThumb()
+    await discarded
+    await expect(first).resolves.toMatchObject({ code: 'aborted' })
+    expect(h.remove).toHaveBeenCalledWith([FULL, THUMB])
+    expect(h.log.filter((l) => l.table === 'consult_photos')).toHaveLength(0)
+  })
+
+  it('한 번도 시작하지 않았으면 저장소를 부르지 않는다', async () => {
+    await createPhotoUpload(ARGS).discard()
+    expect(h.remove).not.toHaveBeenCalled()
+  })
+})
+
 describe('deletePhoto 지우기', () => {
   it('행을 먼저 지우고 두 파일을 지운다', async () => {
     await deletePhoto('t', 'c', 'p')
