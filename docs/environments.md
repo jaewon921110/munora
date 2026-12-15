@@ -130,3 +130,4 @@
 - 로컬 확인: `pnpm db:reset` 뒤 `pnpm db:test`(`supabase/tests/database/22_consult_photos.sql`), `pnpm test:e2e`의 `photos.e2e.ts`.
 - 반영 순서: **마이그레이션 0022 → 화면 병합**. 각각 사용자 승인을 받은 뒤에 한다. 0022 없이 화면이 나가면 사진 올리기가 실패한다.
 - 스테이징 반영 뒤 확인(대시보드에서 읽기만): 저장소에 `consult-photos` 버킷이 있고 비공개인지, 정책이 읽기·넣기·지우기 세 개인지 본다. 파일 내용이나 사진 주소는 기록하지 않는다.
+- 2026-12-15: 사용자가 PR 미리보기에서 확인한 뒤 PR #12를 병합(`e5d730e`). 운영 웹(`munora-eei.pages.dev`)이 사진 화면 코드를 제공하는 것을 확인.
