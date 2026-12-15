@@ -56,12 +56,13 @@ export function lookOf(
   saved: Look | null,
 ): Look | null {
   const product = catalog.products.find((p) => p.id === door.productId)
-  let template: Template | null = null
-  if (product) {
-    template = product.template !== null && TEMPLATES.includes(product.template) ? (product.template as Template) : null
-  } else {
-    template = saved ? saved.template : null
-  }
+  const template: Template | null = product
+    ? product.template !== null && TEMPLATES.includes(product.template)
+      ? (product.template as Template)
+      : null
+    : saved
+      ? saved.template
+      : null
   if (template === null) return null
 
   const selected = new Set(Object.values(door.options).flat())
