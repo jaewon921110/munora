@@ -21,6 +21,7 @@
 - 로컬 DB 시험 전에 `docker desktop start` 후 `pnpm db:start`. DB를 바꾼 뒤에는 `pnpm db:reset` 다음 `pnpm db:test`.
 - **E2E는 CI에서 돈다.** 로컬 E2E에 필요한 키를 읽으려고 `supabase status`를 실행하지 않는다. 키 값은 어디에도 적지 않는다.
 - 원격 DB 반영·푸시·병합·배포는 하지 않는다(각각 사용자 승인).
+- **컴포넌트 시험은 쓰지 않는다**(DOM 환경·`@vue/test-utils`가 없고 새 의존성도 넣지 않는다). 판단과 계산은 `apps/web/src/lib`에 두고 vitest로 시험한다. `.vue`는 `pnpm typecheck`, E2E(CI), 브라우저 점검으로 확인한다.
 - 커밋 메시지 끝: `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
 
 ## Review Focus
@@ -167,20 +168,32 @@ expect(leafQuads('triple', 1, [0.1, 0.5]).map((q) => q[0][0])).toEqual([900, 900
 
 ### Task 3: 문 그림 SVG
 
-**Files:** Create `apps/web/src/components/consult/DoorDrawing.vue`, `DoorDrawing.test.ts`.
+**Files:** Create `apps/web/src/lib/doorPaint.ts`, `doorPaint.test.ts`, `apps/web/src/components/consult/DoorDrawing.vue`.
 
-**Interfaces — Consumes:** Task 2의 `Look`, `Point`, `DOOR_SIZE`, `leafQuads`, `handleLeaf`, `inQuad`.
-**Produces:** props `{ look: Look; open: number; handleAt: Point }`. `<svg viewBox="0 0 w h" width="w" height="h" overflow="visible" aria-hidden="true">`.
+**Interfaces — Consumes:** Task 2의 `Look`, `Point`, `Quad`, `DOOR_SIZE`, `leafQuads`, `handleLeaf`, `inQuad`.
+**Produces:**
+```ts
+// doorPaint.ts: 그릴 것을 값으로 만든다(문 좌표)
+export interface DoorPaint {
+  w: number
+  h: number
+  leaves: { outline: Quad; bars: [Point, Point][]; frame: string; glass: string; glassOpacity: number }[]
+  handle: { kind: Handle; leaf: number; points: Point[] } // bar·recessed는 네 점, knob은 중심 한 점
+  dark: boolean // open > 0
+}
+export function doorPaint(look: Look, open: number, handleAt: Point): DoorPaint
+```
+`DoorDrawing.vue` props `{ look: Look; open: number; handleAt: Point }`. `<svg viewBox="0 0 w h" width="w" height="h" overflow="visible" aria-hidden="true">`는 `doorPaint` 결과만 그린다.
 
-- 그리는 순서: 어두운 채움(`fill #000`, `opacity .78`, `<mask>`로 **짝 모양을 뺀 개구부만**) → 짝마다 유리(반투명)·간살·프레임 → 손잡이(그 짝의 `(u,v)`).
-- 짝 아래에 어두운 사각형을 깔지 않는다(닫힌 상태의 유리 너머로 사진이 보여야 한다).
-- 유리 불투명도: clear .18, frosted .72, bronze .45, gray .45. 손잡이: bar 세로 막대 30×400, knob 반지름 35 원, recessed 60×220 둥근 사각형(문 좌표).
-- 짝은 `<polygon data-leaf>`, 손잡이는 `data-handle="<종류>"`, 채움은 `data-dark`. `mask`의 id는 인스턴스마다 다르게(`useId()`).
+- 순서: 어두운 채움(`fill #000`, `opacity .78`, `<mask>`로 **짝 모양을 뺀 개구부만**) → 짝마다 유리·간살·프레임 → 손잡이.
+- 짝 아래에 어두운 사각형을 깔지 않는다(닫힌 상태의 유리 너머로 사진이 보여야 한다). `mask` id는 `useId()`.
+- 유리 불투명도: clear .18, frosted .72, bronze .45, gray .45. 간살: vertical 짝마다 세로 2줄, grid 세로 2 + 가로 4. 손잡이: bar 30×400, knob 반지름 35, recessed 60×220(문 좌표).
+- 짝은 `<polygon data-leaf>`, 손잡이는 `data-handle="<종류>"`, 채움은 `data-dark`(E2E가 쓴다).
 
-- [ ] **Step 1: 실패하는 시험** (`@vue/test-utils` 사용 방식은 기존 컴포넌트 시험을 따른다): `triple` 짝 3개·`swing` 1개; 손잡이 종류가 look을 따른다; 마스크의 검은 다각형 좌표가 짝 좌표와 같다(열림 0에서 개구부 전체를 가린다); 프레임 색이 `stroke`에 들어간다; 두 인스턴스의 mask id가 다르다.
-- [ ] **Step 2:** `pnpm exec vitest run apps/web/src/components/consult/DoorDrawing.test.ts` FAIL.
+- [ ] **Step 1: 실패하는 시험** `doorPaint.test.ts`: `triple` 짝 3개·`swing` 1개; 열림 0이면 `dark`가 거짓이고 짝 폭의 합이 `w`; 열림 1이면 참; 프레임 색·손잡이 종류가 look을 따른다; 손잡이 점이 그 짝 안에 있고 열면 짝과 함께 움직인다; 간살 수(none 0, vertical 2, grid 6).
+- [ ] **Step 2:** `pnpm exec vitest run apps/web/src/lib/doorPaint.test.ts` FAIL.
 - [ ] **Step 3:** 구현.
-- [ ] **Step 4:** PASS.
+- [ ] **Step 4:** PASS, `pnpm typecheck` 통과.
 - [ ] **Step 5:** 커밋 `feat(web): 문 모양 SVG`.
 
 ---
@@ -217,14 +230,15 @@ export function compositedPhotoIds(consultId: string): Promise<Set<string>>
 
 **Files:** Modify `apps/web/src/stores/pricing.ts`(`COLS.products`에 `template_key`, `COLS.options`에 `attrs`, 두 Row 형식), `components/pricing/ProductsTab.vue`, `components/pricing/OptionCell.vue`, `components/pricing/GroupsTab.vue`, `messages.ts`, 해당 시험.
 
-**Interfaces — Consumes:** `parseEffect`, `Template`.
+**Interfaces — Consumes:** `parseEffect`, `Effect`, `Template`.
+**Produces (`apps/web/src/lib/pricing.ts`):** `templatePatch(value: string): { template_key: Template | null }`, `lookPatch(attrs: Record<string, unknown>, effect: Effect | null): { attrs: Record<string, unknown> }`
 
 - 상품: 넓은 표와 좁은 화면 펼침 줄 모두에 "문 모양" `<select>`(그림 없음/3연동/원슬라이딩/여닫이). 그림 없음은 `template_key: null`.
 - 옵션: `OptionCell`의 `field`에 `'look'` 추가. "그림에 반영" `<select>`(없음/프레임 색/유리/간살/손잡이) + 값(색은 `<input type="color">`, 그 밖은 `<select>`). 저장은 `{ attrs: { ...option.attrs, look } }`, "없음"은 `look` 키를 지운 `attrs`. 저장 실패 시 화면 값을 되돌린다(숨김 체크 칸과 같은 방식).
 - 가격표 "변경" 표시와 "적용" 대기 수는 이 두 열에 반응하지 않아야 한다.
 
-- [ ] **Step 1: 실패하는 시험:** 문 모양 선택 → `update('products', id, { template_key: 'swing' })`; 그림 없음 → `null`; 색 저장이 기존 `attrs`의 다른 키를 남긴다; "없음"이 `look`만 지운다; `template_key`·`attrs`가 있는 행을 불러와도 변경 표시가 없다.
-- [ ] **Step 2:** FAIL. **Step 3:** 구현. **Step 4:** `pnpm exec vitest run apps/web/src/components/pricing apps/web/src/stores/pricing.test.ts` PASS.
+- [ ] **Step 1: 실패하는 시험:** `templatePatch('swing')` → `{ template_key: 'swing' }`, 빈 값·모르는 값 → `null`; `lookPatch`가 다른 키를 남기고, `null`이면 `look` 키만 지운다(`lib/pricing.test.ts`). `template_key`·`attrs`가 있는 행을 불러와도 변경 표시가 없다(`stores/pricing.test.ts`).
+- [ ] **Step 2:** FAIL. **Step 3:** 구현. **Step 4:** `pnpm exec vitest run apps/web/src/lib/pricing.test.ts apps/web/src/stores/pricing.test.ts` PASS, `pnpm typecheck` 통과.
 - [ ] **Step 5:** 커밋 `feat(web): 상품 문 모양과 옵션 그림 효과 설정`.
 
 ---
@@ -233,10 +247,18 @@ export function compositedPhotoIds(consultId: string): Promise<Set<string>>
 
 진행자 메모: 시작 전에 `modern-web-guidance`(pointer drag, `<dialog>`, `ResizeObserver`)를 찾고, CLAUDE.md §3에 따라 읽기 전용 제안 2개(apple-design, ecc:accessibility)를 받아 결정을 `.superpowers/sdd/.../task-6-design.md`에 적는다. Task 7에도 적용한다.
 
-**Files:** Create `apps/web/src/components/consult/CompositeEditor.vue`, `CompositeEditor.test.ts`. Modify `PhotoViewer.vue`, `PhotoSection.vue`, `pages/ConsultPage.vue`(`signed-quote-id` 전달), `messages.ts`.
+**Files:** Create `apps/web/src/lib/compositeEdit.ts`, `compositeEdit.test.ts`, `apps/web/src/components/consult/CompositeEditor.vue`. Modify `PhotoViewer.vue`, `PhotoSection.vue`, `pages/ConsultPage.vue`(`signed-quote-id` 전달), `messages.ts`.
 
 **Interfaces — Consumes:** Task 2~4 전부.
-**Produces:** `CompositeEditor` props `{ photo: Photo; src: string | undefined; consultId: string; signedQuoteId: string | null; canWrite: boolean }`, emits `close`, `saved`, `image-failed`. `PhotoViewer` emits `composite(photoId)`.
+**Produces (`compositeEdit.ts`, 화면의 판단은 여기에 둔다):**
+```ts
+export interface Placement { key: string; saved: Composite | null; doorNo: number; corners: Quad; handleAt: Point; dirty: boolean; orphan: boolean }
+export function placementsOf(quote: CompositeQuote, saved: Composite[], catalog: CompositeCatalog): Placement[] // 그 견적의 것만, matchDoors로 문에 붙인다
+export function moveCorner(q: Quad, i: number, to: Point): Quad // 0~1로 자르고, isValidQuad가 거짓이면 q 그대로
+export function toPixels(q: Quad, width: number, height: number): Quad
+export function draftOf(p: Placement, photoId: string, quote: CompositeQuote, catalog: CompositeCatalog): CompositeDraft // look은 견적 문의 옵션으로 만든다
+```
+`CompositeEditor` props `{ photo: Photo; src: string | undefined; consultId: string; signedQuoteId: string | null; canWrite: boolean }`, emits `close`, `saved`, `image-failed`. `PhotoViewer` emits `composite(photoId)`.
 
 - 진입: `PhotoViewer`의 "문 올려 보기" 버튼. `canWrite`가 거짓이고 배치가 없으면 버튼이 없다. 사진 삭제 확인 문구에 배치가 있으면 "합성도 함께 지워집니다"를 더한다. 목록 타일에 "합성" 표시.
 - 전체 화면 `<dialog>`: 사진 + 그 위 겹침 층. 견적 `<select>`, 문 목록(배치함/배치 안 함/견적에서 바뀐 문/그림 없음). 견적에 문이 없으면 "견적을 먼저 만들어 주세요".
@@ -246,22 +268,24 @@ export function compositedPhotoIds(consultId: string): Promise<Set<string>>
 - 저장: 바뀐 배치만 `saveComposite`. `look`은 **견적 문의 옵션으로 만든 값**(`lookOf`)이다. `'conflict'`면 알리고 편집 값을 남긴 채 "다시 불러오기". 저장하지 않고 닫으면 `window.confirm`.
 - 사진을 못 불러오면 문을 그리지 않고 `image-failed`를 낸다.
 
-- [ ] **Step 1: 실패하는 시험**(`composites`를 mock): 견적 문 없음 안내; 문을 고르면 손잡이 4개; 화살표로 옮긴 뒤 저장하면 `corners`가 바뀐 `saveComposite` 호출; 꼬이는 이동은 값 유지; 표시 크기가 바뀌면 `transform`이 달라지고 저장 값은 같다; `conflict`에서 편집 값 유지; `canWrite: false`면 손잡이·저장 없음.
-- [ ] **Step 2:** FAIL. **Step 3:** 구현. **Step 4:** `pnpm exec vitest run apps/web/src/components/consult` PASS, `pnpm verify` exit 0.
+- [ ] **Step 1: 실패하는 시험** `compositeEdit.test.ts`: `moveCorner`가 0~1로 자르고 꼬이는 이동은 원래 값; `toPixels`는 표시 크기에 맞춰 바꾸고 원래 0~1 값은 그대로; `placementsOf`가 다른 견적의 배치를 빼고 못 찾은 문을 `orphan`으로 둔다; `draftOf`의 `look`은 견적 옵션을 따르고 `doorNo`·`doorLabel`·`productId`는 지금 문의 값; 고치기 초안은 `id`·`version`을 유지한다.
+- [ ] **Step 2:** FAIL. **Step 3:** 구현. **Step 4:** `pnpm exec vitest run apps/web/src/lib/compositeEdit.test.ts` PASS, `pnpm verify` exit 0.
 - [ ] **Step 5:** 커밋 `feat(web): 상담 사진 위에 문 배치`.
 
 ---
 
 ### Task 7: 손잡이 이동, 열기/닫기, 옵션 미리 보기, 보여 주기
 
-**Files:** Modify `CompositeEditor.vue`, `CompositeEditor.test.ts`, `messages.ts`.
+**Files:** Modify `lib/compositeEdit.ts`, `compositeEdit.test.ts`, `CompositeEditor.vue`, `messages.ts`.
+
+**Produces:** `handleFromScreen(corners: Quad, screen: Point, width: number, height: number): Point`(역변환 뒤 0~1), `previewLook(look: Look, picks: Effect[]): Look`(뒤가 이김), `tween(elapsedMs: number, from: number, to: number, reduced: boolean): number`(600ms).
 
 - 손잡이: 고른 문의 손잡이 위치에 44px 버튼(겹침 층, `H(handleLeaf 지점)`). 끌면 `invertH`로 문 좌표를 구해 0~1로 자른 `handleAt`. 화살표 키도 같다. 저장 대상이다.
 - 열기/닫기: 고른 문 버튼 + 문이 둘 이상이면 "모두 열기/닫기". `open`을 `requestAnimationFrame`으로 600ms 동안 0↔1, `prefers-reduced-motion`이면 바로. 열린 동안 모서리·손잡이 버튼은 없다. 저장하지 않는다.
 - 옵션 미리 보기: 고른 문 상품의 그룹 중 `look` 있는 옵션이 있는 것만, 숨김·끈 옵션 제외. 고르면 즉시 그림이 바뀐다. 견적과 저장 값에는 들어가지 않고, 닫으면 사라진다. 여러 개 고르는 그룹은 체크 칸.
 - 보여 주기: 버튼으로 전환. 모서리·손잡이·문 목록·저장 숨김, 사진 최대 크기, 옵션 미리 보기와 열기/닫기만 작게. "합성 예시 · 실제와 다를 수 있습니다" 항상 표시(편집 상태에서도). Esc는 먼저 편집으로 돌아온다.
 
-- [ ] **Step 1: 실패하는 시험:** 손잡이를 옮기고 저장하면 `handleAt` 포함; 미리 보기로 색을 바꾸면 SVG `stroke`가 바뀌지만 저장 `look.frame`은 견적 값; 열면 모서리 버튼 0개, 닫으면 4개; reduced motion에서 클릭 직후 `open` 1; 보여 주기에서 문 목록이 없고 안내 문구가 있다; 화면 문자열에 "원"·금액 형식 없음.
+- [ ] **Step 1: 실패하는 시험:** `handleFromScreen`이 네 점 원근을 되돌려 문 좌표를 주고 밖은 0~1로 자른다; `previewLook`은 원래 look을 바꾸지 않고, `draftOf`의 `look`에는 미리 보기가 들어가지 않는다; `tween`은 0ms에 from, 600ms 뒤 to, `reduced`면 바로 to.
 - [ ] **Step 2:** FAIL. **Step 3:** 구현. **Step 4:** `pnpm verify` exit 0, `pnpm build` exit 0.
 - [ ] **Step 5:** 커밋 `feat(web): 손잡이 이동·열기/닫기·미리 보기·보여 주기`.
 
