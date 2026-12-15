@@ -1,6 +1,6 @@
 # p2d 문 합성 설계
 
-상태: 검토 중
+상태: 승인됨(2026-12-15)
 상위 설계: `2026-12-03-saas-redesign-design.md` §11, 순서 결정 `2026-12-08-p2a-consult-quote-sign-design.md` §3-1
 선행: p2c 현장 사진(`2026-12-14-p2c-consult-photos-design.md`)
 
@@ -96,7 +96,7 @@
 | `door_no`, `door_label`, `product_id` | 견적의 어느 문인지 찾는 값 |
 | `corners` | 네 점(왼위, 오른위, 오른아래, 왼아래). 사진 폭·높이에 대한 0~1 값 |
 | `handle_at` | 손잡이 위치. 문 그림의 폭·높이에 대한 0~1 값. 비어 있으면 모양별 기본 위치 |
-| `look` | 마지막 저장 때의 모양(`template`, `frame`, `glass`, `bars`, `handle`). **문을 찾지 못할 때만** 쓴다 |
+| `look` | 마지막 저장 때의 모양(`template`, `frame`, `glass`, `bars`, `handle`). **문이나 그 상품·옵션을 찾지 못할 때만** 쓴다 |
 | `updated_by`, `updated_at`, `version` | 트리거가 채운다. 다른 사람이 먼저 고쳤으면 저장이 거부된다 |
 
 - 권한: 읽기는 상담 보기, 쓰기·지우기는 상담 쓰기(`private.photo_consult_access`). 종료된 상담과 지운 상담에는 쓸 수 없다. 서명한 견적의 문도 배치할 수 있다(견적은 바뀌지 않는다).
