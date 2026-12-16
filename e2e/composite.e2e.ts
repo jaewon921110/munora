@@ -188,6 +188,10 @@ test('문 합성: 문을 올리고 옮겨 저장하면 다시 열어도 위치�
   await page.goto(`/quotes/${quoteId}`)
   const optionRows = (await owner.get(`/rest/v1/options?name=eq.${encodeURIComponent(OPTION)}&select=id`)) as { id: string }[]
   expect(optionRows).toHaveLength(1)
+  // 견적을 다시 열면 문 카드는 접혀 있다. 펼쳐야 옵션 칸이 보인다.
+  const head = page.locator('#door-0-head')
+  await expect(head).toBeVisible()
+  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click()
   await page.getByLabel(GROUP, { exact: true }).selectOption({ label: OPTION })
   await expect.poll(() => quoteJson(owner, quoteId)).toContain(optionRows[0].id)
   await expectQuoteSaved(page)
