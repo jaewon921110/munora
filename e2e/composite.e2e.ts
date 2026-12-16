@@ -100,13 +100,15 @@ async function quoteJson(owner: Owner, quoteId: string): Promise<string> {
   return JSON.stringify(rows[0]?.input ?? null)
 }
 
-// 사진 → 상담 화면의 "문 올려 보기"를 누르고, 합성 창이 그려질 때까지 기다린다
-async function openComposite(page: Page): Promise<Locator> {
+// 사진 → 상담 화면의 "문 올려 보기"를 누르고, 합성 창이 그려질 때까지 기다린다.
+// 저장된 배치가 있으면(placed) 문 그림이 하나 그려질 때까지, 없으면 문 목록의 "배치" 단추가 보일 때까지 기다린다.
+async function openComposite(page: Page, placed = true): Promise<Locator> {
   await page.getByRole('button', { name: tileName(1), exact: true }).click()
   await page.getByRole('button', { name: '문 올려 보기', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '문 올려 보기', exact: true })
   await expect(dialog).toBeVisible()
-  await expect(dialog.locator('.door')).toHaveCount(1, { timeout: 30_000 })
+  if (placed) await expect(dialog.locator('.door')).toHaveCount(1, { timeout: 30_000 })
+  else await expect(dialog.getByRole('button', { name: / 배치$/ })).toBeVisible({ timeout: 30_000 })
   await expectDecoded(dialog.locator('img'))
   return dialog
 }
@@ -139,7 +141,7 @@ test('문 합성: 문을 올리고 옮겨 저장하면 다시 열어도 위치�
   await uploadOne(page)
 
   // 3. 문 올려 보기 → 문을 배치하고 고른다
-  let dialog = await openComposite(page)
+  let dialog = await openComposite(page, false)
   await dialog.getByRole('button', { name: / 배치$/ }).click()
   await dialog.getByRole('button', { name: / 고르기$/ }).click()
   const strokeBefore = await frameStroke(dialog)
