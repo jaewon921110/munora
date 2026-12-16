@@ -103,7 +103,8 @@ async function quoteJson(owner: Owner, quoteId: string): Promise<string> {
 // 사진 → 상담 화면의 "문 올려 보기"를 누르고, 합성 창이 그려질 때까지 기다린다.
 // 저장된 배치가 있으면(placed) 문 그림이 하나 그려질 때까지, 없으면 문 목록의 "배치" 단추가 보일 때까지 기다린다.
 async function openComposite(page: Page, placed = true): Promise<Locator> {
-  await page.getByRole('button', { name: tileName(1), exact: true }).click()
+  // 합성이 저장된 사진의 썸네일은 이름 끝에 "합성" 배지 글자가 붙으므로 이름이 일치하는 정도로만 찾는다
+  await page.getByRole('button', { name: tileName(1) }).click()
   await page.getByRole('button', { name: '문 올려 보기', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '문 올려 보기', exact: true })
   await expect(dialog).toBeVisible()
