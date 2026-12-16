@@ -86,7 +86,13 @@ async function newQuoteWithDoor(page: Page, owner: Owner): Promise<string> {
   await page.getByLabel('폭', { exact: true }).fill('900')
   await page.getByLabel('높이', { exact: true }).fill('2100')
   await expect.poll(() => quoteJson(owner, quoteId)).toContain(owner.productId)
+  await expectQuoteSaved(page)
   return quoteId
+}
+
+// 견적 화면은 저장이 끝나기 전에 나가면 확인 창(beforeunload)을 띄운다. 서명 받기 단추가 켜지면 저장이 끝난 것이다.
+async function expectQuoteSaved(page: Page): Promise<void> {
+  await expect(page.getByRole('button', { name: '서명 받기', exact: true })).toBeEnabled()
 }
 
 async function quoteJson(owner: Owner, quoteId: string): Promise<string> {
@@ -181,6 +187,7 @@ test('문 합성: 문을 올리고 옮겨 저장하면 다시 열어도 위치�
   expect(optionRows).toHaveLength(1)
   await page.getByLabel(GROUP, { exact: true }).selectOption({ label: OPTION })
   await expect.poll(() => quoteJson(owner, quoteId)).toContain(optionRows[0].id)
+  await expectQuoteSaved(page)
 
   await page.goto(`/consults/${consultId}`)
   dialog = await openComposite(page)
