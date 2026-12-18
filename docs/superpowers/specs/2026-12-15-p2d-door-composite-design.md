@@ -1,6 +1,6 @@
 # p2d 문 합성 설계
 
-상태: 구현 완료(2026-12-15, 로컬 점검 중). 브라우저 점검(375·768·1024)·0023 스테이징 반영·미리 보기 확인은 사용자 승인 뒤에 한다(`docs/environments.md` 11절)
+상태: 구현 완료·병합됨(2026-12-18, PR #14). 0023은 병합 전에 스테이징에 반영했다(`docs/environments.md` 3절 표, 11절)
 상위 설계: `2026-12-03-saas-redesign-design.md` §11, 순서 결정 `2026-12-08-p2a-consult-quote-sign-design.md` §3-1
 선행: p2c 현장 사진(`2026-12-14-p2c-consult-photos-design.md`)
 
