@@ -159,6 +159,13 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   $i$insert into public.consult_photos (tenant_id, consult_id, width, height, created_by) values (%1$L, %2$L, 1, 1, gen_random_uuid())$i$
 );
 
+-- 문 합성(0023): 사진과 견적이 같은 상담에 있어야 한다. 준비는 상담 id를 주고, 사진·견적 id는 그 상담에서 고른다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'consult_composites',
+  $p$select tests.make_composite_consult(%1$L)$p$,
+  $i$insert into public.consult_composites (tenant_id, photo_id, quote_id, door_no, door_label, product_id, corners, look) values (%1$L, (select p.id from public.consult_photos p where p.tenant_id = %1$L and p.consult_id = %2$L limit 1), (select q.id from public.quotes q where q.tenant_id = %1$L and q.consult_id = %2$L limit 1), 0, 'iso', gen_random_uuid(), '[[0,0],[1,0],[1,1],[0,1]]', '{"template":"triple","frame":"#C8C8C8","glass":"clear","bars":"none","handle":"bar"}')$i$
+);
+
 -- 날짜 메모(0022): 사진이 있는 날짜에만 넣을 수 있으므로 사진이 있는 상담을 준비한다. 날짜는 그 사진의 날짜다.
 insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   'consult_photo_notes',

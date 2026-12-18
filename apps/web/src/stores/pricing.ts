@@ -13,6 +13,7 @@ export interface ProductRow {
   cost: number | null
   leaves: number
   auto: boolean
+  template_key: string | null
   sort_order: number
   hidden: boolean
 }
@@ -34,6 +35,7 @@ export interface OptionRow {
   name: string
   price: number
   cost: number | null
+  attrs: Record<string, unknown>
   sort_order: number
   hidden: boolean
 }
@@ -71,11 +73,11 @@ export interface AreaRow {
 
 export type SaveStatus = 'saving' | 'saved' | 'error'
 
-// 열 목록은 화면이 쓰는 열만 읽는다(template_key·attrs 제외).
+// 열 목록은 화면이 쓰는 열만 읽는다.
 const COLS: Record<CatalogKind, string> = {
-  products: 'id, name, price, cost, leaves, auto, sort_order, hidden',
+  products: 'id, name, price, cost, leaves, auto, template_key, sort_order, hidden',
   option_groups: 'id, name, select_mode, required, unit, qty_basis, sort_order, hidden',
-  options: 'id, group_id, name, price, cost, sort_order, hidden',
+  options: 'id, group_id, name, price, cost, attrs, sort_order, hidden',
   auto_items: 'id, name, price, cost, unit, qty_basis, when, sort_order, hidden',
   promo_rules: 'id, name, kind, amount_won, percent, when, sort_order, hidden',
   service_areas: 'id, name, fee, keywords, sort_order',

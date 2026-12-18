@@ -1,4 +1,5 @@
 import type { Cond, PriceList, When } from '@munora/pricing'
+import type { Effect, Template } from './doorLook'
 import { messageFor } from '../messages'
 
 export const MAX_WON = 1_000_000_000_000
@@ -73,6 +74,25 @@ export function promoKindPatch(kind: 'amount' | 'percent', value: number): { kin
   return kind === 'amount' ? { kind, amount_won: value, percent: null } : { kind, amount_won: null, percent: value }
 }
 
+const TEMPLATE_KEYS: readonly Template[] = ['triple', 'single_slide', 'swing']
+
+// 화면에 보일 문 모양 값. 모르는 값과 그림 없음은 ''이다.
+export function templateValue(raw: string | null): string {
+  return TEMPLATE_KEYS.find((t) => t === raw) ?? ''
+}
+
+// 문 모양 선택 값을 products.template_key로 바꾼다. 그림 없음('')과 모르는 값은 null.
+export function templatePatch(value: string): { template_key: Template | null } {
+  return { template_key: TEMPLATE_KEYS.find((t) => t === value) ?? null }
+}
+
+// 옵션의 그림 효과를 attrs.look에 넣는다. 다른 키는 그대로 두고, effect가 null이면 look 키만 지운다.
+export function lookPatch(attrs: Record<string, unknown>, effect: Effect | null): { attrs: Record<string, unknown> } {
+  const next = { ...attrs }
+  if (effect === null) delete next.look
+  else next.look = effect
+  return { attrs: next }
+}
 export interface SettingsRow {
   vat_rate_pct: number
   vat_display: 'exclusive' | 'inclusive'

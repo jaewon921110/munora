@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS, promoKindPatch } from '../lib/pricing'
+import type { PriceList } from '@munora/pricing'
+import { DEFAULT_SETTINGS, changedFields, promoKindPatch } from '../lib/pricing'
 import { ERROR_MESSAGES } from '../messages'
 
 type AuthListener = (event: string, session: unknown) => void
@@ -211,6 +212,21 @@ describe('usePricing', () => {
     expect(h.update).toHaveBeenCalledWith({ kind: 'percent', percent: 3, amount_won: null })
   })
 
+  it('문 모양·그림 효과 열을 읽고, 가격표 변경 표시에는 들지 않는다', async () => {
+    const doc = {
+      products: [{ id: 'p1', name: '3연동', price: 1_000_000, cost: null, leaves: 3, auto: false, groupIds: [], disabledOptionIds: [], hidden: false }],
+    } as unknown as PriceList
+    h.rpcResult.price_list_current = { data: { doc, seq: 1 }, error: null }
+    const store = await setup({
+      products: [{ ...P1, template_key: 'swing' }],
+      options: [{ ...O1, attrs: { look: { frame: '#112233' } } }],
+    })
+
+    const cols = h.exec.mock.calls.filter((c) => c[1] === 'select').map((c) => [c[0], String((c[2] as string[])[0])])
+    expect(cols).toEqual(expect.arrayContaining([['products', expect.stringContaining('template_key')], ['options', expect.stringContaining('attrs')]]))
+    expect(store.products[0].template_key).toBe('swing')
+    expect(changedFields('products', { ...store.products[0], group_ids: [], disabled_option_ids: [] }, store.published)).toEqual(new Set())
+  })
   it('업체 설정 행이 없으면 insert, 있으면 update', async () => {
     let store = await setup({ pricing_settings: [] })
 

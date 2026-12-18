@@ -7,12 +7,15 @@ import { UI } from '../../messages'
 import { useConsultPhotos } from '../../stores/consultPhotos'
 import { usePhotoUploads } from '../../stores/photoUploads'
 import { useSession } from '../../stores/session'
+import CompositeEditor from './CompositeEditor.vue'
 import PhotoViewer, { type ViewerItem } from './PhotoViewer.vue'
 
 // 상담 상세의 사진 영역. 날짜 묶음마다 메모와 썸네일 격자를 보이고, 올리기·메모 쓰기·크게 보기를 연다.
 const props = defineProps<{
   consultId: string
   canWrite: boolean
+  // 서명한 견적 id(합성 화면이 기본으로 고를 견적)
+  signedQuoteId: string | null
 }>()
 
 const store = useConsultPhotos()
@@ -36,15 +39,65 @@ const noSavedPhotos = computed(() => {
   return view === undefined || view.photos.length === 0
 })
 
-// 적던 글이 저장본과 다르면 참. 상담 화면이 나가기 전에 이 값을 본다.
-const dirty = computed(() => {
+// 메모 글이 저장본과 다르면 참
+const memoEditDirty = computed(() => {
   if (editingDay.value === null) return false
   if (noSavedPhotos.value) return !closesEditor(draft.value, base.value)
   return memoDirtyFor(editingDay.value, draft.value, store.days)
 })
+// 합성 편집 화면에서 저장하지 않은 변경이 있는가(편집 화면이 알린다)
+const compositeDirty = ref(false)
+// 적던 글 또는 합성 편집이 저장본과 다르면 참. 상담 화면이 나가기 전에 이 값을 본다.
+const dirty = computed(() => memoEditDirty.value || compositeDirty.value)
 // 저장하지 않은 변경이 있는 날짜(크게 보기에서 마지막 사진을 지울 때 경고에 쓴다)
-const dirtyDay = computed(() => (dirty.value ? editingDay.value : null))
+const dirtyDay = computed(() => (memoEditDirty.value ? editingDay.value : null))
 defineExpose({ dirty })
+
+// 문 올려 보기: 편집 화면이 열린 사진 id. 닫으면 뷰어의 "문 올려 보기" 버튼으로 포커스를 돌린다.
+// 편집 화면에는 연 순간의 사진을 그대로 넘긴다(목록이 잠깐 비어도 편집 중인 값이 사라지지 않게)
+const compositing = ref<Photo | null>(null)
+const viewerEl = ref<InstanceType<typeof PhotoViewer> | null>(null)
+const compositeSrc = computed(() => (compositing.value ? store.urlOf(store.pathOf(compositing.value.id)) : undefined))
+const compositeLabel = computed(() => {
+  const item = viewerItems.value.find((i) => i.photo.id === compositing.value?.id)
+  return item ? UI.photos.tileLabel(dayTitle(item.day), item.ordinal) : ''
+})
+
+function openComposite(photoId: string): void {
+  const photo = store.photos.find((p) => p.id === photoId)
+  if (!photo) return
+  compositing.value = photo
+  void store.ensure(store.pathOf(photoId))
+}
+
+async function onCompositeClose(): Promise<void> {
+  compositing.value = null
+  compositeDirty.value = false
+  await nextTick()
+  viewerEl.value?.focusComposite()
+}
+
+// 주소를 못 받은 사진은 다시 받고, 주소는 있는데 그림이 안 뜬 사진은 그림을 다시 받는다
+const compositeBroken = computed(() => (compositing.value ? store.isBroken(store.pathOf(compositing.value.id)) : false))
+
+function retryCompositeImage(): void {
+  if (compositing.value === null) return
+  const path = store.pathOf(compositing.value.id)
+  if (store.urlOf(path)) void store.imageFailed(path)
+  else void store.ensure(path)
+}
+
+function onCompositeImageFailed(): void {
+  if (compositing.value) void store.imageFailed(store.pathOf(compositing.value.id))
+}
+
+// 편집 중인 사진이 목록에서 사라지면(다른 사람이 지움) 닫는다. 저장하지 않은 편집이 있으면 남겨 둔다(값을 잃지 않게).
+watch(
+  () => store.photos.some((p) => p.id === compositing.value?.id),
+  (present) => {
+    if (compositing.value !== null && !present && !compositeDirty.value) void onCompositeClose()
+  },
+)
 
 // 목록에서 사라진 편집 날짜도 글 칸을 보여 준다(적은 글이 안 보이면 안 된다)
 const shownDays = computed(() => daysWithEditor(store.days, editingDay.value))
@@ -401,6 +454,10 @@ onUnmounted(() => {
               v-else
               class="tile-note"
             >{{ thumbBroken(photo.id) ? UI.photos.thumbFailed : UI.photos.loading }}</span>
+            <span
+              v-if="store.composited.has(photo.id)"
+              class="badge"
+            >{{ UI.photos.composite }}</span>
           </button>
         </li>
 
@@ -459,11 +516,31 @@ onUnmounted(() => {
 
     <PhotoViewer
       v-if="viewing"
+      ref="viewerEl"
       :items="viewerItems"
       :open-id="viewing.id"
       :can-write="canWrite"
       :dirty-day="dirtyDay"
       @close="onViewerClose"
+      @composite="openComposite"
+    />
+
+    <!-- 뷰어 밖(형제)에 둔다: 방향키가 사진 넘기기로 가지 않게 -->
+    <CompositeEditor
+      v-if="compositing !== null"
+      :key="compositing.id"
+      :photo="compositing"
+      :label="compositeLabel"
+      :src="compositeSrc"
+      :broken="compositeBroken"
+      :consult-id="consultId"
+      :signed-quote-id="signedQuoteId"
+      :can-write="canWrite"
+      @close="onCompositeClose"
+      @saved="store.refreshComposited()"
+      @image-failed="onCompositeImageFailed"
+      @retry-image="retryCompositeImage"
+      @dirty="(v: boolean) => (compositeDirty = v)"
     />
   </section>
 </template>
@@ -661,6 +738,17 @@ h2 {
 .tile:focus-visible {
   outline: 3px solid #7d6451;
   outline-offset: 2px;
+}
+
+.badge {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #fff;
+  background: rgb(16 28 46 / 0.8);
+  font-size: 13px;
 }
 
 .tile-note,

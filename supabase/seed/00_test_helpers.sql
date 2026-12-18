@@ -201,3 +201,25 @@ end;
 $$;
 
 revoke all on function tests.make_photo_consult(uuid) from public, anon, authenticated, service_role;
+
+-- 상담 한 건과 그 상담의 사진 한 장, 같은 상담의 견적안 한 건을 세션(postgres) 역할에서 만든다. 상담 id를 돌려준다(문 합성 격리 시험용).
+create or replace function tests.make_composite_consult(p_tenant uuid)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_consult uuid;
+begin
+  v_consult := tests.make_consult(p_tenant);
+  insert into public.consult_photos (tenant_id, consult_id, width, height, created_by)
+  values (p_tenant, v_consult, 1, 1, gen_random_uuid());
+  insert into public.quotes (tenant_id, consult_id, price_list_version_id, input, created_by)
+  values (p_tenant, v_consult, tests.ensure_price_version(p_tenant),
+          '{"doors":[],"areaId":null,"custom":[],"discountPct":0}', gen_random_uuid());
+  return v_consult;
+end;
+$$;
+
+revoke all on function tests.make_composite_consult(uuid) from public, anon, authenticated, service_role;

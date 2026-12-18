@@ -578,6 +578,22 @@ html {
   margin: 0;
 }
 
+.catalog-table input[type="color"] {
+  width: 44px;
+  height: 44px;
+  padding: 2px;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.look-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
 .catalog-table .name-input,
 .catalog-table .num-input {
   box-sizing: border-box;

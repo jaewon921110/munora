@@ -369,6 +369,7 @@ async function removeQuote(quoteId: string): Promise<void> {
         ref="photoSection"
         :consult-id="current.id"
         :can-write="ability.write && current.status !== 'closed'"
+        :signed-quote-id="current.signedQuoteId"
       />
 
       <div
