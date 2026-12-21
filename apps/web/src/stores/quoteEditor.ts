@@ -73,13 +73,22 @@ function canon(v: unknown): string {
   return JSON.stringify(v) ?? 'null'
 }
 
+// 대기열 안의 요청은 8초에 끊긴 것으로 보고 요청도 취소한다. 매달린 요청이 뒤의 저장을 막거나,
+// 늦게 도착해 새 값을 덮지 않게(서버가 이미 받은 요청까지 되돌리지는 못한다).
+function bounded<T>(run: (signal: AbortSignal) => PromiseLike<T>): Promise<T> {
+  const c = new AbortController()
+  return within(run(c.signal)).catch((e: unknown) => {
+    c.abort()
+    throw e
+  })
+}
+
 // 서버에 지금 저장된 버전과 입력(원가 제외, 같은 모양으로 맞춤)
 async function readStored(
   quoteId: string,
 ): Promise<{ version: number; status: string; input: QuoteInput; priceListVersionId: string } | null> {
-  // 대기열 안에서 부르므로 매달린 요청은 8초에 끊는다(아래 쓰기들도 같다)
-  const res = await within(
-    supabase.from('quotes').select('version, status, input, price_list_version_id').eq('id', quoteId).maybeSingle(),
+  const res = await bounded((s) =>
+    supabase.from('quotes').select('version, status, input, price_list_version_id').eq('id', quoteId).abortSignal(s).maybeSingle(),
   )
   if (res.error) throw res.error
   const row = res.data as { version: number; status: string; input: unknown; price_list_version_id: string } | null
@@ -94,7 +103,7 @@ async function readStored(
 }
 
 async function readCosts(quoteId: string): Promise<Costs> {
-  const res = await within(supabase.from('quote_costs').select('custom').eq('quote_id', quoteId).maybeSingle())
+  const res = await bounded((s) => supabase.from('quote_costs').select('custom').eq('quote_id', quoteId).abortSignal(s).maybeSingle())
   if (res.error) throw res.error
   return ((res.data as { custom: Costs } | null)?.custom ?? []) as Costs
 }
@@ -113,11 +122,13 @@ function notFound(): Error {
 // 원가 행을 쓴다. 행이 없으면(갱신 0행) 새로 넣는다. upsert는 권한이 없어 쓰지 않는다.
 // 갱신과 넣기 사이에 alive()가 거짓이면(사용자·업체가 바뀌었으면) 넣지 않는다. 넣었으면 true.
 async function writeCosts(quoteId: string, custom: Costs, alive: () => boolean): Promise<boolean> {
-  const res = await within(supabase.from('quote_costs').update({ custom }).eq('quote_id', quoteId).select('quote_id'))
+  const res = await bounded((s) =>
+    supabase.from('quote_costs').update({ custom }).eq('quote_id', quoteId).select('quote_id').abortSignal(s),
+  )
   if (res.error) throw res.error
   if (((res.data ?? []) as unknown[]).length > 0) return true
   if (!alive()) return false
-  const ins = await within(supabase.from('quote_costs').insert({ quote_id: quoteId, custom }))
+  const ins = await bounded((s) => supabase.from('quote_costs').insert({ quote_id: quoteId, custom }).abortSignal(s))
   if (ins.error) throw ins.error
   return true
 }
@@ -355,13 +366,14 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
             }
           }
           if (mine !== epoch) return false
-          const res = await within(
+          const res = await bounded((s) =>
             supabase
               .from('quotes')
               .update({ input: snap })
               .eq('id', rec.head.id)
               .eq('version', rec.head.version)
-              .select('version'),
+              .select('version')
+              .abortSignal(s),
           )
           if (res.error) throw res.error
           // 쓰는 동안 사용자나 업체가 바뀌었으면 여기서 끝낸다(아래 초안 쓰기가 새 사용자 이름으로 남지 않게)

@@ -153,7 +153,7 @@ function builder(table: string) {
       call.ops.push({ name, args })
       return chain
     }
-  for (const name of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'order', 'range']) chain[name] = step(name)
+  for (const name of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'order', 'range', 'abortSignal']) chain[name] = step(name)
   const run = (): Promise<Result> => Promise.resolve(h.respond(call))
   chain.maybeSingle = () => {
     call.ops.push({ name: 'maybeSingle', args: [] })
@@ -1411,6 +1411,22 @@ describe('최종 리뷰에서 나온 것', () => {
     expect(store.state).toBe('error')
     h.respond = online
     expect(await store.flush()).toBe(true)
+  })
+
+  it('8초에 끊은 원가 쓰기는 요청까지 취소한다(늦게 도착해 새 값을 덮지 않게)', async () => {
+    signIn()
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    h.respond = (call) => (call.table === 'quote_costs' && has(call, 'update') ? hang() : online(call))
+    store.change((_i, c) => {
+      c[0] = 5000
+    })
+    const first = store.flush()
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(await first).toBe(false)
+    const signal = updates('quote_costs')[0].ops.find((o) => o.name === 'abortSignal')?.args[0] as AbortSignal | undefined
+    expect(signal?.aborted).toBe(true)
   })
 
   it('저장을 기다리는 사이 사용자가 바뀌면 올리기가 이전 사용자의 초안 목록을 부르지 않는다', async () => {
