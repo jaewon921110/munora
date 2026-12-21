@@ -109,7 +109,7 @@ select throws_ok(/* 중지 업체 */, 'P0001', 'forbidden');
 -- 시공팀의 좁은 보기 (st)
 select is(jsonb_array_length(public.schedule_list(null, null, null, null)), 1, '배정된 일정만');
 select ok(public.schedule_list(null,null,null,null)::text !~ '비밀메모', '상담 메모가 없다');
-select is(/* array(select jsonb_object_keys(원소 0) order by 1) */, array['atTime','canAssign','canDone','canEdit','canUndo','cancelledAt','consultId','consultStatus','crew','customerName','customerPhone','doneAt','doors','id','kind','memo','onDate','otherInstalls','siteAddress','version'], '원소의 키는 정해진 것뿐');
+select is(/* array(select k from jsonb_object_keys(원소 0) k order by k collate "C") */, array['atTime','canAssign','canDone','canEdit','canUndo','cancelledAt','consultId','consultStatus','crew','customerName','customerPhone','doneAt','doors','id','kind','memo','onDate','otherInstalls','siteAddress','version'], '원소의 키는 정해진 것뿐');
 select is(/* array(select jsonb_object_keys(원소 0의 doors->0) order by 1) */, array['heightMm','label','product','widthMm'], '문은 네 키뿐');
 select is(public.schedule_list(null,null,null,null)->0->'doors'->0->>'product', /* 시험 가격표의 상품 이름 */, '문 목록');
 select is((select count(*) from public.consults), 0::bigint);
