@@ -1,0 +1,97 @@
+import type { QuoteInput } from '@munora/pricing'
+import type { QuoteHead } from '../stores/quoteEditor'
+import type { Costs } from './quote'
+
+// 서버에 아직 올라가지 않은 견적 한 건. 편집 스토어의 편집 기록(값 + 마지막 저장 기준선)을 그대로 담는다.
+export interface Draft {
+  userId: string
+  tenantId: string
+  head: QuoteHead
+  input: QuoteInput
+  // 원가 권한이 없으면 []
+  costs: Costs
+  savedJson: string
+  savedCustom: string
+  savedCosts: Costs
+  blocked: null | 'conflict' | 'locked' | 'deleted'
+  rev: number
+  updatedAt: number
+}
+
+export type DraftData = Omit<Draft, 'rev' | 'updatedAt'>
+
+export interface DraftBackend {
+  get(key: string): Promise<Draft | undefined>
+  all(): Promise<Draft[]>
+  // 한 트랜잭션에서 읽고 쓴다. next가 undefined면 그대로, null이면 지운다.
+  update(key: string, next: (prev: Draft | undefined) => Draft | null | undefined): Promise<void>
+}
+
+export function memoryBackend(): DraftBackend {
+  const rows = new Map<string, Draft>()
+  return {
+    get: async (key) => structuredClone(rows.get(key)),
+    all: async () => structuredClone([...rows.values()]),
+    update: async (key, next) => {
+      const value = next(structuredClone(rows.get(key)))
+      if (value === null) rows.delete(key)
+      else if (value !== undefined) rows.set(key, structuredClone(value))
+    },
+  }
+}
+
+const DB = 'doorflow-drafts'
+const STORE = 'quotes'
+
+function open(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, 1)
+    req.onupgradeneeded = () => void req.result.createObjectStore(STORE)
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+
+// indexedDB가 없으면 null. 열기·쓰기가 막히면 각 작업이 던진다.
+export function idbBackend(): DraftBackend | null {
+  if (typeof indexedDB === 'undefined') return null
+  let db: Promise<IDBDatabase> | null = null
+
+  // 트랜잭션 하나를 열고, 커밋된 뒤에 결과를 돌려준다.
+  async function run<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => () => T): Promise<T> {
+    db ??= open()
+    const tx = (await db.catch((e: unknown) => {
+      db = null
+      throw e
+    })).transaction(STORE, mode)
+    const result = work(tx.objectStore(STORE))
+    return new Promise<T>((resolve, reject) => {
+      tx.oncomplete = () => resolve(result())
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error)
+    })
+  }
+
+  return {
+    get: (key) =>
+      run('readonly', (s) => {
+        const req = s.get(key)
+        return () => req.result as Draft | undefined
+      }),
+    all: () =>
+      run('readonly', (s) => {
+        const req = s.getAll()
+        return () => req.result as Draft[]
+      }),
+    update: (key, next) =>
+      run('readwrite', (s) => {
+        const req = s.get(key)
+        req.onsuccess = () => {
+          const value = next(req.result as Draft | undefined)
+          if (value === null) s.delete(key)
+          else if (value !== undefined) s.put(value, key)
+        }
+        return () => undefined
+      }),
+  }
+}
