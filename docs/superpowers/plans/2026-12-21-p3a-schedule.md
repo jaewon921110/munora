@@ -108,7 +108,9 @@ select throws_ok(/* 낡은 p_version으로 수정 */, 'P0001', 'conflict');
 select throws_ok(/* 중지 업체 */, 'P0001', 'forbidden');
 -- 시공팀의 좁은 보기 (st)
 select is(jsonb_array_length(public.schedule_list(null, null, null, null)), 1, '배정된 일정만');
-select ok(public.schedule_list(null,null,null,null)::text !~ '비밀메모|price|cost|total|amount|supply|vat', '금액·원가·상담 메모가 없다');
+select ok(public.schedule_list(null,null,null,null)::text !~ '비밀메모', '상담 메모가 없다');
+select is(/* array(select jsonb_object_keys(원소 0) order by 1) */, array['atTime','canAssign','canDone','canEdit','canUndo','cancelledAt','consultId','consultStatus','crew','customerName','customerPhone','doneAt','doors','id','kind','memo','onDate','otherInstalls','siteAddress','version'], '원소의 키는 정해진 것뿐');
+select is(/* array(select jsonb_object_keys(원소 0의 doors->0) order by 1) */, array['heightMm','label','product','widthMm'], '문은 네 키뿐');
 select is(public.schedule_list(null,null,null,null)->0->'doors'->0->>'product', /* 시험 가격표의 상품 이름 */, '문 목록');
 select is((select count(*) from public.consults), 0::bigint);
 select is((select count(*) from public.quotes), 0::bigint);
@@ -137,7 +139,7 @@ select is(/* 취소 뒤 busy */, '[]'::jsonb);
 - Consumes: `private.void_approvals(tenant, consult, except_quote)`, `private.audit`
 - Produces: `public.schedule_done(p_id uuid, p_version integer) returns void`, `public.schedule_undone(p_id uuid, p_version integer) returns void`
 
-규칙(spec §4·§5): 업체가 중지면 배정된 사람도 `forbidden`. 버전이 맞아야 하고(`conflict`), 취소된 일정은 `schedule_locked`. 완료와 완료 취소는 실측·재방문을 포함해 모두 감사(`schedule.done`·`schedule.undone`, 상담 상태가 바뀌면 `consult.done`·`consult.undone`). 실측 = 상담 쓰기 권한 또는 배정. 시공 = `end_done` 그리고 (쓰기 또는 배정). 시공 + 상담 `signed`: 업체 오늘 이후 날짜면 `future_date`; `void_approvals` → 다른 살아 있는 시공 일정 취소 → 상담 `done`, `done_on = on_date`, `done_schedule_id`, 감사 `consult.done`. **`void_approvals`는 상태를 `done`으로 바꾸기 전에** 부른다(트리거가 견적 수정을 막는다). 상담 `open`: `not_signed`. 상담 `done`: 그 일정만 완료. 완료 취소: 그 일정이 `done_schedule_id`면 상담을 `signed`로 되돌리고 감사 `consult.undone`(상담이 `closed`면 `consult_closed`), 아니면 `done_at`만 비운다.
+규칙(spec §4·§5): 업체가 중지면 배정된 사람도 `forbidden`. 버전이 맞아야 하고(`conflict`), 취소된 일정은 `schedule_locked`. 완료와 완료 취소는 실측·재방문을 포함해 모두 감사(`schedule.done`·`schedule.undone`, 상담 상태가 바뀌면 `consult.done`·`consult.undone`). 실측 = 상담 쓰기 권한 또는 배정. 시공 = `end_done` 그리고 (쓰기 또는 배정). `not_signed`와 `future_date`는 **시공 일정에만** 적용한다(실측은 서명 전·후 모두 완료된다). 오늘은 `(now() at time zone tenants.timezone)::date`이고 `current_date`를 쓰지 않는다(UTC라서 한국 0~9시에 당일 완료가 막힌다). 시공 + 상담 `signed`: `on_date`가 오늘보다 뒤면 `future_date`; `void_approvals` → 다른 살아 있는 시공 일정 취소 → 상담 `done`, `done_on = on_date`, `done_schedule_id`, 감사 `consult.done`. **`void_approvals`는 상태를 `done`으로 바꾸기 전에** 부른다(트리거가 견적 수정을 막는다). 상담 `open`: `not_signed`. 상담 `done`: 그 일정만 완료. 완료 취소: 그 일정이 `done_schedule_id`면 상담을 `signed`로 되돌리고 감사 `consult.undone`(상담이 `closed`면 `consult_closed`), 아니면 `done_at`만 비운다.
 
 - [ ] **Step 1: 실패하는 pgTAP**
 
@@ -148,6 +150,9 @@ select throws_ok(/* owner: 서명 전 상담의 시공 */, 'P0001', 'not_signed'
 select lives_ok(/* st 배정: 실측 완료 */, '실측은 배정만으로');
 select throws_ok(/* 중지 업체의 st 배정: 실측 완료 */, 'P0001', 'forbidden', '배정만으로도 중지 업체는 못 쓴다');
 select throws_ok(/* owner: 완료한 일정을 schedule_save·schedule_cancel */, 'P0001', 'schedule_locked');
+select lives_ok(/* st 배정: 서명 전 상담 X의 실측 완료 */, '서명 전에도 실측은 완료');
+select lives_ok(/* owner: 업체 오늘 날짜의 시공 완료(별도 서명 상담) */, '당일 완료');
+-- 시험 날짜는 모두 (now() at time zone 'Asia/Seoul')::date 기준으로 만든다(current_date 금지: CI 시각에 따라 깨진다)
 -- Z에 시공 일정 2건(A: 어제, B: 다음 주)과 대기 승인 링크
 select lives_ok(/* owner: schedule_done(A) */);
 select is(/* consults Z */ status, 'done'); select is(done_on, /* A의 on_date */, '누른 날이 아니라 일정 날짜');
@@ -197,14 +202,14 @@ select is(/* 감사 consult.done, consult.undone 각 1 */);
   - `overdue(list: Schedule[], today: string): Schedule[]`
   - `monthGrid(year: number, month: number): string[][]` — 일요일 시작 7칸 주, 앞뒤 달 날짜 포함
   - `withMember(list: Schedule[], userId: string | null): Schedule[]`
-  - `installBadge(list: Schedule[], consultId: string, today: string): string | null` — `'시공 예정 M/D'`(가장 이른 살아 있는 시공 일정)
+  - `installBadge(list: Schedule[], consultId: string, today: string): string | null` — `'시공 예정 M/D'`(`consultStatus === 'signed'`인 상담의 가장 이른 살아 있는 시공 일정)
 - Produces (`useSchedules`): `items`, `loading`, `error`, `load(q: { from: string|null; to: string|null; consultId?: string; overdueBefore?: string }): Promise<void>`, `save(id: string|null, version: number|null, v: ScheduleInput): Promise<boolean>`, `cancel(s)`, `done(s)`, `undone(s): Promise<boolean>`, `busy(userId, date, exceptId): Promise<{atTime: string|null; kind: string}[]>`. 사용자·업체가 바뀌면 비운다(`consults.ts`의 방식). 쓰기 뒤에는 마지막 조건으로 다시 읽는다.
 
 - [ ] **Step 1: 실패하는 테스트**
   - `byDate`: 같은 날 `['14:00', null, '09:00']` → `['09:00','14:00',null]`, 취소 제외, 날짜 오름차순.
   - `monthGrid(2026, 12)`: `[0][0] === '2026-11-29'`, 마지막 주 끝 `'2027-01-02'`, 모든 주 길이 7.
   - `overdue`: 어제 미완료만(완료·취소·오늘 제외).
-  - `installBadge`: 실측·취소·완료는 무시, 둘이면 이른 것, 없으면 null.
+  - `installBadge`: 실측·취소·완료는 무시, 둘이면 이른 것, 없으면 null. `consultStatus`가 `open`(서명 전에 잡은 시공)이거나 `done`(재방문)이면 null.
   - 스토어: `save`가 `schedule_save`를 `p_id/p_version/p_consult/p_kind/p_on/p_at/p_memo/p_crew`로 부름 / `conflict` 오류면 false와 `ERROR_MESSAGES.conflict`, 다시 읽음 / 늦게 온 이전 `load` 응답은 버림 / 사용자 전환 뒤 `items`는 `[]`.
 - [ ] **Step 2:** `pnpm test` → FAIL. **Step 3: 구현.** **Step 4:** PASS.
 - [ ] **Step 5: Commit** `feat(web): 일정 계산과 스토어`
@@ -215,7 +220,7 @@ select is(/* 감사 consult.done, consult.undone 각 1 */);
 
 **Interfaces:** Consumes Task 5 전부, `useMedia('(min-width: 768px)')`, `offline`(`lib/connection.ts`). Produces 라우트 `{ path: '/schedule', name: 'schedule' }`, `<ScheduleCard :schedule>`, `<ScheduleForm :consult-id :schedule?>` (`saved`, `cancel` 이벤트).
 
-구현 전에 `modern-web-guidance`로 "date time input", "calendar grid accessibility"를 찾고 따른다. 화면(spec §6): 휴대폰은 "지난 일정" + 날짜별 목록(오늘부터 8주, "더 보기"), 태블릿은 월 달력(칸마다 건수, 고른 날 목록). 담당자 `<select>` 기본 "전체", `view_all`이 없는 시공팀(staff)에게는 숨긴다. 카드: 시간·종류·고객·주소·`tel:` 링크·담당자·메모·문 목록, 단추는 `canEdit/canDone/canUndo`가 참일 때만. 시공 완료는 `otherInstalls > 0`이면 "남은 n건도 함께 취소됩니다" 확인. 폼: `<input type="date">`, `<input type="time">`, 담당자 체크박스(`canAssign`일 때), 저장 전에 `busy`로 겹침을 보이고 저장은 허용. 끊기면 "연결이 필요합니다"와 단추 비활성. 색만으로 종류를 나누지 않고, 결과는 `role="status"`로 알린다.
+디자인은 사용자 CLAUDE.md의 UI 스킬(`frontend-design`, `ecc:make-interfaces-feel-better`, `emil-design-eng`, `web-design-guidelines`, `ui-ux-pro-max`, `ecc:accessibility`)을 쓰되 기존 화면의 스타일을 따른다. 구현 전에 `modern-web-guidance`로 "date time input", "calendar grid accessibility"를 찾고 따른다. 화면(spec §6): 휴대폰은 "지난 일정" + 날짜별 목록(오늘부터 8주, "더 보기"), 태블릿은 월 달력(칸마다 건수, 고른 날 목록). 담당자 `<select>` 기본 "전체", `view_all`이 없는 시공팀(staff)에게는 숨긴다. 카드: 시간·종류·고객·주소·`tel:` 링크·담당자·메모·문 목록, 단추는 `canEdit/canDone/canUndo`가 참일 때만. 시공 완료는 `otherInstalls > 0`이면 "남은 n건도 함께 취소됩니다" 확인. 폼: `<input type="date">`, `<input type="time">`, 담당자 체크박스(`canAssign`일 때), 저장 전에 `busy`로 겹침을 보이고 저장은 허용. 끊기면 "연결이 필요합니다"와 단추 비활성. 색만으로 종류를 나누지 않고, 결과는 `role="status"`로 알린다.
 
 - [ ] **Step 1:** 화면에 새 로직이 생기면 `lib/schedule.ts`로 옮기고 시험을 먼저 쓴다.
 - [ ] **Step 2: 구현.**
