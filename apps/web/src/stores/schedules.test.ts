@@ -107,6 +107,23 @@ describe('일정 스토어', () => {
     expect(store.items).toEqual([])
   })
 
+  it('같은 업체의 구성원 정보가 새로 들어와도 목록을 지우지 않는다', async () => {
+    const store = useSchedules()
+    await store.load({ from: null, to: null })
+    const session = useSession()
+    session.membership = { tenantId: 't1' } as SessionMembership
+    session.membership = null
+    session.membership = { tenantId: 't1' } as SessionMembership
+    expect(store.items.map((s) => s.id)).toEqual(['s1'])
+  })
+
+  it('업체가 바뀌면 비운다', async () => {
+    const store = useSchedules()
+    await store.load({ from: null, to: null })
+    useSession().membership = { tenantId: 't2' } as SessionMembership
+    expect(store.items).toEqual([])
+  })
+
   it('겹침 확인은 실패하면 빈 목록이다', async () => {
     const store = useSchedules()
     h.rpc.mockImplementation(async () => ok([{ atTime: '14:00', kind: 'install' }]))

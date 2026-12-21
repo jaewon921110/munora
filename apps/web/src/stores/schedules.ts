@@ -31,7 +31,25 @@ export const useSchedules = defineStore('schedules', () => {
     loading.value = false
     error.value = ''
   }
-  watch(() => [session.user?.id, session.membership?.tenantId], reset, { flush: 'sync' })
+  // consults 스토어와 같은 방식. 일시적으로 없는 업체(undefined)는 업체 변경이 아니다.
+  let tenantSeen: string | null = session.membership?.tenantId ?? null
+  watch(
+    () => session.user?.id,
+    () => {
+      tenantSeen = null
+      reset()
+    },
+    { flush: 'sync' },
+  )
+  watch(
+    () => session.membership?.tenantId,
+    (tenant) => {
+      if (tenant === undefined) return
+      if (tenantSeen !== null && tenant !== tenantSeen) reset()
+      tenantSeen = tenant
+    },
+    { flush: 'sync' },
+  )
 
   async function read(q: ScheduleQuery): Promise<void> {
     const mine = ++seq
