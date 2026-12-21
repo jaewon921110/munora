@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { prepareOwner, type Owner } from './support/api.ts'
+import { expandDoor, expectQuoteSaved, newConsult, newQuoteWithDoor, quoteJson, signIn } from './support/ui.ts'
 
 const CUSTOMER = '김문합'
-const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 // prepareOwner가 만드는 시험 상품·옵션 이름
 const PRODUCT = 'E2E 시험 문'
 const GROUP = 'E2E 마감'
@@ -24,27 +24,6 @@ function todayTitle(): string {
 
 function tileName(n: number): string {
   return `${todayTitle()} 현장 사진 ${n}`
-}
-
-// 직원 로그인
-async function signIn(page: Page, owner: Owner): Promise<void> {
-  await page.goto('/login')
-  await page.getByLabel('이메일').fill(owner.email)
-  await page.getByLabel('비밀번호').fill(owner.password)
-  await page.getByRole('button', { name: '로그인', exact: true }).click()
-  await page.waitForURL((url) => url.pathname === '/')
-}
-
-// 상담 한 건을 만들고 상담 상세 화면에 머문다. 상담 id를 돌려준다.
-async function newConsult(page: Page): Promise<string> {
-  await page.goto('/consults')
-  await page.getByRole('button', { name: '새 상담', exact: true }).click()
-  await page.getByLabel('고객 이름').fill(CUSTOMER)
-  await page.getByLabel('연락처').fill('010-0000-0000')
-  await page.getByRole('button', { name: '만들기', exact: true }).click()
-  await page.waitForURL(new RegExp(`/consults/${UUID}$`))
-  await expect(page.getByText('아직 사진이 없습니다.', { exact: true })).toBeVisible()
-  return new URL(page.url()).pathname.split('/')[2]
 }
 
 // 그림이 실제로 디코드됐는지 본다(깨진 그림도 complete는 참이므로 naturalWidth로 본다)
@@ -74,30 +53,6 @@ async function setCatalogLook(page: Page, owner: Owner): Promise<void> {
   await expect
     .poll(async () => JSON.stringify(await owner.get(`/rest/v1/options?name=eq.${encodeURIComponent(OPTION)}&select=attrs`)))
     .toContain(FRAME)
-}
-
-// 상담에서 새 견적안을 만들고 문 1개를 넣는다. 견적 id를 돌려준다. 상담 화면에서 시작해 견적 화면에서 끝난다.
-async function newQuoteWithDoor(page: Page, owner: Owner): Promise<string> {
-  await page.getByRole('button', { name: '새 견적안', exact: true }).click()
-  await page.waitForURL(new RegExp(`/quotes/${UUID}$`))
-  const quoteId = new URL(page.url()).pathname.split('/')[2]
-  await page.getByRole('button', { name: '문 추가', exact: true }).click()
-  await page.getByRole('button', { name: /^E2E 시험 문 [\d,]+원$/ }).click()
-  await page.getByLabel('폭', { exact: true }).fill('900')
-  await page.getByLabel('높이', { exact: true }).fill('2100')
-  await expect.poll(() => quoteJson(owner, quoteId)).toContain(owner.productId)
-  await expectQuoteSaved(page)
-  return quoteId
-}
-
-// 견적 화면은 저장이 끝나기 전에 나가면 확인 창(beforeunload)을 띄운다. 서명 받기 단추가 켜지면 저장이 끝난 것이다.
-async function expectQuoteSaved(page: Page): Promise<void> {
-  await expect(page.getByRole('button', { name: '서명 받기', exact: true })).toBeEnabled()
-}
-
-async function quoteJson(owner: Owner, quoteId: string): Promise<string> {
-  const rows = (await owner.get(`/rest/v1/quotes?id=eq.${quoteId}&select=input`)) as { input: unknown }[]
-  return JSON.stringify(rows[0]?.input ?? null)
 }
 
 // 사진 → 상담 화면의 "문 올려 보기"를 누르고, 합성 창이 그려질 때까지 기다린다.
@@ -136,7 +91,7 @@ test('문 합성: 문을 올리고 옮겨 저장하면 다시 열어도 위치�
   await setCatalogLook(page, owner)
 
   // 2. 상담 → 견적에 문 1개 → 상담으로 돌아가 사진 올리기
-  const consultId = await newConsult(page)
+  const consultId = await newConsult(page, CUSTOMER)
   const quoteId = await newQuoteWithDoor(page, owner)
   await page.goto(`/consults/${consultId}`)
   await uploadOne(page)
@@ -188,10 +143,7 @@ test('문 합성: 문을 올리고 옮겨 저장하면 다시 열어도 위치�
   await page.goto(`/quotes/${quoteId}`)
   const optionRows = (await owner.get(`/rest/v1/options?name=eq.${encodeURIComponent(OPTION)}&select=id`)) as { id: string }[]
   expect(optionRows).toHaveLength(1)
-  // 견적을 다시 열면 문 카드는 접혀 있다. 펼쳐야 옵션 칸이 보인다.
-  const head = page.locator('#door-0-head')
-  await expect(head).toBeVisible()
-  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click()
+  await expandDoor(page)
   await page.getByLabel(GROUP, { exact: true }).selectOption({ label: OPTION })
   await expect.poll(() => quoteJson(owner, quoteId)).toContain(optionRows[0].id)
   await expectQuoteSaved(page)
