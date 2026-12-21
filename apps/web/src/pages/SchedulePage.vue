@@ -1,0 +1,400 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import ScheduleCard from '../components/schedule/ScheduleCard.vue'
+import { offline } from '../lib/connection'
+import { byDate, dayHeading, monthDay, monthGrid, overdue, shiftDays, shiftMonth, today, withMember } from '../lib/schedule'
+import { useMedia } from '../lib/useMedia'
+import { UI } from '../messages'
+import { useConsults } from '../stores/consults'
+import { useSchedules, type ScheduleQuery } from '../stores/schedules'
+import { useSession } from '../stores/session'
+
+// 한 번에 보이는 날짜 범위(8주). 더 보기로 늘린다.
+const SPAN = 56
+
+const store = useSchedules()
+const consults = useConsults()
+const session = useSession()
+const wide = useMedia('(min-width: 768px)')
+
+const now = today()
+const month = ref({ year: Number(now.slice(0, 4)), month: Number(now.slice(5, 7)) })
+const selected = ref(now)
+const until = ref(shiftDays(now, SPAN))
+const member = ref('')
+const notice = ref('')
+
+const weeks = computed(() => monthGrid(month.value.year, month.value.month))
+const monthKey = computed(() => `${month.value.year}-${String(month.value.month).padStart(2, '0')}`)
+// 휴대폰은 오늘부터 전부와 지난 일정, 태블릿은 보이는 달력 칸만 읽는다
+const query = computed<ScheduleQuery>(() =>
+  wide.value
+    ? { from: weeks.value[0]?.[0] ?? now, to: weeks.value.at(-1)?.at(-1) ?? now }
+    : { from: now, to: null, overdueBefore: now },
+)
+
+const signedIn = () => session.user !== null && session.membership !== null
+const who = () => `${session.user?.id ?? ''}|${session.membership?.tenantId ?? ''}`
+
+function load(): void {
+  if (signedIn()) void store.load(query.value)
+}
+
+watch(
+  who,
+  () => {
+    member.value = ''
+    if (signedIn()) void consults.loadMembers()
+  },
+  { immediate: true },
+)
+watch(() => `${who()}|${JSON.stringify(query.value)}`, load, { immediate: true })
+
+// 자기 일정만 보는 사람에게는 담당자 선택이 필요 없다
+const showFilter = computed(() => !(session.membership?.role === 'staff' && session.membership.can.view_all !== true))
+const items = computed(() => withMember(store.items, member.value === '' ? null : member.value))
+
+const late = computed(() => overdue(items.value, now))
+const upcoming = computed(() => byDate(items.value.filter((s) => s.onDate >= now && s.onDate <= until.value)))
+const hasMore = computed(() => items.value.some((s) => s.onDate > until.value && s.cancelledAt === null))
+
+const days = computed(() => new Map(byDate(items.value).map((g) => [g.date, g.items])))
+const countOn = (day: string) => days.value.get(day)?.length ?? 0
+
+function move(by: number): void {
+  month.value = shiftMonth(month.value, by)
+  selected.value = now.startsWith(monthKey.value) ? now : `${monthKey.value}-01`
+}
+</script>
+
+<template>
+  <main class="quote-page">
+    <h1 tabindex="-1">
+      {{ UI.schedule.heading }}
+    </h1>
+
+    <div
+      v-if="showFilter"
+      class="field filter"
+    >
+      <label for="schedule-member">{{ UI.schedule.filter }}</label>
+      <select
+        id="schedule-member"
+        v-model="member"
+      >
+        <option value="">
+          {{ UI.schedule.filterAll }}
+        </option>
+        <option
+          v-for="m in consults.members"
+          :key="m.userId"
+          :value="m.userId"
+        >
+          {{ m.name }}
+        </option>
+      </select>
+    </div>
+
+    <p
+      role="status"
+      class="notice"
+    >
+      {{ notice }}
+    </p>
+    <p
+      v-if="offline"
+      class="notice"
+    >
+      {{ UI.offline.needConnection }}
+    </p>
+    <p
+      v-if="store.loading"
+      class="field-hint"
+    >
+      {{ UI.schedule.loading }}
+    </p>
+    <div
+      v-else-if="store.error"
+      class="alert-box"
+    >
+      <p
+        role="alert"
+        class="alert"
+      >
+        {{ UI.schedule.loadFailed }} {{ store.error }}
+      </p>
+      <button
+        type="button"
+        class="secondary"
+        @click="load"
+      >
+        {{ UI.consults.retry }}
+      </button>
+    </div>
+
+    <template v-if="wide">
+      <div class="month-head">
+        <button
+          type="button"
+          class="secondary"
+          :aria-label="UI.schedule.prevMonth"
+          @click="move(-1)"
+        >
+          ‹
+        </button>
+        <h2 aria-live="polite">
+          {{ UI.schedule.monthTitle(month.year, month.month) }}
+        </h2>
+        <button
+          type="button"
+          class="secondary"
+          :aria-label="UI.schedule.nextMonth"
+          @click="move(1)"
+        >
+          ›
+        </button>
+      </div>
+      <table class="month">
+        <thead>
+          <tr>
+            <th
+              v-for="w in UI.schedule.weekdays"
+              :key="w"
+              scope="col"
+            >
+              {{ w }}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="week in weeks"
+            :key="week[0]"
+          >
+            <td
+              v-for="day in week"
+              :key="day"
+            >
+              <button
+                type="button"
+                class="day"
+                :class="{ out: !day.startsWith(monthKey), today: day === now }"
+                :aria-pressed="day === selected"
+                :aria-current="day === now ? 'date' : undefined"
+                :aria-label="UI.schedule.dayLabel(monthDay(day), countOn(day))"
+                @click="selected = day"
+              >
+                <span>{{ Number(day.slice(8)) }}</span>
+                <span
+                  v-if="countOn(day) > 0"
+                  class="count"
+                >{{ UI.schedule.count(countOn(day)) }}</span>
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <section :aria-label="dayHeading(selected)">
+        <h2 class="day-title">
+          {{ dayHeading(selected) }}
+        </h2>
+        <ul class="cards">
+          <li
+            v-for="s in days.get(selected) ?? []"
+            :key="s.id"
+          >
+            <ScheduleCard
+              :schedule="s"
+              :members="consults.members"
+              @changed="notice = $event"
+            />
+          </li>
+        </ul>
+        <p
+          v-if="!store.loading && countOn(selected) === 0"
+          class="notice"
+        >
+          {{ UI.schedule.emptyDay }}
+        </p>
+      </section>
+    </template>
+
+    <template v-else>
+      <section
+        v-if="late.length > 0"
+        :aria-label="UI.schedule.overdue"
+      >
+        <h2 class="day-title">
+          {{ UI.schedule.overdue }}
+        </h2>
+        <ul class="cards">
+          <li
+            v-for="s in late"
+            :key="s.id"
+          >
+            <ScheduleCard
+              :schedule="s"
+              :members="consults.members"
+              show-date
+              @changed="notice = $event"
+            />
+          </li>
+        </ul>
+      </section>
+      <section
+        v-for="group in upcoming"
+        :key="group.date"
+        :aria-label="dayHeading(group.date)"
+      >
+        <h2 class="day-title">
+          {{ dayHeading(group.date) }}
+        </h2>
+        <ul class="cards">
+          <li
+            v-for="s in group.items"
+            :key="s.id"
+          >
+            <ScheduleCard
+              :schedule="s"
+              :members="consults.members"
+              @changed="notice = $event"
+            />
+          </li>
+        </ul>
+      </section>
+      <p
+        v-if="!store.loading && !store.error && upcoming.length === 0 && late.length === 0"
+        class="notice"
+      >
+        {{ UI.schedule.empty }}
+      </p>
+      <button
+        v-if="hasMore"
+        type="button"
+        class="secondary more"
+        @click="until = shiftDays(until, SPAN)"
+      >
+        {{ UI.schedule.more }}
+      </button>
+    </template>
+  </main>
+</template>
+
+<style scoped>
+h1 {
+  margin: 24px 0 16px;
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+.filter {
+  max-width: 320px;
+}
+
+.notice {
+  color: #4a5568;
+}
+
+.notice:empty {
+  display: none;
+}
+
+.alert-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.alert-box button,
+.more {
+  width: auto;
+  align-self: flex-start;
+}
+
+.day-title {
+  margin: 20px 0 8px;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cards {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.month-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.month-head h2 {
+  min-width: 140px;
+  margin: 0;
+  font-size: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.month-head button {
+  width: 44px;
+  margin-top: 0;
+  padding: 0;
+}
+
+.month {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.month th {
+  padding: 4px 0;
+  color: #4a5568;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.month td {
+  padding: 2px;
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  min-height: 64px;
+  margin-top: 0;
+  padding: 6px 0;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  color: #101c2e;
+  font-variant-numeric: tabular-nums;
+}
+
+.day.out {
+  color: #6b7280;
+}
+
+.day.today {
+  border: 2px solid #7d6451;
+}
+
+.day[aria-pressed="true"] {
+  background: #101c2e;
+  border-color: #101c2e;
+  color: #fff;
+}
+
+.count {
+  font-size: 12px;
+}
+</style>

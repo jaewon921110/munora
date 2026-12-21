@@ -717,3 +717,18 @@ describe('온라인 승인 표시', () => {
     expect(store.approvalBadges.size).toBe(0)
   })
 })
+
+describe('구성원만 읽기', () => {
+  it('일정 화면용으로 구성원 이름을 읽는다', async () => {
+    setActivePinia(createPinia())
+    h.from.mockImplementation((table: string) => builder(table))
+    h.respond = (call) => {
+      if (call.table === 'memberships') return { data: [{ user_id: 'u2', role: 'staff' }], error: null }
+      if (call.table === 'profiles') return { data: [{ id: 'u2', display_name: '박팀장' }], error: null }
+      return { data: null, error: null }
+    }
+    const store = useConsults()
+    await store.loadMembers()
+    expect(store.members).toEqual([{ userId: 'u2', name: '박팀장' }])
+  })
+})

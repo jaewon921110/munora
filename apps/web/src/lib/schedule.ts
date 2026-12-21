@@ -90,6 +90,8 @@ export function monthGrid(year: number, month: number): string[][] {
   return weeks
 }
 
+export const busyText = (list: Busy[]) => list.map((b) => `${b.atTime ?? UI.schedule.noTime} ${UI.schedule.kinds[b.kind]}`).join(', ')
+
 // 날짜, 그다음 시간순. 시간 미정은 뒤.
 const order = (a: Schedule, b: Schedule) => a.onDate.localeCompare(b.onDate) || (a.atTime ?? '99:99').localeCompare(b.atTime ?? '99:99')
 

@@ -306,6 +306,17 @@ export const useConsults = defineStore('consults', () => {
     })
   }
 
+  // 일정 화면의 담당자 선택용. 실패해도 화면은 뜬다(선택지만 비어 있다).
+  async function loadMembers(): Promise<void> {
+    const mine = epoch
+    try {
+      const mem = await readMembers()
+      if (mine === epoch) members.value = mem
+    } catch {
+      // 선택지 없이 둔다
+    }
+  }
+
   // 견적안 목록과 합계. 서명본은 저장된 합계를, 나머지는 가격표 버전별로 한 번만 읽어 다시 계산한다.
   async function readQuotes(consult: Consult): Promise<QuoteRow[]> {
     const res = await supabase
@@ -606,6 +617,7 @@ export const useConsults = defineStore('consults', () => {
     current,
     quotes,
     members,
+    loadMembers,
     approvalBadges,
     loading,
     error,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byDate, dayHeading, installBadge, monthGrid, overdue, shiftDays, shiftMonth, today, withMember, type Schedule } from './schedule'
+import { busyText, byDate, dayHeading, installBadge, monthGrid, overdue, shiftDays, shiftMonth, today, withMember, type Schedule } from './schedule'
 
 function sch(over: Partial<Schedule> = {}): Schedule {
   return {
@@ -42,6 +42,12 @@ describe('today와 날짜 계산', () => {
 
   it('목록 제목에 요일을 붙인다', () => {
     expect(dayHeading('2026-12-23')).toBe('12/23 (수)')
+  })
+})
+
+describe('busyText', () => {
+  it('겹치는 일정의 시간과 종류를 늘어놓는다', () => {
+    expect(busyText([{ atTime: '14:00', kind: 'install' }, { atTime: null, kind: 'measure' }])).toBe('14:00 시공, 시간 미정 실측')
   })
 })
 

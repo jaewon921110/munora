@@ -557,6 +557,7 @@ export const UI = {
     filter: '담당자',
     filterAll: '전체',
     loading: '불러오는 중…',
+    loadFailed: '일정을 불러오지 못했습니다.',
     empty: '예정된 일정이 없습니다.',
     emptyConsult: '아직 일정이 없습니다.',
     emptyDay: '이 날에는 일정이 없습니다.',
