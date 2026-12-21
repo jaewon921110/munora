@@ -9,9 +9,11 @@ import DoorCard from '../components/quote/DoorCard.vue'
 import PickSheet, { type SheetItem } from '../components/quote/PickSheet.vue'
 import TotalBar from '../components/quote/TotalBar.vue'
 import { lockReason } from '../lib/approval'
+import { offline, within } from '../lib/connection'
 import { consultAbility } from '../lib/consultAbility'
 import { fitDoor, firstProblem, newDoor, removeDoor, restoreDoor, signBlocker, type Costs } from '../lib/quote'
 import { ERROR_MESSAGES, UI } from '../messages'
+import { useDrafts } from '../stores/drafts'
 import { useQuoteEditor } from '../stores/quoteEditor'
 import { useSession } from '../stores/session'
 
@@ -22,6 +24,7 @@ const route = useRoute()
 const router = useRouter()
 const store = useQuoteEditor()
 const session = useSession()
+const drafts = useDrafts()
 const quoteId = computed(() => String(route.params.id))
 
 // 지금 화면에 보이는 견적이 이 주소의 견적인가. 저장소는 하나라서 이전 견적이 남아 있을 수 있다.
@@ -59,7 +62,14 @@ const signReason = computed(() =>
   }),
 )
 // 서명을 막는 이유 한 줄. 권한·상태 이유가 먼저, 숫자 칸에 잘못된 글자가 남아 있으면 그 이유(저장되지 않은 값으로 서명하지 않게)
-const signNote = computed(() => lockNote.value || signReason.value || (hasDraftError.value ? UI.quote.draftInvalidHint : ''))
+// 서명·승인은 연결돼 있을 때만
+const signNote = computed(
+  () =>
+    (offline.value ? UI.offline.needConnection : '') ||
+    lockNote.value ||
+    signReason.value ||
+    (hasDraftError.value ? UI.quote.draftInvalidHint : ''),
+)
 
 // 새 가격표로 다시 계산해서 금액이 바뀐 문 번호. 견적이 바뀌면 지운다.
 const priceChanged = ref<number[]>([])
@@ -85,7 +95,12 @@ function hhmm(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
+// 끊긴 동안 고친 값이 기기에 남아 있는 상태
+const savedOnDevice = computed(
+  () => offline.value && store.draftSafe && store.state !== 'saved' && store.state !== 'conflict',
+)
 const statusText = computed(() => {
+  if (savedOnDevice.value) return UI.offline.savedOnDevice
   switch (store.state) {
     case 'saving':
     case 'dirty':
@@ -221,7 +236,7 @@ function onApprovalChanged(): Promise<void> {
 
 // 새 가격표로 다시 계산한다. 금액이 바뀐 문 번호를 기억해 표시한다.
 async function reprice(): Promise<void> {
-  if (locked.value || !window.confirm(UI.quote.reprice.confirm)) return
+  if (locked.value || offline.value || !window.confirm(UI.quote.reprice.confirm)) return
   // 기다리는 동안 견적이 바뀔 수 있다. 같은 견적일 때만 결과(문 번호)를 쓴다.
   const before = store.quote?.id
   const changed = await store.reprice()
@@ -335,9 +350,29 @@ function onSheetClose(): void {
   void nextTick(() => (target !== null ? focusId(target) : el?.focus()))
 }
 
-// 나가기 전에 저장을 보낸다. 저장이 안 되면(실패·충돌·대기 중 오류) 확인한다.
+// 충돌 뒤 고르기. 되돌릴 수 없는 쪽은 먼저 묻는다.
+const conflictText = computed(() =>
+  store.conflictKind === 'locked' ? UI.offline.locked : store.error || ERROR_MESSAGES.conflict,
+)
+async function keepMine(): Promise<void> {
+  if (window.confirm(UI.offline.confirmKeepMine)) await store.resolveMine()
+}
+async function useServer(): Promise<void> {
+  // 기기에 초안이 없으면 버릴 것이 없다
+  if (!drafts.list.some((d) => d.head.id === quoteId.value)) await store.load(quoteId.value)
+  else if (window.confirm(UI.offline.confirmTheirs)) await store.resolveTheirs()
+}
+async function discardLocked(): Promise<void> {
+  if (window.confirm(UI.offline.confirmDiscard)) await store.resolveTheirs()
+}
+
+// 나가기 전에 저장을 보낸다. 서버에도 기기에도 남지 않은 값이 있을 때만 확인한다.
 async function confirmLeave(): Promise<boolean> {
-  if ((await store.flush()) && !hasDraftError.value) return true
+  if (!hasDraftError.value) {
+    if (offline.value && store.draftSafe) return true
+    const sent = await within(store.flush()).catch(() => false)
+    if (sent || store.draftSafe) return true
+  }
   return window.confirm(UI.quote.confirmLeave)
 }
 onBeforeRouteLeave(async () => confirmLeave())
@@ -361,12 +396,9 @@ watch(
   },
 )
 
-// 탭 숨김·복구 때 저장하고, 연결이 돌아오면 저장 실패를 다시 보낸다. 저장 안 된 값이 있으면 탭 닫기에서 경고한다.
+// 탭을 숨길 때 저장한다(연결이 돌아올 때의 재전송은 App이 맡는다). 저장 안 된 값이 있으면 탭 닫기에서 경고한다.
 function onVisibility(): void {
   if (document.visibilityState === 'hidden') void store.flush()
-}
-function onOnline(): void {
-  if (store.state === 'error') void store.flush()
 }
 function onBeforeUnload(e: BeforeUnloadEvent): void {
   if (store.state === 'saved' && !hasDraftError.value) return
@@ -375,7 +407,6 @@ function onBeforeUnload(e: BeforeUnloadEvent): void {
 }
 onMounted(() => {
   document.addEventListener('visibilitychange', onVisibility)
-  window.addEventListener('online', onOnline)
   window.addEventListener('beforeunload', onBeforeUnload)
   // 서명 화면에서 돌아온 고객 보기(customer=1)는 읽은 뒤 연다
   void store.load(quoteId.value).then(() => {
@@ -384,7 +415,6 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibility)
-  window.removeEventListener('online', onOnline)
   window.removeEventListener('beforeunload', onBeforeUnload)
   dropUndo()
 })
@@ -420,12 +450,12 @@ onBeforeUnmount(() => {
         <p
           role="status"
           class="status"
-          :class="{ failed: store.state === 'error' || store.state === 'conflict' }"
+          :class="{ failed: (store.state === 'error' && !savedOnDevice) || store.state === 'conflict' }"
         >
           {{ statusText }}
         </p>
         <button
-          v-if="store.state === 'error'"
+          v-if="store.state === 'error' && !savedOnDevice"
           type="button"
           class="secondary inline"
           @click="store.flush()"
@@ -455,6 +485,18 @@ onBeforeUnmount(() => {
       {{ UI.quote.heading }}
     </h1>
 
+    <p
+      v-if="savedOnDevice"
+      class="notice"
+    >
+      {{ UI.offline.pendingNotice }}
+    </p>
+    <p
+      v-if="offline && !drafts.available"
+      class="notice"
+    >
+      {{ UI.offline.unavailable }}
+    </p>
     <p
       v-if="store.loading"
       class="notice"
@@ -487,19 +529,39 @@ onBeforeUnmount(() => {
         role="alert"
         class="alert"
       >
-        {{ ERROR_MESSAGES.conflict }}
+        {{ conflictText }}
       </p>
       <button
+        v-if="store.conflictKind === 'locked'"
         type="button"
         class="secondary inline"
-        :disabled="store.loading"
-        @click="store.load(quoteId)"
+        :disabled="store.loading || offline"
+        @click="discardLocked"
       >
-        {{ UI.quote.reload }}
+        {{ UI.offline.discard }}
       </button>
+      <template v-else>
+        <button
+          v-if="store.canKeepMine"
+          type="button"
+          class="secondary inline"
+          :disabled="store.loading || offline"
+          @click="keepMine"
+        >
+          {{ UI.offline.keepMine }}
+        </button>
+        <button
+          type="button"
+          class="secondary inline"
+          :disabled="store.loading || offline"
+          @click="useServer"
+        >
+          {{ UI.quote.reload }}
+        </button>
+      </template>
     </div>
     <p
-      v-if="store.state === 'error' && store.error !== ''"
+      v-if="store.state === 'error' && store.error !== '' && !savedOnDevice"
       class="notice"
     >
       {{ store.error }}
@@ -530,7 +592,7 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="primary"
-        :disabled="locked"
+        :disabled="locked || offline"
         @click="reprice"
       >
         {{ UI.quote.reprice.offer }}
@@ -557,8 +619,8 @@ onBeforeUnmount(() => {
       :quote-id="quoteId"
       :status="current.status"
       :customer-phone="store.consult?.customerPhone ?? ''"
-      :can-sign="canSign"
-      :can-write="canWrite"
+      :can-sign="canSign && !offline"
+      :can-write="canWrite && !offline"
       :pending="approvalBusy"
       @changed="onApprovalChanged"
     />

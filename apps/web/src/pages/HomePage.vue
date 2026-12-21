@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { ROLE_LABELS, UI, errorText } from '../messages'
+import { useQuoteEditor } from '../stores/quoteEditor'
 import { useSession } from '../stores/session'
 
 const session = useSession()
+const editor = useQuoteEditor()
 const busy = ref(false)
 const error = ref('')
 
@@ -12,6 +14,8 @@ async function logout() {
   busy.value = true
   error.value = ''
   try {
+    // 올리지 못한 견적은 올려 보고, 남으면 확인받은 뒤에만 지운다
+    if (!(await editor.prepareSignOut((n) => window.confirm(UI.offline.confirmLogout(n))))) return
     await session.signOut()
   } catch (e) {
     error.value = errorText(e)
