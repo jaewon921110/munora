@@ -27,7 +27,7 @@ async function open(page: Page, quoteId: string): Promise<void> {
 
 // 서버 값은 시험 코드가 직접 읽는다(브라우저 차단의 영향을 받지 않는다)
 async function expectServerWidth(owner: Owner, quoteId: string, value: string): Promise<void> {
-  await expect.poll(() => quoteJson(owner, quoteId), RETRY).toContain(`"width":${value}`)
+  await expect.poll(() => quoteJson(owner, quoteId), RETRY).toContain(`"widthMm":${value}`)
 }
 
 test('끊긴 채 고친 견적은 기기에 남고, 연결되면 올라간다', async ({ page, context, browser, baseURL }) => {

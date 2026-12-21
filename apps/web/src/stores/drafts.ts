@@ -11,6 +11,8 @@ export const useDrafts = defineStore('drafts', () => {
   // 마지막으로 refresh한 사용자·업체의 초안
   const list = ref<Draft[]>([])
   let owner: { userId: string; tenantId: string } | null = null
+  // forget()마다 올라간다. 그 전에 부른 쓰기는 주인을 되살리지 않는다.
+  let generation = 0
   // 이 탭이 본 rev. get과 성공한 put만 기록한다(refresh는 다른 탭의 쓰기를 가리지 않는다).
   const seen = new Map<string, number>()
   // 모든 작업은 호출 순서대로 하나씩 돈다.
@@ -39,14 +41,25 @@ export const useDrafts = defineStore('drafts', () => {
 
   async function reload(b: DraftBackend): Promise<Draft[]> {
     const o = owner
-    list.value = o === null ? [] : (await b.all()).filter((d) => d.userId === o.userId && d.tenantId === o.tenantId)
+    const mine = o === null ? [] : (await b.all()).filter((d) => d.userId === o.userId && d.tenantId === o.tenantId)
+    // 읽는 동안 주인이 바뀌었으면 버린다
+    if (o === owner) list.value = mine
     return list.value
+  }
+
+  // 사용자나 업체가 바뀌었다. 기기의 초안은 두고 화면에 보이던 것만 비운다.
+  function forget(): void {
+    generation += 1
+    owner = null
+    list.value = []
+    seen.clear()
   }
 
   function put(data: DraftData): Promise<'ok' | 'stale' | 'unavailable'> {
     // 호출 시점의 값을 평범한 객체로 붙잡는다(반응형 프록시는 저장이 실패하고, 나중에 바뀔 수 있다).
     const plain = JSON.parse(JSON.stringify(data)) as DraftData
     const key = keyOf(plain.userId, plain.head.id)
+    const at = generation
     return run<'ok' | 'stale' | 'unavailable'>('unavailable', async (b) => {
       let stale = false
       let rev = 0
@@ -61,7 +74,7 @@ export const useDrafts = defineStore('drafts', () => {
       if (stale) return 'stale'
       seen.set(key, rev)
       available.value = true
-      owner ??= { userId: plain.userId, tenantId: plain.tenantId }
+      if (at === generation) owner ??= { userId: plain.userId, tenantId: plain.tenantId }
       await reload(b)
       return 'ok'
     })
@@ -108,5 +121,5 @@ export const useDrafts = defineStore('drafts', () => {
     return run<number>(0, async (b) => (await b.all()).filter((d) => d.userId === userId).length)
   }
 
-  return { available, list, use, put, get, remove, refresh, removeAll, count }
+  return { available, list, use, put, get, remove, refresh, removeAll, count, forget }
 })

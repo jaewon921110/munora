@@ -216,6 +216,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     epoch += 1
     loadSeq += 1
     saving.clear()
+    drafts.forget()
     loadingId = null
     syncing = null
     hold(null)
@@ -351,6 +352,8 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
             .eq('version', rec.head.version)
             .select('version')
           if (res.error) throw res.error
+          // 쓰는 동안 사용자나 업체가 바뀌었으면 여기서 끝낸다(아래 초안 쓰기가 새 사용자 이름으로 남지 않게)
+          if (mine !== epoch) return false
           const rows = (res.data ?? []) as { version: number }[]
           let version: number
           if (rows.length > 0) {

@@ -1274,3 +1274,55 @@ describe('올리기', () => {
     expect(updates('quotes')).toHaveLength(1)
   })
 })
+describe('초안의 사용자 격리', () => {
+  beforeEach(() => resetConnection())
+
+  async function openOne() {
+    signIn()
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    return store
+  }
+
+  it('저장 응답을 기다리는 동안 사용자가 바뀌면 새 사용자 이름으로 초안을 쓰지 않는다', async () => {
+    const store = await openOne()
+    let release!: (r: Result) => void
+    h.respond = (call) =>
+      call.table === 'quotes' && has(call, 'update') ? new Promise<Result>((r) => (release = r)) : defaultRespond(call)
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    const first = store.flush()
+    await settle()
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    release({ data: [{ version: 2 }], error: null })
+    await first
+    await settle()
+    expect(await useDrafts().refresh('u2', 't1')).toEqual([])
+  })
+
+  it('사용자가 바뀌면 이전 사용자의 초안 목록이 남지 않는다', async () => {
+    const store = await openOne()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await settle()
+    expect(useDrafts().list).toHaveLength(1)
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    expect(useDrafts().list).toEqual([])
+    await settle()
+    expect(useDrafts().list).toEqual([])
+  })
+
+  it('전환 직전에 시작한 초안 쓰기가 늦게 끝나도 목록을 되살리지 않는다', async () => {
+    const store = await openOne()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    await settle()
+    expect(useDrafts().list).toEqual([])
+    expect(await useDrafts().refresh('u1', 't1')).toHaveLength(1)
+  })
+})
