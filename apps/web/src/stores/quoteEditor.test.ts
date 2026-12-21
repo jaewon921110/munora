@@ -36,7 +36,9 @@ vi.mock('../lib/supabase', () => ({
   supabase: { auth: {}, rpc: h.rpc, from: h.from },
 }))
 
+import { useConsults } from './consults'
 import { useDrafts } from './drafts'
+import { useOfflineCache } from './offlineCache'
 import { useQuoteEditor } from './quoteEditor'
 import { useSession, type SessionMembership } from './session'
 
@@ -986,5 +988,132 @@ describe('초안', () => {
     })
     await settle()
     expect((await drafts())[0].costs).toEqual([])
+  })
+})
+describe('오프라인 사본', () => {
+  const NET = { message: 'TypeError: Failed to fetch' }
+
+  beforeEach(() => {
+    resetConnection()
+    // 상담 c1의 견적안 두 건(목록 읽기)
+    const rows = () =>
+      ['q1', 'q2'].map((id) => ({ ...quoteRow(id), created_at: '2026-12-01T00:00:00Z', quote_approvals: [] }))
+    h.respond = (call) => {
+      if (call.table === 'quotes' && !has(call, 'maybeSingle') && !has(call, 'update')) return { data: rows(), error: null }
+      if (call.table === 'quote_costs' && has(call, 'in')) return { data: [], error: null }
+      return defaultRespond(call)
+    }
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  function goOffline() {
+    h.respond = () => ({ data: null, error: NET })
+    h.rpcRespond = () => ({ data: null, error: NET })
+  }
+
+  async function openCached(over: Partial<SessionMembership> = {}) {
+    signIn(over)
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    await useOfflineCache().prefetch('c1')
+    await settle()
+    return store
+  }
+
+  it('미리 읽은 뒤 끊겨도 다른 견적안을 연다', async () => {
+    const store = await openCached()
+    goOffline()
+    await store.load('q2')
+    expect(store.quote).toMatchObject({ id: 'q2', version: 1 })
+    expect(store.error).toBe('')
+  })
+
+  it('고친 값은 견적안을 오가도 남는다', async () => {
+    const store = await openCached()
+    goOffline()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await store.load('q2')
+    await store.load('q1')
+    expect(store.input.discountPct).toBe(3)
+    expect(store.state).not.toBe('conflict')
+  })
+
+  it('저장이 끝난 값은 끊긴 뒤에도 그대로다', async () => {
+    const store = await openCached()
+    store.change((i) => {
+      i.discountPct = 4
+    })
+    expect(await store.flush()).toBe(true)
+    goOffline()
+    await store.load('q2')
+    await store.load('q1')
+    expect(store.input.discountPct).toBe(4)
+    expect(store.quote?.version).toBe(2)
+    expect(store.state).toBe('saved')
+  })
+
+  it('navigator가 오프라인이면 서버를 부르지 않는다', async () => {
+    const store = await openCached()
+    vi.stubGlobal('navigator', { onLine: false })
+    h.calls.length = 0
+    h.rpc.mockClear()
+    await store.load('q2')
+    expect(h.calls).toHaveLength(0)
+    expect(h.rpc).not.toHaveBeenCalled()
+    expect(store.quote?.id).toBe('q2')
+  })
+
+  it('응답이 없으면 8초 뒤 사본으로 연다', async () => {
+    const store = await openCached()
+    h.respond = () => new Promise<Result>(() => {})
+    const p = store.load('q2')
+    await vi.advanceTimersByTimeAsync(8000)
+    await p
+    expect(store.quote?.id).toBe('q2')
+    expect(offline.value).toBe(true)
+  })
+
+  it('네트워크 오류가 아니면 사본을 쓰지 않는다', async () => {
+    const store = await openCached()
+    h.respond = () => ({ data: null, error: { code: '42501' } })
+    await store.load('q2')
+    expect(store.quote).toBeNull()
+  })
+
+  it('원가 권한이 없으면 원가를 읽지 않는다', async () => {
+    signIn({ can: { ...ALL, cost: false } as SessionMembership['can'] })
+    await useOfflineCache().prefetch('c1')
+    expect(h.calls.filter((c) => c.table === 'quote_costs')).toHaveLength(0)
+  })
+
+  it('끊겨도 상담 화면을 사본으로 열고, 올리지 못한 값으로 합계를 낸다', async () => {
+    const store = await openCached()
+    const consults = useConsults()
+    goOffline()
+    await consults.open('c1')
+    const before = consults.quotes[0].total
+    store.change((i) => {
+      i.discountPct = 10
+    })
+    await store.flush()
+    await consults.open('c1')
+    expect(consults.current?.customerName).toBe('홍길동')
+    expect(consults.quotes.map((q) => q.id)).toEqual(['q1', 'q2'])
+    expect(before).not.toBeNull()
+    expect(consults.quotes[0].total).toBeLessThan(before as number)
+    expect(consults.error).toBe('')
+  })
+
+  it('사용자가 바뀌면 사본을 비운다', async () => {
+    const session = signIn()
+    const cache = useOfflineCache()
+    await cache.prefetch('c1')
+    expect(cache.quote('q1')).not.toBeNull()
+    session.user = { id: 'u2', email: 'u2@example.com' }
+    expect(cache.quote('q1')).toBeNull()
+    expect(cache.consult('c1')).toBeNull()
   })
 })

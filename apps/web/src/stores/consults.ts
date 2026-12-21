@@ -4,8 +4,11 @@ import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { approvalPhase, type ApprovalInfo } from '../lib/approval'
 import { emptyInput, quoteView, toInput } from '../lib/quote'
+import { isNavigatorOffline, isNetworkError, offline, reportNetwork, within } from '../lib/connection'
+import { APPROVAL_COLS, type ApprovalDbRow, type ListRow, type VersionRpc } from '../lib/quoteRows'
 import { supabase } from '../lib/supabase'
 import { ERROR_MESSAGES, ROLE_LABELS, UI, messageFor } from '../messages'
+import { useOfflineCache } from './offlineCache'
 import { useSession } from './session'
 
 export interface Consult {
@@ -41,12 +44,6 @@ export interface QuoteRow {
 // 상담 목록 배지 문구(승인 대기·만료·수정 요청)
 export type ApprovalBadge = string
 
-interface ApprovalDbRow {
-  status: string
-  expires_at: string
-  created_at: string
-  note: string | null
-}
 
 export interface Member {
   userId: string
@@ -89,15 +86,6 @@ export function toConsult(row: ConsultRow): Consult {
   }
 }
 
-interface QuoteDbRow {
-  id: string
-  quote_no: string
-  status: string
-  input: unknown
-  price_list_version_id: string
-  created_at: string
-  quote_approvals?: ApprovalDbRow[] | null
-}
 
 // 견적안의 가장 최근 승인 요청 한 행(없으면 null)
 function latestApproval(rows: ApprovalDbRow[] | null | undefined): ApprovalInfo | null {
@@ -117,11 +105,6 @@ function badgeLabel(phase: ApprovalPhase): ApprovalBadge {
   return UI.consult.quoteStatus.sent
 }
 
-interface VersionRpc {
-  id: string
-  seq: number
-  doc: PriceList
-}
 
 // 입력 칸 값을 표 열 이름으로 바꾼다. 상태·번호·작성자 열은 서버가 정하므로 여기 없다.
 function toDbFields(v: ConsultFields) {
@@ -197,8 +180,47 @@ export function dayLabel(iso: string): string {
   return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`
 }
 
+// 견적안 행을 화면 줄로 바꾼다. 서명본은 저장된 합계를, 나머지는 가격표로 다시 계산한다.
+function toQuoteRows(
+  consult: Consult,
+  rows: ListRow[],
+  docs: Map<string, PriceList>,
+  signedTotal: Map<string, number | null>,
+): QuoteRow[] {
+  const now = new Date()
+  return rows.map((r) => {
+    const signed = r.status === 'signed'
+    const doc = docs.get(r.price_list_version_id)
+    const total = signed
+      ? (signedTotal.get(r.id) ?? null)
+      : doc
+        ? (quoteView(doc, toInput(r.input), []).total?.total ?? null)
+        : null
+    const latest = latestApproval(r.quote_approvals)
+    const phase = approvalPhase(r.status, latest, now)
+    return {
+      id: r.id,
+      quoteNo: r.quote_no,
+      status: r.status,
+      total,
+      replaced: signed && r.id !== consult.signedQuoteId,
+      createdAt: r.created_at,
+      phase,
+      note: phase === 'revision' ? (latest?.note ?? null) : null,
+    }
+  })
+}
+
+// 상담 화면 한 번에 필요한 것
+interface Opened {
+  consult: Consult
+  quotes: QuoteRow[]
+  members: Member[]
+}
+
 export const useConsults = defineStore('consults', () => {
   const session = useSession()
+  const cache = useOfflineCache()
   const list = ref<Consult[]>([])
   const current = ref<Consult | null>(null)
   const quotes = ref<QuoteRow[]>([])
@@ -284,13 +306,12 @@ export const useConsults = defineStore('consults', () => {
   async function readQuotes(consult: Consult): Promise<QuoteRow[]> {
     const res = await supabase
       .from('quotes')
-      .select('id, quote_no, status, input, price_list_version_id, created_at, quote_approvals(status, expires_at, created_at, note)')
+      .select(`id, quote_no, status, input, price_list_version_id, created_at, ${APPROVAL_COLS}`)
       .eq('consult_id', consult.id)
       .order('created_at', { ascending: true })
     if (res.error) throw res.error
-    const rows = (res.data ?? []) as QuoteDbRow[]
+    const rows = (res.data ?? []) as ListRow[]
     if (rows.length === 0) return []
-    const now = new Date()
 
     const signedIds = rows.filter((r) => r.status === 'signed').map((r) => r.id)
     const signedTotal = new Map<string, number | null>()
@@ -314,27 +335,7 @@ export const useConsults = defineStore('consults', () => {
       docs.set(r.price_list_version_id, doc)
     }
 
-    return rows.map((r) => {
-      const signed = r.status === 'signed'
-      const doc = docs.get(r.price_list_version_id)
-      const total = signed
-        ? (signedTotal.get(r.id) ?? null)
-        : doc
-          ? (quoteView(doc, toInput(r.input), []).total?.total ?? null)
-          : null
-      const latest = latestApproval(r.quote_approvals)
-      const phase = approvalPhase(r.status, latest, now)
-      return {
-        id: r.id,
-        quoteNo: r.quote_no,
-        status: r.status,
-        total,
-        replaced: signed && r.id !== consult.signedQuoteId,
-        createdAt: r.created_at,
-        phase,
-        note: phase === 'revision' ? (latest?.note ?? null) : null,
-      }
-    })
+    return toQuoteRows(consult, rows, docs, signedTotal)
   }
 
   // 승인 배지: 진행 중 견적안(sent·revision_requested)과 최신 승인 요청만 읽어 상담별로 가장 급한 배지를 고른다.
@@ -348,7 +349,7 @@ export const useConsults = defineStore('consults', () => {
     if (res.error) throw res.error
     const now = new Date()
     const best = new Map<string, ApprovalPhase>()
-    for (const r of (res.data ?? []) as (QuoteDbRow & { consult_id: string })[]) {
+    for (const r of (res.data ?? []) as { consult_id: string; status: string; quote_approvals?: ApprovalDbRow[] | null }[]) {
       const phase = approvalPhase(r.status, latestApproval(r.quote_approvals), now)
       if (phase === null) continue
       const prev = best.get(r.consult_id)
@@ -395,6 +396,38 @@ export const useConsults = defineStore('consults', () => {
     }
   }
 
+  async function readServer(id: string): Promise<Opened | null> {
+    const res = await supabase.from('consults').select(CONSULT_COLS).eq('id', id).maybeSingle()
+    if (res.error) throw res.error
+    if (res.data === null) return null
+    const consult = toConsult(res.data as ConsultRow)
+    const [qs, mem] = await Promise.all([readQuotes(consult), readMembers()])
+    return { consult, quotes: qs, members: mem }
+  }
+
+  // 사본의 상담 화면. 서명본 합계는 사본에 없어 비운다.
+  function fromCopy(copy: NonNullable<ReturnType<typeof cache.consult>>): Opened {
+    const consult = toConsult(copy.consult)
+    return { consult, quotes: toQuoteRows(consult, copy.quotes, copy.docs, new Map()), members: copy.members }
+  }
+
+  // 서버에서 읽는다. 끊긴 것을 알거나 네트워크 오류면 앞서 받아 둔 사본을 쓴다(견적 편집과 같은 규칙).
+  async function source(id: string): Promise<{ data: Opened | null; fresh: boolean }> {
+    const copy = cache.consult(id)
+    if (copy !== null && (offline.value || isNavigatorOffline())) return { data: fromCopy(copy), fresh: false }
+    try {
+      const read = readServer(id)
+      const data = await (copy === null ? read : within(read))
+      reportNetwork(null)
+      return { data, fresh: true }
+    } catch (e) {
+      reportNetwork(e)
+      const again = cache.consult(id)
+      if (again === null || !isNetworkError(e)) throw e
+      return { data: fromCopy(again), fresh: false }
+    }
+  }
+
   async function open(id: string): Promise<void> {
     const mine = epoch
     const seq = ++openSeq
@@ -407,28 +440,27 @@ export const useConsults = defineStore('consults', () => {
     loading.value = true
     error.value = ''
     try {
-      const res = await supabase.from('consults').select(CONSULT_COLS).eq('id', id).maybeSingle()
-      if (res.error) throw res.error
+      const { data, fresh } = await source(id)
       if (!newest()) return
-      if (res.data === null) {
+      if (data === null) {
         current.value = null
         quotes.value = []
         error.value = messageFor({ code: 'not_found' })
         return
       }
-      const consult = toConsult(res.data as ConsultRow)
-      const [qs, mem] = await Promise.all([readQuotes(consult), readMembers()])
-      if (!newest()) return
-      current.value = consult
-      quotes.value = qs
-      members.value = mem
+      current.value = data.consult
+      quotes.value = data.quotes
+      members.value = data.members
+      if (fresh) {
+        cache.setMembers(id, data.members)
+        void cache.prefetch(id)
+      }
     } catch (e) {
       if (newest()) error.value = messageFor(e)
     } finally {
       if (newest()) loading.value = false
     }
   }
-
   async function create(v: ConsultFields): Promise<string | null> {
     error.value = ''
     try {
