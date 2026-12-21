@@ -302,12 +302,119 @@ begin
 end;
 $$;
 
+-- 완료. 실측은 상담 쓰기 권한 또는 배정, 시공은 여기에 end_done이 더 필요하다(업체가 중지면 모두 불가).
+-- 서명 확정 상담의 시공 완료는 상담을 done으로 만든다(완료일 = 일정 날짜). 실측과 완료 뒤 재방문은 일정만 완료한다.
+-- 순서: not_found → forbidden → consult_closed → conflict → schedule_locked → not_signed → future_date
+create function public.schedule_done(p_id uuid, p_version integer) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  c public.consults%rowtype;
+  s private.schedules%rowtype;
+  v_today date;
+  v_active boolean;
+  v_cancelled uuid[];
+begin
+  s := private.schedule_for_action(p_id);
+  select * into c from public.consults x where x.tenant_id = s.tenant_id and x.id = s.consult_id;
+  select (now() at time zone t.timezone)::date, t.status <> 'suspended' into v_today, v_active
+  from public.tenants t where t.id = s.tenant_id;
+
+  if not v_active
+     or not (private.my_consult_access(s.tenant_id, c.created_by, c.assignee_id, true)
+             or exists (select 1 from private.schedule_crew m
+                        where m.tenant_id = s.tenant_id and m.schedule_id = s.id and m.user_id = auth.uid()))
+     or (s.kind = 'install' and private.has_perm('end_done') is not true) then
+    raise exception 'forbidden';
+  end if;
+  if c.status = 'closed' then
+    raise exception 'consult_closed';
+  end if;
+  if s.version is distinct from p_version then
+    raise exception 'conflict';
+  end if;
+  if s.done_at is not null or s.cancelled_at is not null then
+    raise exception 'schedule_locked';
+  end if;
+
+  if s.kind = 'install' then
+    if c.status = 'open' then
+      raise exception 'not_signed';
+    end if;
+    if s.on_date > v_today then
+      raise exception 'future_date';
+    end if;
+    if c.status = 'signed' then
+      -- 대기 중인 승인 링크는 상태를 done으로 바꾸기 전에 거둔다(done 뒤에는 견적을 고칠 수 없다)
+      perform private.void_approvals(s.tenant_id, s.consult_id, null);
+
+      with gone as (
+        update private.schedules o set cancelled_at = now()
+        where o.tenant_id = s.tenant_id and o.consult_id = s.consult_id and o.id <> s.id
+          and o.kind = 'install' and o.done_at is null and o.cancelled_at is null
+        returning o.id
+      )
+      select coalesce(array_agg(id), '{}') into v_cancelled from gone;
+
+      update public.consults set status = 'done', done_on = s.on_date, done_schedule_id = s.id
+      where tenant_id = s.tenant_id and id = s.consult_id;
+      perform private.audit(s.tenant_id, 'consult.done', 'consult', s.consult_id::text,
+        jsonb_build_object('done_on', s.on_date, 'schedule_id', s.id, 'cancelled', to_jsonb(v_cancelled)));
+    end if;
+  end if;
+
+  update private.schedules set done_at = now() where tenant_id = s.tenant_id and id = s.id;
+  perform private.audit(s.tenant_id, 'schedule.done', 'schedule', s.id::text,
+    jsonb_build_object('consult_id', s.consult_id, 'kind', s.kind, 'on', s.on_date));
+end;
+$$;
+
+-- 완료 취소. 상담을 done으로 만든 일정이면 상담도 signed로 되돌린다. 함께 취소했던 일정은 되살리지 않는다.
+-- 순서: not_found → forbidden → consult_closed → conflict(버전, 또는 완료가 아님)
+create function public.schedule_undone(p_id uuid, p_version integer) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  c public.consults%rowtype;
+  s private.schedules%rowtype;
+begin
+  s := private.schedule_for_action(p_id);
+  select * into c from public.consults x where x.tenant_id = s.tenant_id and x.id = s.consult_id;
+
+  if not exists (select 1 from public.tenants t where t.id = s.tenant_id and t.status <> 'suspended')
+     or not (private.my_consult_access(s.tenant_id, c.created_by, c.assignee_id, true)
+             or exists (select 1 from private.schedule_crew m
+                        where m.tenant_id = s.tenant_id and m.schedule_id = s.id and m.user_id = auth.uid()))
+     or (s.kind = 'install' and private.has_perm('end_done') is not true) then
+    raise exception 'forbidden';
+  end if;
+  if c.status = 'closed' then
+    raise exception 'consult_closed';
+  end if;
+  if s.version is distinct from p_version or s.done_at is null then
+    raise exception 'conflict';
+  end if;
+
+  if c.done_schedule_id = s.id then
+    update public.consults set status = 'signed', done_on = null, done_schedule_id = null
+    where tenant_id = s.tenant_id and id = s.consult_id;
+    perform private.audit(s.tenant_id, 'consult.undone', 'consult', s.consult_id::text,
+      jsonb_build_object('done_on', c.done_on, 'schedule_id', s.id));
+  end if;
+
+  update private.schedules set done_at = null where tenant_id = s.tenant_id and id = s.id;
+  perform private.audit(s.tenant_id, 'schedule.undone', 'schedule', s.id::text,
+    jsonb_build_object('consult_id', s.consult_id, 'kind', s.kind, 'on', s.on_date));
+end;
+$$;
 revoke all on function private.schedule_for_action(uuid) from public, anon, authenticated, service_role;
 revoke all on function public.schedule_list(date, date, uuid, date),
   public.schedule_save(uuid, integer, uuid, text, date, time, text, uuid[]),
-  public.schedule_cancel(uuid, integer), public.schedule_busy(uuid, date, uuid)
+  public.schedule_cancel(uuid, integer), public.schedule_busy(uuid, date, uuid),
+  public.schedule_done(uuid, integer), public.schedule_undone(uuid, integer)
   from public, anon, authenticated, service_role;
 grant execute on function public.schedule_list(date, date, uuid, date),
   public.schedule_save(uuid, integer, uuid, text, date, time, text, uuid[]),
-  public.schedule_cancel(uuid, integer), public.schedule_busy(uuid, date, uuid)
+  public.schedule_cancel(uuid, integer), public.schedule_busy(uuid, date, uuid),
+  public.schedule_done(uuid, integer), public.schedule_undone(uuid, integer)
   to authenticated;
