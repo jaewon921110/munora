@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import ConsultForm from '../components/consult/ConsultForm.vue'
 import PhotoSection from '../components/consult/PhotoSection.vue'
@@ -136,8 +136,16 @@ const defaultCrew = computed(() => {
 })
 
 // 시공 완료·취소는 상담 상태를 바꾸므로 상담도 다시 읽는다
-async function scheduleChanged(message: string): Promise<void> {
+const addButton = ref<HTMLButtonElement | null>(null)
+function closeAdd(): void {
   addingSchedule.value = false
+  void nextTick(() => addButton.value?.focus())
+}
+function added(): void {
+  closeAdd()
+  void scheduleChanged(UI.schedule.saved)
+}
+async function scheduleChanged(message: string): Promise<void> {
   scheduleNotice.value = message
   await consults.open(String(route.params.id))
 }
@@ -361,6 +369,7 @@ async function removeQuote(quoteId: string): Promise<void> {
           </h2>
           <button
             v-if="ability.write && !addingSchedule"
+            ref="addButton"
             type="button"
             class="secondary inline"
             :disabled="offline"
@@ -387,8 +396,8 @@ async function removeQuote(quoteId: string): Promise<void> {
           :consult-id="current.id"
           :members="consults.members"
           :default-crew="defaultCrew"
-          @saved="scheduleChanged(UI.schedule.saved)"
-          @cancel="addingSchedule = false"
+          @saved="added"
+          @cancel="closeAdd"
         />
         <p
           v-if="!schedules.loading && !schedules.loadError && consultSchedules.length === 0 && !addingSchedule"
@@ -593,8 +602,9 @@ async function removeQuote(quoteId: string): Promise<void> {
   white-space: nowrap;
 }
 
+/* 알림 영역은 감추지 않는다(display:none이면 나중에 넣은 글을 읽어 주지 않는다) */
 .notice:empty {
-  display: none;
+  margin: 0;
 }
 
 h1 {

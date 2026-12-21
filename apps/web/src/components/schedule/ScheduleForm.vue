@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, onMounted, ref, useId, watch } from 'vue'
 import { offline } from '../../lib/connection'
 import { busyText, today, type Schedule, type ScheduleKind } from '../../lib/schedule'
-import { UI } from '../../messages'
+import { ERROR_MESSAGES, UI } from '../../messages'
 import type { Member } from '../../stores/consults'
 import { useSchedules } from '../../stores/schedules'
 import { useSession } from '../../stores/session'
@@ -32,16 +32,17 @@ const overlaps = ref<string[]>([])
 
 const canAssign = computed(() => props.schedule?.canAssign ?? session.membership?.can.crew === true)
 
-function fill(): void {
-  const s = props.schedule
-  kind.value = s?.kind ?? 'measure'
-  date.value = s?.onDate ?? today()
-  time.value = s?.atTime ?? ''
-  memo.value = s?.memo ?? ''
-  crew.value = s !== undefined ? s.crew.map((c) => c.userId) : [...(props.defaultCrew ?? [])]
-}
-// 다른 사람이 고쳐 새 버전이 오면 그 값을 다시 채운다(모르고 덮어쓰지 않게)
-watch(() => props.schedule?.version, fill, { immediate: true })
+// 연 때의 값과 버전으로만 저장한다. 그사이 다른 사람이 고쳤으면 충돌로 남고, 입력한 값은 지우지 않는다(상담 편집과 같은 방식).
+const base = props.schedule?.version ?? null
+const s = props.schedule
+kind.value = s?.kind ?? 'measure'
+date.value = s?.onDate ?? today()
+time.value = s?.atTime ?? ''
+memo.value = s?.memo ?? ''
+crew.value = s !== undefined ? s.crew.map((c) => c.userId) : [...(props.defaultCrew ?? [])]
+
+const first = ref<HTMLSelectElement | null>(null)
+onMounted(() => first.value?.focus())
 // 미리 고른 담당자(상담 담당자)는 실측에만 해당한다. 손댄 선택은 바꾸지 않는다.
 watch(kind, (k) => {
   if (props.schedule !== undefined) return
@@ -76,7 +77,7 @@ async function save(): Promise<void> {
   if (saving.value || date.value === '') return
   saving.value = true
   error.value = ''
-  const ok = await store.save(props.schedule?.id ?? null, props.schedule?.version ?? null, {
+  const ok = await store.save(props.schedule?.id ?? null, base, {
     consultId: props.consultId,
     kind: kind.value,
     onDate: date.value,
@@ -86,7 +87,7 @@ async function save(): Promise<void> {
   })
   saving.value = false
   if (ok) emit('saved')
-  else error.value = store.error
+  else error.value = store.error === ERROR_MESSAGES.conflict ? UI.schedule.conflict : store.error
 }
 </script>
 
@@ -101,6 +102,7 @@ async function save(): Promise<void> {
         <label :for="`${id}-kind`">{{ UI.schedule.fields.kind }}</label>
         <select
           :id="`${id}-kind`"
+          ref="first"
           v-model="kind"
           :disabled="saving"
         >

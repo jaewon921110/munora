@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { offline } from '../../lib/connection'
 import { dayHeading, type Schedule } from '../../lib/schedule'
@@ -57,8 +57,14 @@ const finish = () =>
   )
 const undo = () => act(UI.schedule.confirmUndo, () => store.undone(props.schedule), UI.schedule.undone)
 
-function saved(): void {
+const editButton = ref<HTMLButtonElement | null>(null)
+// 폼을 닫으면 연 단추로 포커스를 돌려준다
+function close(): void {
   editing.value = false
+  void nextTick(() => editButton.value?.focus())
+}
+function saved(): void {
+  close()
   emit('changed', UI.schedule.saved)
 }
 </script>
@@ -137,7 +143,7 @@ function saved(): void {
       :schedule="schedule"
       :members="members"
       @saved="saved"
-      @cancel="editing = false"
+      @cancel="close"
     />
     <div
       v-else-if="schedule.canEdit || schedule.canDone || schedule.canUndo"
@@ -154,6 +160,7 @@ function saved(): void {
       </button>
       <button
         v-if="schedule.canEdit"
+        ref="editButton"
         type="button"
         class="secondary"
         :disabled="working || offline"

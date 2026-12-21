@@ -295,8 +295,9 @@ h1 {
   color: #4a5568;
 }
 
+/* 알림 영역은 감추지 않는다(display:none이면 나중에 넣은 글을 읽어 주지 않는다) */
 .notice:empty {
-  display: none;
+  margin: 0;
 }
 
 .alert-box {

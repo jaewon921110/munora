@@ -35,9 +35,11 @@ begin
     where c.tenant_id = v_tenant and c.id = v_consult
       and private.consult_access(auth.uid(), c.tenant_id, c.created_by, c.assignee_id, true)
   ) then
+    -- for share: 완료 처리(상담 for update)가 끝나기를 기다린 뒤 새 상태를 읽는다
     select c.status, c.deleted_at into v_status, v_deleted
     from public.consults c
-    where c.tenant_id = v_tenant and c.id = v_consult;
+    where c.tenant_id = v_tenant and c.id = v_consult
+    for share;
     -- 상담을 못 찾으면 통과시킨다(외래키가 거부한다)
     if v_status = 'closed' or v_deleted is not null then
       raise exception 'consult_closed';
@@ -84,7 +86,8 @@ begin
 
   select c.status, c.deleted_at into v_cstatus, v_deleted
   from public.consults c
-  where c.tenant_id = new.tenant_id and c.id = v_consult;
+  where c.tenant_id = new.tenant_id and c.id = v_consult
+  for share;
   if v_cstatus = 'closed' or v_deleted is not null then
     raise exception 'consult_closed';
   end if;

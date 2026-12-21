@@ -352,9 +352,11 @@ function onSheetClose(): void {
 }
 
 // 충돌 뒤 고르기. 되돌릴 수 없는 쪽은 먼저 묻는다.
-const conflictText = computed(() =>
-  store.conflictKind === 'locked' ? UI.offline.locked : store.error || ERROR_MESSAGES.conflict,
-)
+const conflictText = computed(() => {
+  if (store.conflictKind !== 'locked') return store.error || ERROR_MESSAGES.conflict
+  const status = store.consult?.status
+  return status === 'done' || status === 'closed' ? UI.offline.consultShut : UI.offline.locked
+})
 async function keepMine(): Promise<void> {
   if (window.confirm(UI.offline.confirmKeepMine)) await store.resolveMine()
 }
