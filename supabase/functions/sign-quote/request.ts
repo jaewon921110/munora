@@ -18,6 +18,7 @@ export type SignErrorCode =
   | 'not_found'
   | 'conflict'
   | 'consult_closed'
+  | 'consult_done'
   | 'amount_mismatch'
   | 'expired'
   | 'method_not_allowed'
