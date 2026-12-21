@@ -1,6 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { parsePriceList, type PriceList, type QuoteInput } from '@munora/pricing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { offline, resetConnection } from '../lib/connection'
+import { memoryBackend, type Draft } from '../lib/draftBackend'
 import { ERROR_MESSAGES } from '../messages'
 
 interface Op {
@@ -34,6 +36,9 @@ vi.mock('../lib/supabase', () => ({
   supabase: { auth: {}, rpc: h.rpc, from: h.from },
 }))
 
+import { useConsults } from './consults'
+import { useDrafts } from './drafts'
+import { useOfflineCache } from './offlineCache'
 import { useQuoteEditor } from './quoteEditor'
 import { useSession, type SessionMembership } from './session'
 
@@ -148,7 +153,7 @@ function builder(table: string) {
       call.ops.push({ name, args })
       return chain
     }
-  for (const name of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'order', 'range']) chain[name] = step(name)
+  for (const name of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'order', 'range', 'abortSignal']) chain[name] = step(name)
   const run = (): Promise<Result> => Promise.resolve(h.respond(call))
   chain.maybeSingle = () => {
     call.ops.push({ name: 'maybeSingle', args: [] })
@@ -805,5 +810,642 @@ describe('useQuoteEditor 자동 저장', () => {
     expect(await store.reprice()).toEqual([0])
     expect(store.state).not.toBe('conflict')
     expect(store.quote?.priceListVersionId).toBe('v2')
+  })
+})
+
+describe('초안', () => {
+  const NET = { message: 'TypeError: Failed to fetch' }
+  let online: { respond: typeof h.respond; rpc: typeof h.rpcRespond }
+
+  beforeEach(() => {
+    resetConnection()
+    online = { respond: h.respond, rpc: h.rpcRespond }
+  })
+
+  function goOffline() {
+    h.respond = () => ({ data: null, error: NET })
+    h.rpcRespond = () => ({ data: null, error: NET })
+  }
+  function goOnline() {
+    h.respond = online.respond
+    h.rpcRespond = online.rpc
+  }
+  const drafts = () => useDrafts().refresh('u1', 't1')
+
+  // 새 pinia에서 같은 기기 저장소를 쓰는 편집기를 연다(새로 고침한 것과 같다)
+  async function openWithDrafts(over: Partial<SessionMembership> = {}, backend = memoryBackend()) {
+    const open = async () => {
+      signIn(over)
+      useDrafts().use(backend)
+      const store = useQuoteEditor()
+      await store.load('q1')
+      return store
+    }
+    const store = await open()
+    const reopen = async () => {
+      setActivePinia(createPinia())
+      return open()
+    }
+    return { store, backend, reopen }
+  }
+
+  // 끊긴 채 3으로 고친 뒤, 서버는 version 5 · 할인 9로 바뀌어 있다
+  async function conflictSetup() {
+    const { store, reopen } = await openWithDrafts()
+    goOffline()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await store.flush()
+    goOnline()
+    dbVersion = 5
+    dbInput = { ...dbInput, discountPct: 9 }
+    return reopen()
+  }
+
+  it('change는 서버 저장 전에 초안을 남긴다', async () => {
+    const { store } = await openWithDrafts()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await settle()
+    expect((await drafts())[0]).toMatchObject({ head: { id: 'q1', version: 1 }, input: { discountPct: 3 } })
+    expect(updates('quotes')).toHaveLength(0)
+    expect(store.draftSafe).toBe(true)
+  })
+
+  it('저장이 끝나면 초안을 지운다', async () => {
+    const { store } = await openWithDrafts()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    expect(await store.flush()).toBe(true)
+    expect(await drafts()).toEqual([])
+  })
+
+  it('끊긴 저장은 초안에 남고 오프라인이 된다', async () => {
+    const { store } = await openWithDrafts()
+    goOffline()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    expect(await store.flush()).toBe(false)
+    expect(store.state).toBe('error')
+    expect(offline.value).toBe(true)
+    expect(await drafts()).toHaveLength(1)
+  })
+
+  it('다시 열면 같은 version의 초안을 올린다', async () => {
+    const { store, reopen } = await openWithDrafts()
+    goOffline()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await store.flush()
+    goOnline()
+    const again = await reopen()
+    expect(again.input.discountPct).toBe(3)
+    await vi.advanceTimersByTimeAsync(1000)
+    await settle()
+    expect(payloadOf(updates('quotes').at(-1) as Call).input).toMatchObject({ discountPct: 3 })
+    expect(await drafts()).toEqual([])
+  })
+
+  it('서버가 바뀌었으면 덮어쓰지 않고 충돌로 내 값을 보인다', async () => {
+    const again = await conflictSetup()
+    expect(again.state).toBe('conflict')
+    expect(again.conflictKind).toBe('conflict')
+    expect(again.input.discountPct).toBe(3)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(updates('quotes').filter((c) => eqOf(c, 'version') === 5)).toHaveLength(0)
+  })
+
+  it('resolveMine은 최신 version 위에 내 값을 쓴다', async () => {
+    const again = await conflictSetup()
+    h.calls.length = 0
+    expect(await again.resolveMine()).toBe(true)
+    expect(eqOf(updates('quotes')[0], 'version')).toBe(5)
+    expect(payloadOf(updates('quotes')[0]).input).toMatchObject({ discountPct: 3 })
+    expect(await drafts()).toEqual([])
+  })
+
+  it('resolveTheirs는 초안을 버리고 서버 값을 보인다', async () => {
+    const again = await conflictSetup()
+    await again.resolveTheirs()
+    expect(again.input.discountPct).toBe(9)
+    expect(again.state).toBe('saved')
+    expect(await drafts()).toEqual([])
+  })
+
+  it('서버 가격표가 다르면 서버 값을 보이고 내 것으로 덮어쓰기는 없다', async () => {
+    const { store, reopen } = await openWithDrafts()
+    goOffline()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await store.flush()
+    goOnline()
+    dbVersion = 2
+    dbPriceList = 'v2'
+    const again = await reopen()
+    expect(again.state).toBe('conflict')
+    expect(again.canKeepMine).toBe(false)
+    expect(again.input.discountPct).toBe(0)
+    expect(await drafts()).toHaveLength(1)
+  })
+
+  it('다른 탭이 초안을 먼저 썼으면 충돌', async () => {
+    const { store, backend } = await openWithDrafts()
+    goOffline()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await settle()
+    await backend.update('u1:q1', (p) => ({ ...(p as Draft), rev: (p as Draft).rev + 1 }))
+    store.change((i) => {
+      i.discountPct = 4
+    })
+    await settle()
+    expect(store.state).toBe('conflict')
+  })
+
+  it('다른 기기가 원가만 바꿨으면 덮어쓰지 않고 충돌', async () => {
+    dbCosts = [1000]
+    const { store } = await openWithDrafts()
+    dbCosts = [5000]
+    store.change((_i, c) => {
+      c[0] = 7000
+    })
+    expect(await store.flush()).toBe(false)
+    expect(store.state).toBe('conflict')
+    expect(updates('quote_costs')).toHaveLength(0)
+  })
+
+  it('원가 권한이 없으면 초안에 원가를 넣지 않는다', async () => {
+    const { store } = await openWithDrafts({ can: { ...ALL, cost: false } as SessionMembership['can'] })
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await settle()
+    expect((await drafts())[0].costs).toEqual([])
+  })
+})
+describe('오프라인 사본', () => {
+  const NET = { message: 'TypeError: Failed to fetch' }
+
+  beforeEach(() => {
+    resetConnection()
+    // 상담 c1의 견적안 두 건(목록 읽기)
+    const rows = () =>
+      ['q1', 'q2'].map((id) => ({ ...quoteRow(id), created_at: '2026-12-01T00:00:00Z', quote_approvals: [] }))
+    h.respond = (call) => {
+      if (call.table === 'quotes' && !has(call, 'maybeSingle') && !has(call, 'update')) return { data: rows(), error: null }
+      if (call.table === 'quote_costs' && has(call, 'in')) return { data: [], error: null }
+      return defaultRespond(call)
+    }
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  function goOffline() {
+    h.respond = () => ({ data: null, error: NET })
+    h.rpcRespond = () => ({ data: null, error: NET })
+  }
+
+  async function openCached(over: Partial<SessionMembership> = {}) {
+    signIn(over)
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    await useOfflineCache().prefetch('c1')
+    await settle()
+    return store
+  }
+
+  it('미리 읽은 뒤 끊겨도 다른 견적안을 연다', async () => {
+    const store = await openCached()
+    goOffline()
+    await store.load('q2')
+    expect(store.quote).toMatchObject({ id: 'q2', version: 1 })
+    expect(store.error).toBe('')
+  })
+
+  it('고친 값은 견적안을 오가도 남는다', async () => {
+    const store = await openCached()
+    goOffline()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await store.load('q2')
+    await store.load('q1')
+    expect(store.input.discountPct).toBe(3)
+    expect(store.state).not.toBe('conflict')
+  })
+
+  it('저장이 끝난 값은 끊긴 뒤에도 그대로다', async () => {
+    const store = await openCached()
+    store.change((i) => {
+      i.discountPct = 4
+    })
+    expect(await store.flush()).toBe(true)
+    goOffline()
+    await store.load('q2')
+    await store.load('q1')
+    expect(store.input.discountPct).toBe(4)
+    expect(store.quote?.version).toBe(2)
+    expect(store.state).toBe('saved')
+  })
+
+  it('navigator가 오프라인이면 서버를 부르지 않는다', async () => {
+    const store = await openCached()
+    vi.stubGlobal('navigator', { onLine: false })
+    h.calls.length = 0
+    h.rpc.mockClear()
+    await store.load('q2')
+    expect(h.calls).toHaveLength(0)
+    expect(h.rpc).not.toHaveBeenCalled()
+    expect(store.quote?.id).toBe('q2')
+  })
+
+  it('응답이 없으면 8초 뒤 사본으로 연다', async () => {
+    const store = await openCached()
+    h.respond = () => new Promise<Result>(() => {})
+    const p = store.load('q2')
+    await vi.advanceTimersByTimeAsync(8000)
+    await p
+    expect(store.quote?.id).toBe('q2')
+    expect(offline.value).toBe(true)
+  })
+
+  it('네트워크 오류가 아니면 사본을 쓰지 않는다', async () => {
+    const store = await openCached()
+    h.respond = () => ({ data: null, error: { code: '42501' } })
+    await store.load('q2')
+    expect(store.quote).toBeNull()
+  })
+
+  it('원가 권한이 없으면 원가를 읽지 않는다', async () => {
+    signIn({ can: { ...ALL, cost: false } as SessionMembership['can'] })
+    await useOfflineCache().prefetch('c1')
+    expect(h.calls.filter((c) => c.table === 'quote_costs')).toHaveLength(0)
+  })
+
+  it('끊겨도 상담 화면을 사본으로 열고, 올리지 못한 값으로 합계를 낸다', async () => {
+    const store = await openCached()
+    const consults = useConsults()
+    goOffline()
+    await consults.open('c1')
+    const before = consults.quotes[0].total
+    store.change((i) => {
+      i.discountPct = 10
+    })
+    await store.flush()
+    await consults.open('c1')
+    expect(consults.current?.customerName).toBe('홍길동')
+    expect(consults.quotes.map((q) => q.id)).toEqual(['q1', 'q2'])
+    expect(before).not.toBeNull()
+    expect(consults.quotes[0].total).toBeLessThan(before as number)
+    expect(consults.error).toBe('')
+  })
+
+  it('사용자가 바뀌면 사본을 비운다', async () => {
+    const session = signIn()
+    const cache = useOfflineCache()
+    await cache.prefetch('c1')
+    expect(cache.quote('q1')).not.toBeNull()
+    session.user = { id: 'u2', email: 'u2@example.com' }
+    expect(cache.quote('q1')).toBeNull()
+    expect(cache.consult('c1')).toBeNull()
+  })
+})
+describe('올리기', () => {
+  const NET = { message: 'TypeError: Failed to fetch' }
+  let online: { respond: typeof h.respond; rpc: typeof h.rpcRespond }
+  // 서버에서 견적이 지워진 경우를 흉내 낸다
+  let gone = false
+
+  beforeEach(() => {
+    resetConnection()
+    gone = false
+    const rows = () =>
+      ['q1', 'q2'].map((id) => ({ ...quoteRow(id), created_at: '2026-12-01T00:00:00Z', quote_approvals: [] }))
+    h.respond = (call) => {
+      if (call.table === 'quotes' && !has(call, 'maybeSingle') && !has(call, 'update')) return { data: rows(), error: null }
+      if (call.table === 'quote_costs' && has(call, 'in')) return { data: [], error: null }
+      if (gone && call.table === 'quotes' && has(call, 'maybeSingle')) return { data: null, error: null }
+      return defaultRespond(call)
+    }
+    online = { respond: h.respond, rpc: h.rpcRespond }
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  function goOffline() {
+    h.respond = () => ({ data: null, error: NET })
+    h.rpcRespond = () => ({ data: null, error: NET })
+  }
+  const drafts = () => useDrafts().refresh('u1', 't1')
+
+  // q1을 끊긴 채 고치고 q2로 옮긴 뒤 다시 연결된 상태
+  async function leftBehind(
+    edit: (i: QuoteInput, c: Costs) => void = (i) => {
+      i.discountPct = 3
+    },
+  ) {
+    signIn()
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    await useOfflineCache().prefetch('c1')
+    goOffline()
+    store.change(edit)
+    await store.load('q2')
+    await settle()
+    h.respond = online.respond
+    h.rpcRespond = online.rpc
+    h.calls.length = 0
+    return store
+  }
+
+  it('화면에 없는 견적의 초안을 올린다', async () => {
+    const store = await leftBehind()
+    await store.syncDrafts()
+    expect(eqOf(updates('quotes')[0], 'id')).toBe('q1')
+    expect(await drafts()).toEqual([])
+    expect(offline.value).toBe(false)
+  })
+
+  it('동시에 두 번 불러도 한 번만 쓴다', async () => {
+    const store = await leftBehind()
+    await Promise.all([store.syncDrafts(), store.syncDrafts()])
+    expect(updates('quotes')).toHaveLength(1)
+  })
+
+  it('올리는 중에 그 견적을 열어도 충돌이 아니다', async () => {
+    const store = await leftBehind()
+    await Promise.all([store.syncDrafts(), store.load('q1')])
+    await vi.advanceTimersByTimeAsync(1000)
+    await settle()
+    expect(store.state).toBe('saved')
+    expect(await drafts()).toEqual([])
+  })
+
+  it('원가만 고쳤어도 서버 입력이 바뀌었으면 쓰지 않는다', async () => {
+    const store = await leftBehind((_i, c) => {
+      c[0] = 7000
+    })
+    dbVersion = 4
+    dbInput = { ...dbInput, discountPct: 9 }
+    await store.syncDrafts()
+    expect(updates('quotes')).toHaveLength(0)
+    expect(updates('quote_costs')).toHaveLength(0)
+    expect((await drafts())[0].blocked).toBe('conflict')
+  })
+
+  it('서명된 견적은 locked', async () => {
+    const store = await leftBehind()
+    dbStatus = 'signed'
+    await store.syncDrafts()
+    expect((await drafts())[0].blocked).toBe('locked')
+    expect(updates('quotes')).toHaveLength(0)
+  })
+
+  it('없어진 견적은 deleted이고 버릴 수 있다', async () => {
+    const store = await leftBehind()
+    gone = true
+    await store.syncDrafts()
+    expect((await drafts())[0].blocked).toBe('deleted')
+    expect(updates('quotes')).toHaveLength(0)
+    await store.discardDraft('q1')
+    expect(await drafts()).toEqual([])
+  })
+
+  it('응답을 잃었어도 서버에 내 값이 있으면 초안을 지운다', async () => {
+    const store = await leftBehind()
+    dbVersion = 2
+    dbInput = { ...dbInput, discountPct: 3 }
+    await store.syncDrafts()
+    expect(await drafts()).toEqual([])
+  })
+
+  it('사용자가 바뀌면 이전 사용자의 초안을 올리지 않는다', async () => {
+    const store = await leftBehind()
+    const p = store.syncDrafts()
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    await p
+    expect(updates('quotes')).toHaveLength(0)
+  })
+
+  it('다른 탭이 열고 있는 견적은 올리지 않는다', async () => {
+    const store = await leftBehind()
+    vi.stubGlobal('navigator', {
+      onLine: true,
+      locks: { request: (_n: string, _o: unknown, cb: (lock: null) => unknown) => Promise.resolve(cb(null)) },
+    })
+    await store.syncDrafts()
+    expect(updates('quotes')).toHaveLength(0)
+    expect(await drafts()).toHaveLength(1)
+  })
+
+  it('원가 권한이 없어지면 남은 초안의 원가를 지운다', async () => {
+    const store = await leftBehind((_i, c) => {
+      c[0] = 7000
+    })
+    dbStatus = 'signed'
+    useSession().membership = membership({ can: { ...ALL, cost: false } as SessionMembership['can'] })
+    await store.syncDrafts()
+    expect((await drafts())[0]).toMatchObject({ costs: [], savedCosts: [] })
+  })
+
+  it('로그아웃: 못 올린 초안은 확인한 뒤에만 지운다', async () => {
+    const store = await leftBehind()
+    goOffline()
+    const ask = vi.fn(() => false)
+    expect(await store.prepareSignOut(ask)).toBe(false)
+    expect(ask).toHaveBeenCalledWith(1)
+    expect(await drafts()).toHaveLength(1)
+    expect(await store.prepareSignOut(() => true)).toBe(true)
+    expect(await drafts()).toEqual([])
+  })
+
+  it('로그아웃: 올릴 수 있으면 묻지 않고 올린 뒤 끝낸다', async () => {
+    const store = await leftBehind()
+    const ask = vi.fn(() => false)
+    expect(await store.prepareSignOut(ask)).toBe(true)
+    expect(ask).not.toHaveBeenCalled()
+    expect(updates('quotes')).toHaveLength(1)
+  })
+})
+describe('초안의 사용자 격리', () => {
+  beforeEach(() => resetConnection())
+
+  async function openOne() {
+    signIn()
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    return store
+  }
+
+  it('저장 응답을 기다리는 동안 사용자가 바뀌면 새 사용자 이름으로 초안을 쓰지 않는다', async () => {
+    const store = await openOne()
+    let release!: (r: Result) => void
+    h.respond = (call) =>
+      call.table === 'quotes' && has(call, 'update') ? new Promise<Result>((r) => (release = r)) : defaultRespond(call)
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    const first = store.flush()
+    await settle()
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    release({ data: [{ version: 2 }], error: null })
+    await first
+    await settle()
+    expect(await useDrafts().refresh('u2', 't1')).toEqual([])
+  })
+
+  it('사용자가 바뀌면 이전 사용자의 초안 목록이 남지 않는다', async () => {
+    const store = await openOne()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await settle()
+    expect(useDrafts().list).toHaveLength(1)
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    expect(useDrafts().list).toEqual([])
+    await settle()
+    expect(useDrafts().list).toEqual([])
+  })
+
+  it('전환 직전에 시작한 초안 쓰기가 늦게 끝나도 목록을 되살리지 않는다', async () => {
+    const store = await openOne()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    await settle()
+    expect(useDrafts().list).toEqual([])
+    expect(await useDrafts().refresh('u1', 't1')).toHaveLength(1)
+  })
+})
+describe('최종 리뷰에서 나온 것', () => {
+  let online: typeof h.respond
+  beforeEach(() => {
+    resetConnection()
+    online = h.respond = (call) => {
+      if (call.table === 'quotes' && !has(call, 'maybeSingle') && !has(call, 'update')) return { data: [], error: null }
+      if (call.table === 'quote_costs' && has(call, 'in')) return { data: [], error: null }
+      return defaultRespond(call)
+    }
+  })
+
+  const drafts = () => useDrafts().refresh('u1', 't1')
+  const fail = () => ({ data: null, error: { message: 'TypeError: Failed to fetch' } })
+  const hang = () => new Promise<Result>(() => {})
+
+  // q1을 끊긴 채 고치고 q2로 옮긴 뒤 다시 연결된 상태
+  async function leftBehind(edit: (i: QuoteInput, c: Costs) => void) {
+    dbCosts = [1000]
+    signIn()
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    await useOfflineCache().prefetch('c1')
+    h.respond = fail
+    store.change(edit)
+    await settle()
+    await store.load('q2').catch(() => {})
+    await settle()
+    h.respond = online
+    h.calls.length = 0
+    return store
+  }
+
+  const moreCustom = (i: QuoteInput) => {
+    i.custom[0].qty = 3
+  }
+
+  it('직접 입력을 고친 초안도 다른 기기가 바꾼 원가를 덮지 않는다', async () => {
+    const store = await leftBehind(moreCustom)
+    dbCosts = [5000]
+    await store.syncDrafts()
+    await settle()
+    expect(updates('quotes')).toHaveLength(0)
+    expect(updates('quote_costs')).toHaveLength(0)
+    expect((await drafts())[0].blocked).toBe('conflict')
+  })
+
+  it('직접 입력을 올린 응답을 잃었어도(원가 행은 DB가 지움) 가짜 충돌이 아니다', async () => {
+    const store = await leftBehind(moreCustom)
+    dbVersion = 2
+    dbInput = { ...dbInput, custom: [{ name: '보강', qty: 3, price: 15_000 }] }
+    dbCosts = null
+    await store.syncDrafts()
+    expect(payloadOf(updates('quote_costs')[0])).toEqual({ custom: [1000] })
+    expect(await drafts()).toEqual([])
+  })
+
+  it('올리기 요청이 매달려도 8초 뒤 풀리고 다음에 다시 올린다', async () => {
+    const store = await leftBehind((i) => {
+      i.discountPct = 3
+    })
+    h.respond = (call) => (call.table === 'quotes' && has(call, 'maybeSingle') ? hang() : online(call))
+    const first = store.syncDrafts()
+    await vi.advanceTimersByTimeAsync(8000)
+    await first
+    h.respond = online
+    await store.syncDrafts()
+    expect(await drafts()).toEqual([])
+  })
+
+  it('저장 요청이 매달려도 8초 뒤 오류로 남고 다음 저장이 간다', async () => {
+    signIn()
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    h.respond = (call) => (call.table === 'quotes' && has(call, 'update') ? hang() : online(call))
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    const first = store.flush()
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(await first).toBe(false)
+    expect(store.state).toBe('error')
+    h.respond = online
+    expect(await store.flush()).toBe(true)
+  })
+
+  it('8초에 끊은 원가 쓰기는 요청까지 취소한다(늦게 도착해 새 값을 덮지 않게)', async () => {
+    signIn()
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    h.respond = (call) => (call.table === 'quote_costs' && has(call, 'update') ? hang() : online(call))
+    store.change((_i, c) => {
+      c[0] = 5000
+    })
+    const first = store.flush()
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(await first).toBe(false)
+    const signal = updates('quote_costs')[0].ops.find((o) => o.name === 'abortSignal')?.args[0] as AbortSignal | undefined
+    expect(signal?.aborted).toBe(true)
+  })
+
+  it('저장을 기다리는 사이 사용자가 바뀌면 올리기가 이전 사용자의 초안 목록을 부르지 않는다', async () => {
+    signIn()
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    let release!: (r: Result) => void
+    h.respond = (call) =>
+      call.table === 'quotes' && has(call, 'update') ? new Promise<Result>((r) => (release = r)) : online(call)
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    const job = store.syncDrafts()
+    await settle()
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    release({ data: [{ version: 2 }], error: null })
+    await job
+    await settle()
+    expect(useDrafts().list).toEqual([])
   })
 })

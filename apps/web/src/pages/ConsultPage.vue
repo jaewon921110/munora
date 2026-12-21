@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import ConsultForm from '../components/consult/ConsultForm.vue'
 import PhotoSection from '../components/consult/PhotoSection.vue'
+import { offline } from '../lib/connection'
 import { consultAbility } from '../lib/consultAbility'
 import { ERROR_MESSAGES, UI } from '../messages'
 import {
@@ -16,12 +17,27 @@ import {
   useConsults,
   type ConsultFields,
 } from '../stores/consults'
+import { useDrafts } from '../stores/drafts'
+import { useQuoteEditor } from '../stores/quoteEditor'
 import { useSession } from '../stores/session'
 
 const route = useRoute()
 const router = useRouter()
 const consults = useConsults()
 const session = useSession()
+const drafts = useDrafts()
+const editor = useQuoteEditor()
+
+// 이 기기에만 있는 견적 수정
+const unsent = computed(() => new Set(drafts.list.map((d) => d.head.id)))
+// 서버 목록에서 사라진 견적에 남은 초안. 올릴 곳이 없으므로 여기서 버린다.
+const orphaned = computed(() =>
+  offline.value || consults.loading
+    ? []
+    : drafts.list.filter(
+        (d) => d.blocked !== null && d.head.consultId === consults.current?.id && !consults.quotes.some((q) => q.id === d.head.id),
+      ),
+)
 
 const current = computed(() => consults.current)
 const editing = ref(false)
@@ -157,6 +173,10 @@ async function requote(quoteId: string): Promise<void> {
   })
 }
 
+async function discardDraft(quoteId: string): Promise<void> {
+  if (window.confirm(UI.offline.confirmDiscard)) await editor.discardDraft(quoteId)
+}
+
 async function removeQuote(quoteId: string): Promise<void> {
   if (busy.value || !window.confirm(UI.consult.confirmDeleteQuote)) return
   await once(async () => {
@@ -180,6 +200,12 @@ async function removeQuote(quoteId: string): Promise<void> {
       class="notice"
     >
       {{ UI.consult.suspended }}
+    </p>
+    <p
+      v-if="offline"
+      class="notice"
+    >
+      {{ UI.offline.needConnection }}
     </p>
     <p
       v-if="consults.loading"
@@ -221,7 +247,7 @@ async function removeQuote(quoteId: string): Promise<void> {
             v-if="!editing && ability.write"
             type="button"
             class="secondary inline"
-            :disabled="busy"
+            :disabled="busy || offline"
             @click="startEdit"
           >
             {{ UI.consult.edit }}
@@ -263,7 +289,7 @@ async function removeQuote(quoteId: string): Promise<void> {
             <button
               type="submit"
               class="primary"
-              :disabled="busy || !draftValid"
+              :disabled="busy || offline || !draftValid"
               :aria-busy="busy"
             >
               {{ busy ? UI.consult.saving : UI.consult.save }}
@@ -292,7 +318,7 @@ async function removeQuote(quoteId: string): Promise<void> {
             v-if="ability.newQuote"
             type="button"
             class="primary inline"
-            :disabled="busy"
+            :disabled="busy || offline"
             @click="newQuote"
           >
             {{ UI.consult.newQuote }}
@@ -327,7 +353,9 @@ async function removeQuote(quoteId: string): Promise<void> {
                 {{ q.quoteNo }}
               </RouterLink>
               <p class="row-sub">
-                {{ quoteStatusLabel(q) }}
+                {{ quoteStatusLabel(q) }}<template v-if="unsent.has(q.id)">
+                  · {{ UI.offline.notUploaded }}
+                </template>
               </p>
               <p
                 v-if="q.note"
@@ -345,7 +373,7 @@ async function removeQuote(quoteId: string): Promise<void> {
                 v-if="q.status === 'draft' || q.status === 'revision_requested'"
                 type="button"
                 class="secondary inline"
-                :disabled="busy"
+                :disabled="busy || offline"
                 @click="removeQuote(q.id)"
               >
                 {{ UI.consult.deleteQuote }}
@@ -354,12 +382,38 @@ async function removeQuote(quoteId: string): Promise<void> {
                 v-if="q.status === 'signed'"
                 type="button"
                 class="secondary inline"
-                :disabled="busy"
+                :disabled="busy || offline"
                 @click="requote(q.id)"
               >
                 {{ UI.consult.requote }}
               </button>
             </div>
+          </li>
+        </ul>
+        <ul
+          v-if="orphaned.length > 0"
+          class="list"
+        >
+          <li
+            v-for="d in orphaned"
+            :key="d.head.id"
+            class="row"
+          >
+            <div class="row-main">
+              <p class="row-title">
+                {{ d.head.quoteNo }}
+              </p>
+              <p class="row-sub">
+                {{ UI.offline.deleted }}
+              </p>
+            </div>
+            <button
+              type="button"
+              class="secondary inline"
+              @click="discardDraft(d.head.id)"
+            >
+              {{ UI.offline.discard }}
+            </button>
           </li>
         </ul>
       </section>
@@ -380,7 +434,7 @@ async function removeQuote(quoteId: string): Promise<void> {
           v-if="ability.close"
           type="button"
           class="secondary inline"
-          :disabled="busy"
+          :disabled="busy || offline"
           @click="changeStatus('close', UI.consult.confirmClose)"
         >
           {{ UI.consult.close }}
@@ -389,7 +443,7 @@ async function removeQuote(quoteId: string): Promise<void> {
           v-if="ability.reopen"
           type="button"
           class="secondary inline"
-          :disabled="busy"
+          :disabled="busy || offline"
           @click="changeStatus('reopen', UI.consult.confirmReopen)"
         >
           {{ UI.consult.reopen }}
@@ -398,7 +452,7 @@ async function removeQuote(quoteId: string): Promise<void> {
           v-if="ability.remove"
           type="button"
           class="secondary inline danger"
-          :disabled="busy"
+          :disabled="busy || offline"
           @click="changeStatus('delete', UI.consult.confirmRemove)"
         >
           {{ UI.consult.remove }}

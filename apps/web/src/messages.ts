@@ -527,6 +527,22 @@ export const UI = {
       revision: '수정 요청이 왔습니다. 수정 시작을 누르면 고칠 수 있습니다.',
     },
   },
+  // 끊긴 동안의 견적 초안
+  offline: {
+    savedOnDevice: '오프라인 · 이 기기에 저장됨',
+    pendingNotice: '아직 서버에 올라가지 않았습니다. 이 기기에는 저장되어 있어요. 연결이 없으면 다시 열 수 없습니다.',
+    unavailable: '이 브라우저에서는 오프라인 보관을 할 수 없습니다',
+    needConnection: '연결되면 할 수 있어요',
+    notUploaded: '올리지 못함',
+    keepMine: '내 것으로 덮어쓰기',
+    confirmKeepMine: '서버의 값을 내 값으로 덮어씁니다. 계속할까요?',
+    confirmTheirs: '이 기기에서 고친 내용을 버리고 서버 값을 불러옵니다. 계속할까요?',
+    locked: '서명·승인 중인 견적이라 올릴 수 없습니다.',
+    deleted: '삭제된 견적이라 올릴 수 없습니다.',
+    discard: '초안 버리기',
+    confirmDiscard: '올리지 못한 수정을 버립니다. 되돌릴 수 없습니다. 버릴까요?',
+    confirmLogout: (n: number) => `올리지 못한 견적 ${n}건이 이 기기에서 사라집니다. 로그아웃할까요?`,
+  },
   company: {
     heading: '업체 정보',
     // 입력 순서이자 칸 이름. 글자 수 상한은 DB 상한과 같다(global constraints)
