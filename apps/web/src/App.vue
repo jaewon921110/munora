@@ -41,7 +41,8 @@ async function retry(): Promise<void> {
     const res = await within(supabase.from('memberships').select('user_id').limit(1)).catch((error: unknown) => ({ error }))
     reportNetwork(isNetworkError(res.error) ? res.error : null)
   }
-  if (drafts.list.length > 0) await editor.syncDrafts()
+  // 초안을 못 쓰는 기기에서도 화면 견적의 저장 실패는 다시 보낸다
+  if (drafts.list.length > 0 || editor.state === 'error') await editor.syncDrafts()
 }
 const onOnline = () => void editor.syncDrafts()
 window.addEventListener('online', onOnline)

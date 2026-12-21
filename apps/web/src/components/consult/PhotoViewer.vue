@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { Photo } from '../../lib/photos'
+import { offline } from '../../lib/connection'
 import { dayTitle, photoErrorText, removesDayMemo, timeLabel } from '../../lib/photoView'
 import { UI } from '../../messages'
 import { useConsults } from '../../stores/consults'
@@ -212,10 +213,17 @@ async function remove(): Promise<void> {
         ref="compositeBtn"
         type="button"
         class="secondary big"
+        :disabled="offline"
         @click="openComposite"
       >
         {{ UI.composite.open }}
       </button>
+      <p
+        v-if="canCompose && offline"
+        class="field-hint"
+      >
+        {{ UI.offline.needConnection }}
+      </p>
       <div class="nav">
         <button
           type="button"
