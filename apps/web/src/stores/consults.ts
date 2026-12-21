@@ -19,7 +19,9 @@ export interface Consult {
   memo: string
   assigneeId: string | null
   createdBy: string
-  status: 'open' | 'signed' | 'closed'
+  status: 'open' | 'signed' | 'done' | 'closed'
+  // 시공 완료일(업체 달력). 완료한 적이 없으면 null
+  doneOn: string | null
   signedQuoteId: string | null
   version: number
   createdAt: string
@@ -61,13 +63,14 @@ export interface ConsultRow {
   created_by: string
   status: string
   signed_quote_id: string | null
+  done_on?: string | null
   version: number
   created_at: string
   updated_at: string
 }
 
 export const CONSULT_COLS =
-  'id, customer_name, customer_phone, site_address, memo, assignee_id, created_by, status, signed_quote_id, version, created_at, updated_at'
+  'id, customer_name, customer_phone, site_address, memo, assignee_id, created_by, status, done_on, signed_quote_id, version, created_at, updated_at'
 
 export function toConsult(row: ConsultRow): Consult {
   return {
@@ -79,6 +82,7 @@ export function toConsult(row: ConsultRow): Consult {
     assigneeId: row.assignee_id,
     createdBy: row.created_by,
     status: row.status as Consult['status'],
+    doneOn: row.done_on ?? null,
     signedQuoteId: row.signed_quote_id,
     version: row.version,
     createdAt: row.created_at,

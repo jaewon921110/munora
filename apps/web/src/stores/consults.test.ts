@@ -177,6 +177,7 @@ describe('상담 화면 보조 함수', () => {
   it('상담 상태 문구와 수정일(로컬 날짜)을 만든다', () => {
     expect(consultStatusLabel('signed')).toBe('서명 확정')
     expect(consultStatusLabel('closed')).toBe('종료')
+    expect(consultStatusLabel('done')).toBe('시공 완료')
     expect(dayLabel(new Date(2026, 11, 5, 12).toISOString())).toBe('2026.12.05')
   })
 })

@@ -329,6 +329,12 @@ async function removeQuote(quoteId: string): Promise<void> {
           >
             {{ UI.consult.newQuoteClosed }}
           </p>
+          <p
+            v-else-if="current.status === 'done'"
+            class="notice"
+          >
+            {{ UI.consult.newQuoteDone }}
+          </p>
         </div>
         <p
           v-if="consults.quotes.length === 0"

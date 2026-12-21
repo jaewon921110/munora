@@ -241,6 +241,11 @@ describe('createApproval', () => {
     expect(await createApproval(ARGS)).toEqual({ kind: 'amount', serverTotal: 1_234_000 })
   })
 
+  it('시공 완료 상담의 거부 코드를 그대로 돌려준다', async () => {
+    h.invoke.mockResolvedValueOnce({ data: null, error: httpError({ code: 'consult_done' }) })
+    expect(await createApproval(ARGS)).toEqual({ kind: 'error', code: 'consult_done' })
+  })
+
   it('그 밖의 오류는 코드를 돌려준다', async () => {
     h.invoke.mockResolvedValueOnce({ data: null, error: httpError({ code: 'consult_closed' }) })
     expect(await createApproval(ARGS)).toEqual({ kind: 'error', code: 'consult_closed' })

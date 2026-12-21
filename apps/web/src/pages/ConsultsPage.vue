@@ -22,6 +22,7 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: '', label: UI.consults.filters.all },
   { value: 'open', label: UI.consults.filters.open },
   { value: 'signed', label: UI.consults.filters.signed },
+  { value: 'done', label: UI.consults.filters.done },
   { value: 'closed', label: UI.consults.filters.closed },
 ]
 

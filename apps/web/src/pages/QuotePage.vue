@@ -83,6 +83,7 @@ const reason = computed(() => {
   if (q.status !== 'draft') return lockReason(q.status) ?? UI.quote.readonly.signed
   if (m.suspended) return UI.quote.readonly.suspended
   if (c.status === 'closed') return UI.quote.readonly.closed
+  if (c.status === 'done') return UI.quote.readonly.done
   return UI.quote.readonly.noPermission
 })
 
