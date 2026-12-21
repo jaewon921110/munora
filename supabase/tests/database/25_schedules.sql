@@ -24,7 +24,7 @@ insert into public.price_list_versions (tenant_id, seq, doc)
 values (current_setting('t.co')::uuid, 1, '{"products":[{"id":"p1","name":"삼연동","price":100000}]}');
 select set_config('t.pv', (select id::text from public.price_list_versions where tenant_id = current_setting('t.co')::uuid), true);
 
--- Z: c1의 서명 완료 상담(문 1종 2짝). X: c1의 서명 전 상담. K: c1의 종료 상담.
+-- Z: c1의 서명 완료 상담(문 1개). X: c1의 서명 전 상담. K: c1의 종료 상담.
 select set_config('t.z', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
 select set_config('t.x', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
 select set_config('t.k', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
@@ -33,7 +33,7 @@ where id = current_setting('t.z')::uuid;
 update public.consults set status = 'closed' where id = current_setting('t.k')::uuid;
 insert into public.quotes (tenant_id, consult_id, price_list_version_id, input, created_by)
 values (current_setting('t.co')::uuid, current_setting('t.z')::uuid, current_setting('t.pv')::uuid,
-        '{"doors":[{"label":"안방","productId":"p1","options":[],"context":{"widthMm":900,"heightMm":2100,"qty":2,"flags":{}}}],"areaId":null,"custom":[],"discountPct":0}',
+        '{"doors":[{"label":"안방","productId":"p1","options":[],"context":{"widthMm":900,"heightMm":2100,"qty":{"handle_leaves":1},"flags":[]}}],"areaId":null,"custom":[],"discountPct":0}',
         current_setting('t.c1')::uuid);
 select set_config('t.qz', (select id::text from public.quotes where consult_id = current_setting('t.z')::uuid), true);
 select tests.as_service();
@@ -105,9 +105,9 @@ select is(array(select k from jsonb_object_keys(current_setting('t.row')::jsonb)
                 'customerPhone','doneAt','doors','id','kind','memo','onDate','otherInstalls','siteAddress','version'],
           '원소의 키는 정해진 것뿐');
 select is(array(select k from jsonb_object_keys(current_setting('t.row')::jsonb -> 'doors' -> 0) k order by k collate "C"),
-          array['heightMm','label','product','qty','widthMm'], '문은 다섯 키뿐');
+          array['heightMm','label','product','widthMm'], '문은 네 키뿐');
 select is(current_setting('t.row')::jsonb -> 'doors' -> 0,
-          '{"label":"안방","product":"삼연동","widthMm":900,"heightMm":2100,"qty":2}'::jsonb, '문 내용');
+          '{"label":"안방","product":"삼연동","widthMm":900,"heightMm":2100}'::jsonb, '문 내용');
 select is(current_setting('t.row')::jsonb ->> 'customerPhone', '010-1111-2222', '현장 연락처');
 select is(current_setting('t.row')::jsonb ->> 'atTime', '14:00', '시간은 HH:MM');
 select is(current_setting('t.row')::jsonb -> 'crew' -> 0 ->> 'name', '최기사', '담당자 이름');

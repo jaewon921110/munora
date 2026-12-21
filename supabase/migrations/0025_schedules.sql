@@ -96,8 +96,7 @@ begin
                 select pr.value ->> 'name' from jsonb_array_elements(v.doc -> 'products') pr
                 where pr.value ->> 'id' = d.door ->> 'productId' limit 1), ''),
               'widthMm', d.door -> 'context' -> 'widthMm',
-              'heightMm', d.door -> 'context' -> 'heightMm',
-              'qty', d.door -> 'context' -> 'qty') order by d.n)
+              'heightMm', d.door -> 'context' -> 'heightMm') order by d.n)
           from public.quotes q
           join public.price_list_versions v on v.tenant_id = q.tenant_id and v.id = q.price_list_version_id
           cross join lateral jsonb_array_elements(q.input -> 'doors') with ordinality d(door, n)
