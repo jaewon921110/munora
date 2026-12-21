@@ -3,8 +3,11 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import ConsultForm from '../components/consult/ConsultForm.vue'
 import PhotoSection from '../components/consult/PhotoSection.vue'
+import ScheduleCard from '../components/schedule/ScheduleCard.vue'
+import ScheduleForm from '../components/schedule/ScheduleForm.vue'
 import { offline } from '../lib/connection'
 import { consultAbility } from '../lib/consultAbility'
+import { installBadge, today } from '../lib/schedule'
 import { ERROR_MESSAGES, UI } from '../messages'
 import {
   consultStatusLabel,
@@ -19,6 +22,7 @@ import {
 } from '../stores/consults'
 import { useDrafts } from '../stores/drafts'
 import { useQuoteEditor } from '../stores/quoteEditor'
+import { useSchedules } from '../stores/schedules'
 import { useSession } from '../stores/session'
 
 const route = useRoute()
@@ -27,6 +31,7 @@ const consults = useConsults()
 const session = useSession()
 const drafts = useDrafts()
 const editor = useQuoteEditor()
+const schedules = useSchedules()
 
 // 이 기기에만 있는 견적 수정
 const unsent = computed(() => new Set(drafts.list.map((d) => d.head.id)))
@@ -103,6 +108,39 @@ watch(
   },
   { immediate: true },
 )
+
+// 일정 칸. 상담이 열리거나 상태가 바뀌면 그 상담의 일정을 읽는다(종료 상담의 일정은 서버가 뺀다).
+const addingSchedule = ref(false)
+const scheduleNotice = ref('')
+watch(
+  () => `${consults.current?.id ?? ''}|${consults.current?.status ?? ''}`,
+  () => {
+    const c = consults.current
+    if (c !== null) void schedules.load({ from: null, to: null, consultId: c.id })
+  },
+  { immediate: true },
+)
+watch(
+  () => String(route.params.id),
+  () => {
+    addingSchedule.value = false
+    scheduleNotice.value = ''
+  },
+)
+const consultSchedules = computed(() => schedules.items.filter((s) => s.consultId === consults.current?.id))
+const planned = computed(() => (consults.current === null ? null : installBadge(schedules.items, consults.current.id, today())))
+// 실측 담당자 기본값은 상담 담당자(배정 권한이 있을 때)
+const defaultCrew = computed(() => {
+  const assignee = consults.current?.assigneeId ?? null
+  return assignee !== null && session.membership?.can.crew === true ? [assignee] : []
+})
+
+// 시공 완료·취소는 상담 상태를 바꾸므로 상담도 다시 읽는다
+async function scheduleChanged(message: string): Promise<void> {
+  addingSchedule.value = false
+  scheduleNotice.value = message
+  await consults.open(String(route.params.id))
+}
 
 // 한 번에 하나만 실행한다(이미 도는 중이면 무시)
 async function once(task: () => Promise<void>): Promise<void> {
@@ -270,7 +308,13 @@ async function removeQuote(quoteId: string): Promise<void> {
           <dt>{{ UI.consult.fields.assigneeId }}</dt>
           <dd>{{ assigneeName(current.assigneeId) }}</dd>
           <dt>{{ UI.consults.columns.status }}</dt>
-          <dd>{{ consultStatusLabel(current.status) }}</dd>
+          <dd>
+            {{ consultStatusLabel(current.status) }}
+            <span
+              v-if="planned"
+              class="planned"
+            >{{ planned }}</span>
+          </dd>
           <dt>{{ UI.consults.columns.updated }}</dt>
           <dd>{{ dayLabel(current.updatedAt) }}</dd>
         </dl>
@@ -304,6 +348,68 @@ async function removeQuote(quoteId: string): Promise<void> {
             </button>
           </div>
         </form>
+      </section>
+
+      <section
+        v-if="current.status !== 'closed'"
+        class="block"
+        aria-labelledby="consult-schedule-title"
+      >
+        <div class="block-head">
+          <h2 id="consult-schedule-title">
+            {{ UI.schedule.section }}
+          </h2>
+          <button
+            v-if="ability.write && !addingSchedule"
+            type="button"
+            class="secondary inline"
+            :disabled="offline"
+            @click="addingSchedule = true"
+          >
+            {{ UI.schedule.add }}
+          </button>
+        </div>
+        <p
+          role="status"
+          class="notice"
+        >
+          {{ scheduleNotice }}
+        </p>
+        <p
+          v-if="schedules.error"
+          role="alert"
+          class="alert"
+        >
+          {{ UI.schedule.loadFailed }} {{ schedules.error }}
+        </p>
+        <ScheduleForm
+          v-if="addingSchedule && ability.write"
+          :consult-id="current.id"
+          :members="consults.members"
+          :default-crew="defaultCrew"
+          @saved="scheduleChanged(UI.schedule.saved)"
+          @cancel="addingSchedule = false"
+        />
+        <p
+          v-if="!schedules.loading && !schedules.error && consultSchedules.length === 0 && !addingSchedule"
+          class="notice"
+        >
+          {{ UI.schedule.emptyConsult }}
+        </p>
+        <ul class="schedules">
+          <li
+            v-for="s in consultSchedules"
+            :key="s.id"
+          >
+            <ScheduleCard
+              :schedule="s"
+              :members="consults.members"
+              in-consult
+              show-date
+              @changed="scheduleChanged"
+            />
+          </li>
+        </ul>
       </section>
 
       <section
@@ -469,6 +575,28 @@ async function removeQuote(quoteId: string): Promise<void> {
 </template>
 
 <style scoped>
+.schedules {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.planned {
+  margin-left: 6px;
+  padding: 2px 8px;
+  border: 1px solid #6b7280;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.notice:empty {
+  display: none;
+}
+
 h1 {
   margin: 16px 0 16px;
   font-size: 22px;

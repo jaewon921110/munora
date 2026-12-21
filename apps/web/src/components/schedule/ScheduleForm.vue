@@ -42,6 +42,13 @@ function fill(): void {
 }
 // 다른 사람이 고쳐 새 버전이 오면 그 값을 다시 채운다(모르고 덮어쓰지 않게)
 watch(() => props.schedule?.version, fill, { immediate: true })
+// 미리 고른 담당자(상담 담당자)는 실측에만 해당한다. 손댄 선택은 바꾸지 않는다.
+watch(kind, (k) => {
+  if (props.schedule !== undefined) return
+  const preset = props.defaultCrew ?? []
+  if (k === 'install' && crew.value.join() === preset.join()) crew.value = []
+  else if (k === 'measure' && crew.value.length === 0) crew.value = [...preset]
+})
 
 const nameOf = (userId: string) =>
   props.members.find((m) => m.userId === userId)?.name ??

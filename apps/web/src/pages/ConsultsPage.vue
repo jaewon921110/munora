@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import ConsultForm from '../components/consult/ConsultForm.vue'
+import { installBadge, today } from '../lib/schedule'
 import { UI } from '../messages'
 import {
   consultStatusLabel,
@@ -13,6 +14,7 @@ import {
   type Consult,
   type ConsultFields,
 } from '../stores/consults'
+import { useSchedules } from '../stores/schedules'
 import { useSession } from '../stores/session'
 
 // 한 번에 그리는 상담 수. 더 보기로 100건씩 늘린다.
@@ -28,6 +30,7 @@ const FILTERS: { value: Filter; label: string }[] = [
 
 const consults = useConsults()
 const session = useSession()
+const schedules = useSchedules()
 const router = useRouter()
 
 const query = ref('')
@@ -58,8 +61,12 @@ function badgeOf(id: string): string | undefined {
   return consults.approvalBadges.get(id)
 }
 
+// '시공 예정 M/D'. 일정을 못 읽어도 목록은 보인다(표시만 빠진다).
+const plannedOf = (id: string) => installBadge(schedules.items, id, today())
+
 async function load(): Promise<void> {
   const seq = ++loadSeq
+  void schedules.load({ from: today(), to: null })
   await consults.loadList()
   if (seq !== loadSeq) return
   state.value = consults.error === '' ? 'ok' : 'failed'
@@ -234,6 +241,10 @@ async function createConsult(): Promise<void> {
               <td>
                 {{ consultStatusLabel(c.status) }}
                 <span
+                  v-if="plannedOf(c.id)"
+                  class="approval-badge"
+                >{{ plannedOf(c.id) }}</span>
+                <span
                   v-if="badgeOf(c.id)"
                   class="approval-badge"
                 >{{ badgeOf(c.id) }}</span>
@@ -255,6 +266,10 @@ async function createConsult(): Promise<void> {
             <span class="row-title">{{ c.customerName }}</span>
             <span class="row-sub">{{ c.customerPhone }} · {{ c.siteAddress }}</span>
             <span class="row-sub">{{ UI.consults.columns.assignee }} {{ assigneeName(c.assigneeId) }} · {{ consultStatusLabel(c.status) }} · {{ dayLabel(c.updatedAt) }}</span>
+            <span
+              v-if="plannedOf(c.id)"
+              class="approval-badge"
+            >{{ plannedOf(c.id) }}</span>
             <span
               v-if="badgeOf(c.id)"
               class="approval-badge"
