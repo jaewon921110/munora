@@ -103,5 +103,10 @@ export const useDrafts = defineStore('drafts', () => {
     })
   }
 
-  return { available, list, use, put, get, remove, refresh, removeAll }
+  // 업체와 상관없이 이 사용자의 올리지 못한 초안 수(로그아웃 확인에 쓴다)
+  function count(userId: string): Promise<number> {
+    return run<number>(0, async (b) => (await b.all()).filter((d) => d.userId === userId).length)
+  }
+
+  return { available, list, use, put, get, remove, refresh, removeAll, count }
 })

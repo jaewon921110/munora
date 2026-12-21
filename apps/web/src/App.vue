@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { onUnmounted, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
+import { isNavigatorOffline, isNetworkError, offline, reportNetwork, within } from './lib/connection'
+import { supabase } from './lib/supabase'
+import { useDrafts } from './stores/drafts'
+import { useQuoteEditor } from './stores/quoteEditor'
 import { useSession } from './stores/session'
 
 // 다른 탭 로그아웃이나 세션 만료로 사용자가 사라지면 보호된 화면에서 로그인으로 보낸다
@@ -14,6 +18,38 @@ watch(
     if (user === null && route.meta.requiresAuth) void router.replace('/login')
   },
 )
+
+// 올리지 못한 견적 초안은 로그인 직후, 연결이 돌아올 때, 15초마다 올린다
+const editor = useQuoteEditor()
+const drafts = useDrafts()
+watch(
+  () => session.membership?.tenantId,
+  (tenant) => {
+    if (tenant === undefined) return
+    void editor.syncDrafts()
+    // 끊긴 뒤에도 화면을 옮길 수 있게 상담·견적 화면 코드를 미리 받아 둔다
+    void import('./pages/ConsultPage.vue')
+    void import('./pages/QuotePage.vue')
+  },
+  { immediate: true },
+)
+
+async function retry(): Promise<void> {
+  if (session.membership === null || isNavigatorOffline()) return
+  // 브라우저는 온라인인데 서버에 못 닿던 상태: 가벼운 읽기로 다시 확인한다
+  if (offline.value) {
+    const res = await within(supabase.from('memberships').select('user_id').limit(1)).catch((error: unknown) => ({ error }))
+    reportNetwork(isNetworkError(res.error) ? res.error : null)
+  }
+  if (drafts.list.length > 0) await editor.syncDrafts()
+}
+const onOnline = () => void editor.syncDrafts()
+window.addEventListener('online', onOnline)
+const timer = setInterval(() => void retry(), 15_000)
+onUnmounted(() => {
+  window.removeEventListener('online', onOnline)
+  clearInterval(timer)
+})
 </script>
 
 <template>

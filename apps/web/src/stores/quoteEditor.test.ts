@@ -1117,3 +1117,160 @@ describe('오프라인 사본', () => {
     expect(cache.consult('c1')).toBeNull()
   })
 })
+describe('올리기', () => {
+  const NET = { message: 'TypeError: Failed to fetch' }
+  let online: { respond: typeof h.respond; rpc: typeof h.rpcRespond }
+  // 서버에서 견적이 지워진 경우를 흉내 낸다
+  let gone = false
+
+  beforeEach(() => {
+    resetConnection()
+    gone = false
+    const rows = () =>
+      ['q1', 'q2'].map((id) => ({ ...quoteRow(id), created_at: '2026-12-01T00:00:00Z', quote_approvals: [] }))
+    h.respond = (call) => {
+      if (call.table === 'quotes' && !has(call, 'maybeSingle') && !has(call, 'update')) return { data: rows(), error: null }
+      if (call.table === 'quote_costs' && has(call, 'in')) return { data: [], error: null }
+      if (gone && call.table === 'quotes' && has(call, 'maybeSingle')) return { data: null, error: null }
+      return defaultRespond(call)
+    }
+    online = { respond: h.respond, rpc: h.rpcRespond }
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  function goOffline() {
+    h.respond = () => ({ data: null, error: NET })
+    h.rpcRespond = () => ({ data: null, error: NET })
+  }
+  const drafts = () => useDrafts().refresh('u1', 't1')
+
+  // q1을 끊긴 채 고치고 q2로 옮긴 뒤 다시 연결된 상태
+  async function leftBehind(
+    edit: (i: QuoteInput, c: Costs) => void = (i) => {
+      i.discountPct = 3
+    },
+  ) {
+    signIn()
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    await useOfflineCache().prefetch('c1')
+    goOffline()
+    store.change(edit)
+    await store.load('q2')
+    await settle()
+    h.respond = online.respond
+    h.rpcRespond = online.rpc
+    h.calls.length = 0
+    return store
+  }
+
+  it('화면에 없는 견적의 초안을 올린다', async () => {
+    const store = await leftBehind()
+    await store.syncDrafts()
+    expect(eqOf(updates('quotes')[0], 'id')).toBe('q1')
+    expect(await drafts()).toEqual([])
+    expect(offline.value).toBe(false)
+  })
+
+  it('동시에 두 번 불러도 한 번만 쓴다', async () => {
+    const store = await leftBehind()
+    await Promise.all([store.syncDrafts(), store.syncDrafts()])
+    expect(updates('quotes')).toHaveLength(1)
+  })
+
+  it('올리는 중에 그 견적을 열어도 충돌이 아니다', async () => {
+    const store = await leftBehind()
+    await Promise.all([store.syncDrafts(), store.load('q1')])
+    await vi.advanceTimersByTimeAsync(1000)
+    await settle()
+    expect(store.state).toBe('saved')
+    expect(await drafts()).toEqual([])
+  })
+
+  it('원가만 고쳤어도 서버 입력이 바뀌었으면 쓰지 않는다', async () => {
+    const store = await leftBehind((_i, c) => {
+      c[0] = 7000
+    })
+    dbVersion = 4
+    dbInput = { ...dbInput, discountPct: 9 }
+    await store.syncDrafts()
+    expect(updates('quotes')).toHaveLength(0)
+    expect(updates('quote_costs')).toHaveLength(0)
+    expect((await drafts())[0].blocked).toBe('conflict')
+  })
+
+  it('서명된 견적은 locked', async () => {
+    const store = await leftBehind()
+    dbStatus = 'signed'
+    await store.syncDrafts()
+    expect((await drafts())[0].blocked).toBe('locked')
+    expect(updates('quotes')).toHaveLength(0)
+  })
+
+  it('없어진 견적은 deleted이고 버릴 수 있다', async () => {
+    const store = await leftBehind()
+    gone = true
+    await store.syncDrafts()
+    expect((await drafts())[0].blocked).toBe('deleted')
+    expect(updates('quotes')).toHaveLength(0)
+    await store.discardDraft('q1')
+    expect(await drafts()).toEqual([])
+  })
+
+  it('응답을 잃었어도 서버에 내 값이 있으면 초안을 지운다', async () => {
+    const store = await leftBehind()
+    dbVersion = 2
+    dbInput = { ...dbInput, discountPct: 3 }
+    await store.syncDrafts()
+    expect(await drafts()).toEqual([])
+  })
+
+  it('사용자가 바뀌면 이전 사용자의 초안을 올리지 않는다', async () => {
+    const store = await leftBehind()
+    const p = store.syncDrafts()
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    await p
+    expect(updates('quotes')).toHaveLength(0)
+  })
+
+  it('다른 탭이 열고 있는 견적은 올리지 않는다', async () => {
+    const store = await leftBehind()
+    vi.stubGlobal('navigator', {
+      onLine: true,
+      locks: { request: (_n: string, _o: unknown, cb: (lock: null) => unknown) => Promise.resolve(cb(null)) },
+    })
+    await store.syncDrafts()
+    expect(updates('quotes')).toHaveLength(0)
+    expect(await drafts()).toHaveLength(1)
+  })
+
+  it('원가 권한이 없어지면 남은 초안의 원가를 지운다', async () => {
+    const store = await leftBehind((_i, c) => {
+      c[0] = 7000
+    })
+    dbStatus = 'signed'
+    useSession().membership = membership({ can: { ...ALL, cost: false } as SessionMembership['can'] })
+    await store.syncDrafts()
+    expect((await drafts())[0]).toMatchObject({ costs: [], savedCosts: [] })
+  })
+
+  it('로그아웃: 못 올린 초안은 확인한 뒤에만 지운다', async () => {
+    const store = await leftBehind()
+    goOffline()
+    const ask = vi.fn(() => false)
+    expect(await store.prepareSignOut(ask)).toBe(false)
+    expect(ask).toHaveBeenCalledWith(1)
+    expect(await drafts()).toHaveLength(1)
+    expect(await store.prepareSignOut(() => true)).toBe(true)
+    expect(await drafts()).toEqual([])
+  })
+
+  it('로그아웃: 올릴 수 있으면 묻지 않고 올린 뒤 끝낸다', async () => {
+    const store = await leftBehind()
+    const ask = vi.fn(() => false)
+    expect(await store.prepareSignOut(ask)).toBe(true)
+    expect(ask).not.toHaveBeenCalled()
+    expect(updates('quotes')).toHaveLength(1)
+  })
+})

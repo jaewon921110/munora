@@ -139,6 +139,11 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
   const canKeepMine = computed(() => conflictKind.value === 'conflict' && !priceMoved.value)
   // 화면 견적의 편집 순번. 늦게 끝난 초안 쓰기가 draftSafe를 켜지 않게 한다.
   let edits = 0
+  // 올리기와 겹치지 않게 지금 읽는 중인 견적을 기억한다
+  let loadingId: string | null = null
+  let syncing: Promise<void> | null = null
+  // 열어 둔 견적의 Web Lock을 푼다
+  let release: (() => void) | null = null
   const quote = ref<QuoteHead | null>(null)
   const consult = ref<Consult | null>(null)
   const doc = ref<PriceList | null>(null)
@@ -211,6 +216,9 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     epoch += 1
     loadSeq += 1
     saving.clear()
+    loadingId = null
+    syncing = null
+    hold(null)
     clearTimer()
     clearView()
     loading.value = false
@@ -488,6 +496,11 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     // 끊긴 것을 알고 사본이 있으면 앞 저장을 기다리지 않는다. 그 밖에도 매달린 저장은 8초까지만 기다린다.
     if (!local) await within(sent).catch(reportNetwork)
     if (mine !== epoch || seq !== loadSeq) return
+    loadingId = quoteId
+    hold(quoteId)
+    // 올리는 중이면 끝난 뒤에 읽는다(올리기 전 값을 읽어 가짜 충돌이 나지 않게)
+    if (syncing !== null) await within(syncing).catch(reportNetwork)
+    if (mine !== epoch || seq !== loadSeq) return
     // 다른 견적이면 지금 화면의 이전 견적을 먼저 비운다. 새 견적을 읽는 동안 이전 머리 정보·상태가 보이지 않게 한다.
     if (active !== null && active.head.id !== quoteId) clearView()
     try {
@@ -548,8 +561,128 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         error.value = messageFor(e)
       }
     } finally {
-      if (seq === loadSeq) loading.value = false
+      if (seq === loadSeq) {
+        loading.value = false
+        loadingId = null
+      }
     }
+  }
+
+  function hasLocks(): boolean {
+    return typeof navigator !== 'undefined' && 'locks' in navigator
+  }
+
+  // 이 탭이 열어 둔 견적을 알린다. 여러 탭이 같은 견적을 열 수 있으므로 shared다.
+  function hold(quoteId: string | null): void {
+    release?.()
+    release = null
+    if (quoteId === null || !hasLocks()) return
+    let done!: () => void
+    const until = new Promise<void>((resolve) => (done = resolve))
+    release = done
+    void navigator.locks.request(`quote:${quoteId}`, { mode: 'shared' }, () => until)
+  }
+
+  // 다른 탭이 열고 있는 견적이면 건너뛴다(true = 다음 초안으로).
+  async function unlessOpen(quoteId: string, task: () => Promise<boolean>): Promise<boolean> {
+    if (!hasLocks()) return task()
+    return (await navigator.locks.request(`quote:${quoteId}`, { ifAvailable: true }, (lock) =>
+      lock === null ? true : task(),
+    )) as boolean
+  }
+
+  // 초안 한 건을 서버에 올린다. 대기열 안에서만 부른다. 연결이 끊기면 false.
+  async function pushDraft(userId: string, quoteId: string, mine: number): Promise<boolean> {
+    if (mine !== epoch) return false
+    if (quoteId === active?.head.id || quoteId === loadingId || saving.has(quoteId)) return true
+    const d = await drafts.get(userId, quoteId)
+    if (d === null || d.blocked !== null) return true
+    try {
+      const stored = await readStored(quoteId)
+      if (mine !== epoch) return false
+      reportNetwork(null)
+      if (stored === null || stored.status !== 'draft') {
+        await drafts.put({ ...d, blocked: stored === null ? 'deleted' : 'locked' })
+        return true
+      }
+      const rec: SaveRec = {
+        head: { ...d.head },
+        input: toInput(d.input),
+        costs: canCost() ? d.costs : [],
+        savedJson: d.savedJson,
+        savedCustom: d.savedCustom,
+        savedCosts: canCost() ? d.savedCosts : [],
+        conflict: false,
+        drafted: true,
+      }
+      if (stored.version !== d.head.version) {
+        // 그 사이 version이 올랐어도 내용이 내 것과 같으면 내 쓰기다(응답 유실)
+        const same =
+          stored.priceListVersionId === d.head.priceListVersionId &&
+          canon(stored.input) === canon(stripCost(toInput(d.input)))
+        if (!same) {
+          await drafts.put({ ...d, blocked: 'conflict' })
+          return true
+        }
+        rec.head.version = stored.version
+        rec.savedJson = JSON.stringify(stored.input)
+        rec.savedCustom = JSON.stringify(stored.input.custom)
+      }
+      await saveRec(rec, mine)
+      return true
+    } catch (e) {
+      reportNetwork(e)
+      return !isNetworkError(e)
+    }
+  }
+
+  async function pushAll(): Promise<void> {
+    const mine = epoch
+    const userId = session.user?.id
+    const tenantId = session.membership?.tenantId
+    if (userId === undefined || tenantId === undefined || isNavigatorOffline()) return
+    // 화면 견적의 남은 편집은 편집기가 보낸다
+    if (state.value === 'dirty' || state.value === 'error') await flush()
+    for (const d of await drafts.refresh(userId, tenantId)) {
+      if (mine !== epoch) return
+      if (d.head.id === active?.head.id || d.head.id === loadingId) continue
+      // 원가 권한이 없어졌으면 기기에 남은 원가도 지운다
+      if (!canCost() && (d.costs.length > 0 || d.savedCosts.length > 0)) {
+        const cur = await drafts.get(userId, d.head.id)
+        if (cur !== null) await drafts.put({ ...cur, costs: [], savedCosts: [] })
+      }
+      if (d.blocked !== null) continue
+      if (!(await unlessOpen(d.head.id, () => enqueue(() => pushDraft(userId, d.head.id, mine))))) return
+    }
+  }
+
+  // 올리지 못한 초안을 올린다. 겹쳐 부르면 진행 중인 것을 함께 기다린다.
+  function syncDrafts(): Promise<void> {
+    if (syncing !== null) return syncing
+    const job: Promise<void> = pushAll().finally(() => {
+      if (syncing === job) syncing = null
+    })
+    syncing = job
+    return job
+  }
+
+  async function discardDraft(quoteId: string): Promise<void> {
+    const userId = session.user?.id
+    if (userId === undefined) return
+    if (active?.head.id === quoteId) active.drafted = false
+    await drafts.remove(userId, quoteId)
+  }
+
+  // 로그아웃 앞: 올려 보고, 남는 초안이 있으면 확인받은 뒤에만 지운다. false면 로그아웃하지 않는다.
+  async function prepareSignOut(confirm: (count: number) => boolean): Promise<boolean> {
+    const userId = session.user?.id
+    if (userId === undefined) return true
+    await within(flush()).catch(reportNetwork)
+    await within(syncDrafts()).catch(reportNetwork)
+    const left = await drafts.count(userId)
+    if (left > 0 && !confirm(left)) return false
+    await drafts.removeAll(userId)
+    return true
   }
   // 서버에서 읽은 기록(rec) 위에 기기의 초안을 얹는다. rec을 고치고, 화면이 알아야 할 것을 돌려준다.
   function applyDraft(rec: Rec, d: Draft): { dirty: boolean; conflict: null | 'conflict' | 'locked'; priceMoved: boolean } {
@@ -754,5 +887,8 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     canKeepMine,
     resolveMine,
     resolveTheirs,
+    syncDrafts,
+    discardDraft,
+    prepareSignOut,
   }
 })
