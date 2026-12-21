@@ -1,6 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { parsePriceList, type PriceList, type QuoteInput } from '@munora/pricing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { offline, resetConnection } from '../lib/connection'
+import { memoryBackend, type Draft } from '../lib/draftBackend'
 import { ERROR_MESSAGES } from '../messages'
 
 interface Op {
@@ -34,6 +36,7 @@ vi.mock('../lib/supabase', () => ({
   supabase: { auth: {}, rpc: h.rpc, from: h.from },
 }))
 
+import { useDrafts } from './drafts'
 import { useQuoteEditor } from './quoteEditor'
 import { useSession, type SessionMembership } from './session'
 
@@ -805,5 +808,183 @@ describe('useQuoteEditor 자동 저장', () => {
     expect(await store.reprice()).toEqual([0])
     expect(store.state).not.toBe('conflict')
     expect(store.quote?.priceListVersionId).toBe('v2')
+  })
+})
+
+describe('초안', () => {
+  const NET = { message: 'TypeError: Failed to fetch' }
+  let online: { respond: typeof h.respond; rpc: typeof h.rpcRespond }
+
+  beforeEach(() => {
+    resetConnection()
+    online = { respond: h.respond, rpc: h.rpcRespond }
+  })
+
+  function goOffline() {
+    h.respond = () => ({ data: null, error: NET })
+    h.rpcRespond = () => ({ data: null, error: NET })
+  }
+  function goOnline() {
+    h.respond = online.respond
+    h.rpcRespond = online.rpc
+  }
+  const drafts = () => useDrafts().refresh('u1', 't1')
+
+  // 새 pinia에서 같은 기기 저장소를 쓰는 편집기를 연다(새로 고침한 것과 같다)
+  async function openWithDrafts(over: Partial<SessionMembership> = {}, backend = memoryBackend()) {
+    const open = async () => {
+      signIn(over)
+      useDrafts().use(backend)
+      const store = useQuoteEditor()
+      await store.load('q1')
+      return store
+    }
+    const store = await open()
+    const reopen = async () => {
+      setActivePinia(createPinia())
+      return open()
+    }
+    return { store, backend, reopen }
+  }
+
+  // 끊긴 채 3으로 고친 뒤, 서버는 version 5 · 할인 9로 바뀌어 있다
+  async function conflictSetup() {
+    const { store, reopen } = await openWithDrafts()
+    goOffline()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await store.flush()
+    goOnline()
+    dbVersion = 5
+    dbInput = { ...dbInput, discountPct: 9 }
+    return reopen()
+  }
+
+  it('change는 서버 저장 전에 초안을 남긴다', async () => {
+    const { store } = await openWithDrafts()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await settle()
+    expect((await drafts())[0]).toMatchObject({ head: { id: 'q1', version: 1 }, input: { discountPct: 3 } })
+    expect(updates('quotes')).toHaveLength(0)
+    expect(store.draftSafe).toBe(true)
+  })
+
+  it('저장이 끝나면 초안을 지운다', async () => {
+    const { store } = await openWithDrafts()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    expect(await store.flush()).toBe(true)
+    expect(await drafts()).toEqual([])
+  })
+
+  it('끊긴 저장은 초안에 남고 오프라인이 된다', async () => {
+    const { store } = await openWithDrafts()
+    goOffline()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    expect(await store.flush()).toBe(false)
+    expect(store.state).toBe('error')
+    expect(offline.value).toBe(true)
+    expect(await drafts()).toHaveLength(1)
+  })
+
+  it('다시 열면 같은 version의 초안을 올린다', async () => {
+    const { store, reopen } = await openWithDrafts()
+    goOffline()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await store.flush()
+    goOnline()
+    const again = await reopen()
+    expect(again.input.discountPct).toBe(3)
+    await vi.advanceTimersByTimeAsync(1000)
+    await settle()
+    expect(payloadOf(updates('quotes').at(-1) as Call).input).toMatchObject({ discountPct: 3 })
+    expect(await drafts()).toEqual([])
+  })
+
+  it('서버가 바뀌었으면 덮어쓰지 않고 충돌로 내 값을 보인다', async () => {
+    const again = await conflictSetup()
+    expect(again.state).toBe('conflict')
+    expect(again.conflictKind).toBe('conflict')
+    expect(again.input.discountPct).toBe(3)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(updates('quotes').filter((c) => eqOf(c, 'version') === 5)).toHaveLength(0)
+  })
+
+  it('resolveMine은 최신 version 위에 내 값을 쓴다', async () => {
+    const again = await conflictSetup()
+    h.calls.length = 0
+    expect(await again.resolveMine()).toBe(true)
+    expect(eqOf(updates('quotes')[0], 'version')).toBe(5)
+    expect(payloadOf(updates('quotes')[0]).input).toMatchObject({ discountPct: 3 })
+    expect(await drafts()).toEqual([])
+  })
+
+  it('resolveTheirs는 초안을 버리고 서버 값을 보인다', async () => {
+    const again = await conflictSetup()
+    await again.resolveTheirs()
+    expect(again.input.discountPct).toBe(9)
+    expect(again.state).toBe('saved')
+    expect(await drafts()).toEqual([])
+  })
+
+  it('서버 가격표가 다르면 서버 값을 보이고 내 것으로 덮어쓰기는 없다', async () => {
+    const { store, reopen } = await openWithDrafts()
+    goOffline()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await store.flush()
+    goOnline()
+    dbVersion = 2
+    dbPriceList = 'v2'
+    const again = await reopen()
+    expect(again.state).toBe('conflict')
+    expect(again.canKeepMine).toBe(false)
+    expect(again.input.discountPct).toBe(0)
+    expect(await drafts()).toHaveLength(1)
+  })
+
+  it('다른 탭이 초안을 먼저 썼으면 충돌', async () => {
+    const { store, backend } = await openWithDrafts()
+    goOffline()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await settle()
+    await backend.update('u1:q1', (p) => ({ ...(p as Draft), rev: (p as Draft).rev + 1 }))
+    store.change((i) => {
+      i.discountPct = 4
+    })
+    await settle()
+    expect(store.state).toBe('conflict')
+  })
+
+  it('다른 기기가 원가만 바꿨으면 덮어쓰지 않고 충돌', async () => {
+    dbCosts = [1000]
+    const { store } = await openWithDrafts()
+    dbCosts = [5000]
+    store.change((_i, c) => {
+      c[0] = 7000
+    })
+    expect(await store.flush()).toBe(false)
+    expect(store.state).toBe('conflict')
+    expect(updates('quote_costs')).toHaveLength(0)
+  })
+
+  it('원가 권한이 없으면 초안에 원가를 넣지 않는다', async () => {
+    const { store } = await openWithDrafts({ can: { ...ALL, cost: false } as SessionMembership['can'] })
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await settle()
+    expect((await drafts())[0].costs).toEqual([])
   })
 })

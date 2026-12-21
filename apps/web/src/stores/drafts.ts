@@ -79,7 +79,7 @@ export const useDrafts = defineStore('drafts', () => {
 
   function remove(userId: string, quoteId: string): Promise<void> {
     const key = keyOf(userId, quoteId)
-    return run<void>(undefined, async (b) => {
+    return run<undefined>(undefined, async (b) => {
       await b.update(key, () => null)
       seen.delete(key)
       await reload(b)
@@ -92,7 +92,7 @@ export const useDrafts = defineStore('drafts', () => {
   }
 
   function removeAll(userId: string): Promise<void> {
-    return run<void>(undefined, async (b) => {
+    return run<undefined>(undefined, async (b) => {
       for (const d of await b.all()) {
         if (d.userId !== userId) continue
         const key = keyOf(d.userId, d.head.id)

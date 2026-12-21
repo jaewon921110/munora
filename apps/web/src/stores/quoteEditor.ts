@@ -1,11 +1,14 @@
 import type { PriceList, QuoteInput } from '@munora/pricing'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { reportNetwork } from '../lib/connection'
 import { consultAbility } from '../lib/consultAbility'
+import type { Draft, DraftData } from '../lib/draftBackend'
 import { changedDoors, emptyInput, fitDoor, quoteView, stripCost, toInput, type Costs } from '../lib/quote'
 import { supabase } from '../lib/supabase'
 import { ERROR_MESSAGES, messageFor } from '../messages'
 import { CONSULT_COLS, toConsult, type Consult, type ConsultRow } from './consults'
+import { useDrafts } from './drafts'
 import { useSession } from './session'
 
 export type SaveState = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict'
@@ -48,7 +51,11 @@ interface Rec {
   savedCustom: string
   savedCosts: Costs
   conflict: boolean
+  // 이 기록이 기기에 초안을 남겼거나 초안에서 왔다. 그런 기록만 초안을 지운다(다른 탭의 초안을 지우지 않게).
+  drafted: boolean
 }
+// 저장에는 가격표 문서가 필요 없다(초안만으로도 올린다)
+type SaveRec = Omit<Rec, 'doc'>
 
 // 편집 뒤 이 시간 동안 추가 편집이 없으면 저장한다.
 const SAVE_DELAY_MS = 1000
@@ -83,13 +90,28 @@ function canon(v: unknown): string {
 // 서버에 지금 저장된 버전과 입력(원가 제외, 같은 모양으로 맞춤)
 async function readStored(
   quoteId: string,
-): Promise<{ version: number; input: QuoteInput; priceListVersionId: string } | null> {
-  const res = await supabase.from('quotes').select('version, input, price_list_version_id').eq('id', quoteId).maybeSingle()
+): Promise<{ version: number; status: string; input: QuoteInput; priceListVersionId: string } | null> {
+  const res = await supabase
+    .from('quotes')
+    .select('version, status, input, price_list_version_id')
+    .eq('id', quoteId)
+    .maybeSingle()
   if (res.error) throw res.error
-  const row = res.data as { version: number; input: unknown; price_list_version_id: string } | null
+  const row = res.data as { version: number; status: string; input: unknown; price_list_version_id: string } | null
   return row === null
     ? null
-    : { version: row.version, input: stripCost(toInput(row.input)), priceListVersionId: row.price_list_version_id }
+    : {
+        version: row.version,
+        status: row.status,
+        input: stripCost(toInput(row.input)),
+        priceListVersionId: row.price_list_version_id,
+      }
+}
+
+async function readCosts(quoteId: string): Promise<Costs> {
+  const res = await supabase.from('quote_costs').select('custom').eq('quote_id', quoteId).maybeSingle()
+  if (res.error) throw res.error
+  return ((res.data as { custom: Costs } | null)?.custom ?? []) as Costs
 }
 
 // 0행 뒤 확인: 서버의 입력과 가격표가 우리가 보내려던 것과 같으면 우리 쓰기가 먼저 된 것이므로 그 버전을 돌려준다. 아니면 null(충돌).
@@ -117,6 +139,16 @@ async function writeCosts(quoteId: string, custom: Costs, alive: () => boolean):
 
 export const useQuoteEditor = defineStore('quoteEditor', () => {
   const session = useSession()
+  const drafts = useDrafts()
+  // 화면 견적의 마지막 편집이 기기에 남았다(또는 남길 것이 없다)
+  const draftSafe = ref(true)
+  // 화면 견적이 충돌일 때 그 종류. 'locked'는 서명·승인 중이라 올릴 수 없다.
+  const conflictKind = ref<null | 'conflict' | 'locked'>(null)
+  // 서버 가격표가 바뀌어 '내 것으로 덮어쓰기'를 낼 수 없다
+  const priceMoved = ref(false)
+  const canKeepMine = computed(() => conflictKind.value === 'conflict' && !priceMoved.value)
+  // 화면 견적의 편집 순번. 늦게 끝난 초안 쓰기가 draftSafe를 켜지 않게 한다.
+  let edits = 0
   const quote = ref<QuoteHead | null>(null)
   const consult = ref<Consult | null>(null)
   const doc = ref<PriceList | null>(null)
@@ -180,6 +212,9 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     state.value = 'saved'
     savedAt.value = null
     latestVersionId.value = null
+    draftSafe.value = true
+    conflictKind.value = null
+    priceMoved.value = false
   }
 
   function reset(): void {
@@ -212,28 +247,73 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
   )
 
   // 견적안 머리 정보를 바꾸고, 지금 화면의 견적이면 화면에도 보인다
-  function patchHead(rec: Rec, p: Partial<QuoteHead>): void {
+  function patchHead(rec: SaveRec, p: Partial<QuoteHead>): void {
     rec.head = { ...rec.head, ...p }
     if (active === rec) quote.value = rec.head
   }
 
   // 원가를 바꾸고, 지금 화면의 견적이면 화면의 배열도 맞춘다
-  function setCosts(rec: Rec, next: Costs): void {
+  function setCosts(rec: SaveRec, next: Costs): void {
     rec.costs = next
     if (active === rec) costs.value = next
   }
 
-  function markConflict(rec: Rec): void {
+  function markConflict(rec: SaveRec): void {
+    if (rec.conflict) return
     rec.conflict = true
     if (active === rec) {
       state.value = 'conflict'
       error.value = ERROR_MESSAGES.conflict
+      conflictKind.value = 'conflict'
     }
+    if (rec.drafted) void persist(rec)
+  }
+
+  function draftOf(rec: SaveRec): DraftData | null {
+    const userId = session.user?.id
+    const tenantId = session.membership?.tenantId
+    if (userId === undefined || tenantId === undefined) return null
+    const cost = canCost()
+    return {
+      userId,
+      tenantId,
+      head: rec.head,
+      input: rec.input,
+      costs: cost ? rec.costs : [],
+      savedJson: rec.savedJson,
+      savedCustom: rec.savedCustom,
+      savedCosts: cost ? rec.savedCosts : [],
+      blocked: rec.conflict ? 'conflict' : null,
+    }
+  }
+
+  // 지금 값을 기기에 남긴다. 다른 탭이 먼저 쓴 줄이면 덮지 않고 충돌로 본다.
+  async function persist(rec: SaveRec): Promise<void> {
+    const data = draftOf(rec)
+    if (data === null) return
+    rec.drafted = true
+    const mark = active === rec ? ++edits : 0
+    if (active === rec) draftSafe.value = false
+    const res = await drafts.put(data)
+    if (res === 'stale') markConflict(rec)
+    else if (res === 'ok' && active === rec && mark === edits) draftSafe.value = true
+  }
+
+  // 올릴 것이 없어졌다. 검사와 이 호출 사이에 await를 두지 않는다(그 사이 편집의 초안을 지우지 않게).
+  function drop(rec: SaveRec): void {
+    const userId = session.user?.id
+    if (!rec.drafted || userId === undefined) return
+    rec.drafted = false
+    if (active === rec) {
+      edits += 1
+      draftSafe.value = true
+    }
+    void drafts.remove(userId, rec.head.id)
   }
 
   // 견적 한 건을 저장한다. 대기열 안에서만 부른다. 실패·충돌은 상태에 남기고 false를 돌려주며, 던지지 않는다.
   // 저장 중 바뀐 값이 있으면 이어서 다시 저장한다.
-  async function saveRec(rec: Rec, mine: number): Promise<boolean> {
+  async function saveRec(rec: SaveRec, mine: number): Promise<boolean> {
     let wrote = false
     try {
       for (;;) {
@@ -249,6 +329,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         const costsNow = rec.costs.slice()
         const costsDirty = canCost() && !sameCosts(costsNow, base)
         if (!inputDirty && !costsDirty) {
+          drop(rec)
           if (active === rec) {
             state.value = 'saved'
             if (wrote) savedAt.value = new Date()
@@ -277,6 +358,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
             if (mine !== epoch) return false
             const matched = await matchStored(rec.head.id, snap, rec.head.priceListVersionId)
             if (mine !== epoch) return false
+            reportNetwork(null)
             if (matched === null) {
               markConflict(rec)
               return false
@@ -288,16 +370,30 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
           rec.savedCosts = base
           patchHead(rec, { version })
           wrote = true
+          reportNetwork(null)
+          void persist(rec)
         }
 
         if (costsDirty) {
           if (mine !== epoch) return false
+          // 원가는 version을 올리지 않으므로, 쓰기 전에 다른 기기가 바꾸지 않았는지 본다.
+          // 직접 입력을 방금 바꿨으면 DB가 행을 지웠으니 보지 않는다. 내 값과 같으면 응답만 잃은 내 쓰기다.
+          if (!customDirty) {
+            const stored = fitCosts(await readCosts(rec.head.id), snap.custom.length)
+            if (mine !== epoch) return false
+            if (!sameCosts(stored, base) && !sameCosts(stored, costsNow)) {
+              markConflict(rec)
+              return false
+            }
+          }
           if (!(await writeCosts(rec.head.id, costsNow, () => mine === epoch))) return false
           rec.savedCosts = costsNow
           wrote = true
+          reportNetwork(null)
         }
       }
     } catch (e) {
+      reportNetwork(e)
       if (active === rec) {
         state.value = 'error'
         error.value = messageFor(e)
@@ -307,7 +403,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
   }
 
   // 저장 한 건을 대기열 끝에 넣는다. 예약 때의 견적과 epoch를 붙잡는다.
-  function enqueueSave(rec: Rec): Promise<boolean> {
+  function enqueueSave(rec: SaveRec): Promise<boolean> {
     const mine = epoch
     return enqueue(() => saveRec(rec, mine))
   }
@@ -326,6 +422,11 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     edit(input.value, costs.value)
     setCosts(rec, fitCosts(costs.value, input.value.custom.length))
     if (state.value !== 'saving') state.value = 'dirty'
+    void persist(rec)
+    schedule(rec)
+  }
+
+  function schedule(rec: SaveRec): void {
     clearTimer()
     timer = setTimeout(() => {
       timer = null
@@ -360,12 +461,10 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
       const latest = await supabase.rpc('price_list_current')
       if (latest.error) throw latest.error
       const current = latest.data as VersionRpc | null
-      let saved: Costs = []
-      if (canCost()) {
-        const cs = await supabase.from('quote_costs').select('custom').eq('quote_id', quoteId).maybeSingle()
-        if (cs.error) throw cs.error
-        saved = ((cs.data as { custom: Costs } | null)?.custom ?? []) as Costs
-      }
+      const saved: Costs = canCost() ? await readCosts(quoteId) : []
+      if (mine !== epoch || seq !== loadSeq) return
+      const userId = session.user?.id
+      const found = userId === undefined ? null : await drafts.get(userId, quoteId)
       if (mine !== epoch || seq !== loadSeq) return
 
       const inp = toInput(row.input)
@@ -387,16 +486,24 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         savedCustom: JSON.stringify(snap.custom),
         savedCosts: [...cur],
         conflict: false,
+        drafted: false,
       }
+      const applied =
+        found !== null && found.tenantId === session.membership?.tenantId ? applyDraft(rec, found) : null
       active = rec
       quote.value = rec.head
       consult.value = toConsult(c.data as ConsultRow)
       doc.value = version.doc
-      input.value = inp
-      costs.value = cur
+      input.value = rec.input
+      costs.value = rec.costs
       latestVersionId.value = current?.id ?? null
-      state.value = 'saved'
+      conflictKind.value = applied?.conflict ?? null
+      priceMoved.value = applied?.priceMoved ?? false
+      draftSafe.value = true
+      state.value = rec.conflict ? 'conflict' : applied?.dirty ? 'dirty' : 'saved'
+      if (rec.conflict) error.value = ERROR_MESSAGES.conflict
       savedAt.value = null
+      if (applied?.dirty) schedule(rec)
     } catch (e) {
       if (mine === epoch && seq === loadSeq) {
         clearView()
@@ -405,6 +512,97 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     } finally {
       if (seq === loadSeq) loading.value = false
     }
+  }
+
+  // 서버에서 읽은 기록(rec) 위에 기기의 초안을 얹는다. rec을 고치고, 화면이 알아야 할 것을 돌려준다.
+  function applyDraft(rec: Rec, d: Draft): { dirty: boolean; conflict: null | 'conflict' | 'locked'; priceMoved: boolean } {
+    const server = rec.input
+    const length = server.custom.length
+    const same = canon(stripCost(server)) === canon(stripCost(toInput(d.input)))
+    const samePrice = d.head.priceListVersionId === rec.head.priceListVersionId
+    const editable = rec.head.status === 'draft'
+    const mine = () => {
+      rec.input = toInput(d.input)
+      rec.costs = fitCosts(d.costs, rec.input.custom.length)
+      rec.savedJson = d.savedJson
+      rec.savedCustom = d.savedCustom
+      rec.savedCosts = d.savedCosts
+      rec.drafted = true
+    }
+    const done = { dirty: false, conflict: null, priceMoved: false }
+    if (d.blocked === null && editable && samePrice && d.head.version === rec.head.version) {
+      mine()
+      return { ...done, dirty: true }
+    }
+    if (same && samePrice) {
+      // 입력은 이미 올라갔다(또는 다른 곳에서 같은 값이 됐다). 남은 것은 원가뿐이다.
+      rec.drafted = true
+      const want = fitCosts(d.costs, length)
+      if (!canCost() || d.costs.length === 0 || sameCosts(want, rec.costs)) {
+        drop(rec)
+        return done
+      }
+      const untouched = sameCosts(rec.costs, fitCosts(d.savedCosts, length)) || sameCosts(rec.costs, nulls(length))
+      if (editable && untouched) {
+        rec.costs = want
+        return { ...done, dirty: true }
+      }
+    }
+    rec.conflict = true
+    const conflict = editable ? ('conflict' as const) : ('locked' as const)
+    // 가격표가 다르면 초안 값을 지금 문서로 그릴 수 없다. 서버 값을 보이고 초안은 남긴다.
+    if (!samePrice) {
+      rec.drafted = false
+      return { ...done, conflict, priceMoved: true }
+    }
+    mine()
+    return { ...done, conflict }
+  }
+
+  // 충돌: 서버의 지금 version 위에 내 값을 쓴다.
+  async function resolveMine(): Promise<boolean> {
+    const rec = active
+    if (rec === null || !rec.conflict || !canKeepMine.value || loading.value) return false
+    const mine = epoch
+    try {
+      const stored = await readStored(rec.head.id)
+      if (mine !== epoch || rec !== active) return false
+      if (stored === null || stored.status !== 'draft') {
+        conflictKind.value = 'locked'
+        return false
+      }
+      if (stored.priceListVersionId !== rec.head.priceListVersionId) {
+        priceMoved.value = true
+        return false
+      }
+      const length = stored.input.custom.length
+      const storedCosts = fitCosts(canCost() ? await readCosts(rec.head.id) : [], length)
+      if (mine !== epoch || rec !== active) return false
+      rec.savedJson = JSON.stringify(stored.input)
+      rec.savedCustom = JSON.stringify(stored.input.custom)
+      rec.savedCosts = storedCosts
+      patchHead(rec, { version: stored.version })
+      rec.conflict = false
+      conflictKind.value = null
+      error.value = ''
+      state.value = 'dirty'
+      void persist(rec)
+      return await flush()
+    } catch (e) {
+      reportNetwork(e)
+      if (rec === active) error.value = messageFor(e)
+      return false
+    }
+  }
+
+  // 충돌: 기기의 초안을 버리고 서버 값을 다시 읽는다.
+  async function resolveTheirs(): Promise<void> {
+    const rec = active
+    const userId = session.user?.id
+    if (rec === null || userId === undefined) return
+    rec.drafted = false
+    await drafts.remove(userId, rec.head.id)
+    await load(rec.head.id)
   }
 
   // 최신 가격표로 바꾼다. 없는 옵션은 빼고, 없는 지역은 비우고, 새 버전으로 저장한다. 금액이 달라진 문 번호를 돌려준다.
@@ -513,5 +711,10 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     change,
     flush,
     reprice,
+    draftSafe,
+    conflictKind,
+    canKeepMine,
+    resolveMine,
+    resolveTheirs,
   }
 })
