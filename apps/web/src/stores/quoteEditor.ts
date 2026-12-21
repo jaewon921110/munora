@@ -77,11 +77,10 @@ function canon(v: unknown): string {
 async function readStored(
   quoteId: string,
 ): Promise<{ version: number; status: string; input: QuoteInput; priceListVersionId: string } | null> {
-  const res = await supabase
-    .from('quotes')
-    .select('version, status, input, price_list_version_id')
-    .eq('id', quoteId)
-    .maybeSingle()
+  // 대기열 안에서 부르므로 매달린 요청은 8초에 끊는다(아래 쓰기들도 같다)
+  const res = await within(
+    supabase.from('quotes').select('version, status, input, price_list_version_id').eq('id', quoteId).maybeSingle(),
+  )
   if (res.error) throw res.error
   const row = res.data as { version: number; status: string; input: unknown; price_list_version_id: string } | null
   return row === null
@@ -95,7 +94,7 @@ async function readStored(
 }
 
 async function readCosts(quoteId: string): Promise<Costs> {
-  const res = await supabase.from('quote_costs').select('custom').eq('quote_id', quoteId).maybeSingle()
+  const res = await within(supabase.from('quote_costs').select('custom').eq('quote_id', quoteId).maybeSingle())
   if (res.error) throw res.error
   return ((res.data as { custom: Costs } | null)?.custom ?? []) as Costs
 }
@@ -114,11 +113,11 @@ function notFound(): Error {
 // 원가 행을 쓴다. 행이 없으면(갱신 0행) 새로 넣는다. upsert는 권한이 없어 쓰지 않는다.
 // 갱신과 넣기 사이에 alive()가 거짓이면(사용자·업체가 바뀌었으면) 넣지 않는다. 넣었으면 true.
 async function writeCosts(quoteId: string, custom: Costs, alive: () => boolean): Promise<boolean> {
-  const res = await supabase.from('quote_costs').update({ custom }).eq('quote_id', quoteId).select('quote_id')
+  const res = await within(supabase.from('quote_costs').update({ custom }).eq('quote_id', quoteId).select('quote_id'))
   if (res.error) throw res.error
   if (((res.data ?? []) as unknown[]).length > 0) return true
   if (!alive()) return false
-  const ins = await supabase.from('quote_costs').insert({ quote_id: quoteId, custom })
+  const ins = await within(supabase.from('quote_costs').insert({ quote_id: quoteId, custom }))
   if (ins.error) throw ins.error
   return true
 }
@@ -344,13 +343,26 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         if (active === rec) state.value = 'saving'
 
         if (inputDirty) {
+          // 직접 입력이 바뀐 저장은 DB가 원가 행을 지운다. 지우기 전에 다른 기기가 원가를 바꿨는지 본다.
+          // 전부 null인 것은 응답을 잃은 내 저장이 지운 것일 수 있어 넘어간다.
+          if (customDirty && canCost()) {
+            const n = (JSON.parse(rec.savedCustom) as unknown[]).length
+            const stored = fitCosts(await readCosts(rec.head.id), n)
+            if (mine !== epoch) return false
+            if (!sameCosts(stored, nulls(n)) && !sameCosts(stored, fitCosts(rec.savedCosts, n)) && !sameCosts(stored, costsNow)) {
+              markConflict(rec)
+              return false
+            }
+          }
           if (mine !== epoch) return false
-          const res = await supabase
-            .from('quotes')
-            .update({ input: snap })
-            .eq('id', rec.head.id)
-            .eq('version', rec.head.version)
-            .select('version')
+          const res = await within(
+            supabase
+              .from('quotes')
+              .update({ input: snap })
+              .eq('id', rec.head.id)
+              .eq('version', rec.head.version)
+              .select('version'),
+          )
           if (res.error) throw res.error
           // 쓰는 동안 사용자나 업체가 바뀌었으면 여기서 끝낸다(아래 초안 쓰기가 새 사용자 이름으로 남지 않게)
           if (mine !== epoch) return false
@@ -628,6 +640,8 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
           return true
         }
         rec.head.version = stored.version
+        // 직접 입력이 이미 올라갔으면 DB가 원가 행을 지웠다. 기준선은 null이다.
+        if (canon(stored.input.custom) !== canon(JSON.parse(d.savedCustom))) rec.savedCosts = nulls(stored.input.custom.length)
         rec.savedJson = JSON.stringify(stored.input)
         rec.savedCustom = JSON.stringify(stored.input.custom)
       }
@@ -646,6 +660,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     if (userId === undefined || tenantId === undefined || isNavigatorOffline()) return
     // 화면 견적의 남은 편집은 편집기가 보낸다
     if (state.value === 'dirty' || state.value === 'error') await flush()
+    if (mine !== epoch) return
     for (const d of await drafts.refresh(userId, tenantId)) {
       if (mine !== epoch) return
       if (d.head.id === active?.head.id || d.head.id === loadingId) continue

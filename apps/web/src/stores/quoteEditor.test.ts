@@ -1326,3 +1326,110 @@ describe('초안의 사용자 격리', () => {
     expect(await useDrafts().refresh('u1', 't1')).toHaveLength(1)
   })
 })
+describe('최종 리뷰에서 나온 것', () => {
+  let online: typeof h.respond
+  beforeEach(() => {
+    resetConnection()
+    online = h.respond = (call) => {
+      if (call.table === 'quotes' && !has(call, 'maybeSingle') && !has(call, 'update')) return { data: [], error: null }
+      if (call.table === 'quote_costs' && has(call, 'in')) return { data: [], error: null }
+      return defaultRespond(call)
+    }
+  })
+
+  const drafts = () => useDrafts().refresh('u1', 't1')
+  const fail = () => ({ data: null, error: { message: 'TypeError: Failed to fetch' } })
+  const hang = () => new Promise<Result>(() => {})
+
+  // q1을 끊긴 채 고치고 q2로 옮긴 뒤 다시 연결된 상태
+  async function leftBehind(edit: (i: QuoteInput, c: Costs) => void) {
+    dbCosts = [1000]
+    signIn()
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    await useOfflineCache().prefetch('c1')
+    h.respond = fail
+    store.change(edit)
+    await settle()
+    await store.load('q2').catch(() => {})
+    await settle()
+    h.respond = online
+    h.calls.length = 0
+    return store
+  }
+
+  const moreCustom = (i: QuoteInput) => {
+    i.custom[0].qty = 3
+  }
+
+  it('직접 입력을 고친 초안도 다른 기기가 바꾼 원가를 덮지 않는다', async () => {
+    const store = await leftBehind(moreCustom)
+    dbCosts = [5000]
+    await store.syncDrafts()
+    await settle()
+    expect(updates('quotes')).toHaveLength(0)
+    expect(updates('quote_costs')).toHaveLength(0)
+    expect((await drafts())[0].blocked).toBe('conflict')
+  })
+
+  it('직접 입력을 올린 응답을 잃었어도(원가 행은 DB가 지움) 가짜 충돌이 아니다', async () => {
+    const store = await leftBehind(moreCustom)
+    dbVersion = 2
+    dbInput = { ...dbInput, custom: [{ name: '보강', qty: 3, price: 15_000 }] }
+    dbCosts = null
+    await store.syncDrafts()
+    expect(payloadOf(updates('quote_costs')[0])).toEqual({ custom: [1000] })
+    expect(await drafts()).toEqual([])
+  })
+
+  it('올리기 요청이 매달려도 8초 뒤 풀리고 다음에 다시 올린다', async () => {
+    const store = await leftBehind((i) => {
+      i.discountPct = 3
+    })
+    h.respond = (call) => (call.table === 'quotes' && has(call, 'maybeSingle') ? hang() : online(call))
+    const first = store.syncDrafts()
+    await vi.advanceTimersByTimeAsync(8000)
+    await first
+    h.respond = online
+    await store.syncDrafts()
+    expect(await drafts()).toEqual([])
+  })
+
+  it('저장 요청이 매달려도 8초 뒤 오류로 남고 다음 저장이 간다', async () => {
+    signIn()
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    h.respond = (call) => (call.table === 'quotes' && has(call, 'update') ? hang() : online(call))
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    const first = store.flush()
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(await first).toBe(false)
+    expect(store.state).toBe('error')
+    h.respond = online
+    expect(await store.flush()).toBe(true)
+  })
+
+  it('저장을 기다리는 사이 사용자가 바뀌면 올리기가 이전 사용자의 초안 목록을 부르지 않는다', async () => {
+    signIn()
+    useDrafts().use(memoryBackend())
+    const store = useQuoteEditor()
+    await store.load('q1')
+    let release!: (r: Result) => void
+    h.respond = (call) =>
+      call.table === 'quotes' && has(call, 'update') ? new Promise<Result>((r) => (release = r)) : online(call)
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    const job = store.syncDrafts()
+    await settle()
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    release({ data: [{ version: 2 }], error: null })
+    await job
+    await settle()
+    expect(useDrafts().list).toEqual([])
+  })
+})
