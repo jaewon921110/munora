@@ -209,3 +209,54 @@ export async function prepareOwner(): Promise<Owner> {
     rpc: (name, args = {}) => call(`호출 ${name}`, `/rest/v1/rpc/${name}`, { key: publishable, token, method: 'POST', body: args }),
   }
 }
+
+export interface Member {
+  email: string
+  password: string
+  userId: string
+  token: string
+  // 그 사람의 권한으로 읽는다(RLS)
+  get(path: string): Promise<unknown>
+}
+
+// 사장의 초대 → 사용자 → 로그인 → 초대 수락 → 표시 이름
+export async function addMember(owner: Owner, role: 'staff' | 'counselor', displayName: string): Promise<Member> {
+  const publishable = requireEnv('E2E_PUBLISHABLE_KEY')
+  const secret = requireEnv('E2E_SECRET_KEY')
+  const email = `e2e-${randomUUID()}@example.test`
+  const password = randomUUID()
+
+  const inviteToken = await owner.rpc('invite_create', { p_email: email, p_role: role })
+  if (typeof inviteToken !== 'string') throw new Error('초대 생성 응답이 문자열이 아니다')
+
+  const created = (await call('구성원 생성', '/auth/v1/admin/users', {
+    key: secret,
+    method: 'POST',
+    body: { email, password, email_confirm: true },
+  })) as { id?: unknown }
+  if (typeof created.id !== 'string') throw new Error('구성원 생성 응답에 id가 없다')
+
+  const session = (await call('구성원 로그인', '/auth/v1/token?grant_type=password', {
+    key: publishable,
+    method: 'POST',
+    body: { email, password },
+  })) as { access_token?: unknown }
+  if (typeof session.access_token !== 'string') throw new Error('구성원 로그인 응답에 토큰이 없다')
+  const token = session.access_token
+
+  await call('구성원 초대 수락', '/rest/v1/rpc/invite_accept', {
+    key: publishable,
+    token,
+    method: 'POST',
+    body: { p_token: inviteToken },
+  })
+  await call('구성원 이름', `/rest/v1/profiles?id=eq.${created.id}`, {
+    key: publishable,
+    token,
+    method: 'PATCH',
+    body: { display_name: displayName },
+    prefer: 'return=minimal',
+  })
+
+  return { email, password, userId: created.id, token, get: (path) => call('구성원 조회', path, { key: publishable, token }) }
+}

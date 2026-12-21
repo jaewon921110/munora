@@ -5,7 +5,7 @@ import type { Owner } from './api.ts'
 export const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 
 // 직원 로그인
-export async function signIn(page: Page, owner: Owner): Promise<void> {
+export async function signIn(page: Page, owner: Pick<Owner, 'email' | 'password'>): Promise<void> {
   await page.goto('/login')
   await page.getByLabel('이메일').fill(owner.email)
   await page.getByLabel('비밀번호').fill(owner.password)
