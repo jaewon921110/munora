@@ -376,11 +376,11 @@ async function removeQuote(quoteId: string): Promise<void> {
           {{ scheduleNotice }}
         </p>
         <p
-          v-if="schedules.error"
+          v-if="schedules.loadError"
           role="alert"
           class="alert"
         >
-          {{ UI.schedule.loadFailed }} {{ schedules.error }}
+          {{ UI.schedule.loadFailed }} {{ schedules.loadError }}
         </p>
         <ScheduleForm
           v-if="addingSchedule && ability.write"
@@ -391,7 +391,7 @@ async function removeQuote(quoteId: string): Promise<void> {
           @cancel="addingSchedule = false"
         />
         <p
-          v-if="!schedules.loading && !schedules.error && consultSchedules.length === 0 && !addingSchedule"
+          v-if="!schedules.loading && !schedules.loadError && consultSchedules.length === 0 && !addingSchedule"
           class="notice"
         >
           {{ UI.schedule.emptyConsult }}

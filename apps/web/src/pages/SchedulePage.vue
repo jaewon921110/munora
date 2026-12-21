@@ -114,14 +114,14 @@ function move(by: number): void {
       {{ UI.schedule.loading }}
     </p>
     <div
-      v-else-if="store.error"
+      v-else-if="store.loadError"
       class="alert-box"
     >
       <p
         role="alert"
         class="alert"
       >
-        {{ UI.schedule.loadFailed }} {{ store.error }}
+        {{ UI.schedule.loadFailed }} {{ store.loadError }}
       </p>
       <button
         type="button"
@@ -263,7 +263,7 @@ function move(by: number): void {
         </ul>
       </section>
       <p
-        v-if="!store.loading && !store.error && upcoming.length === 0 && late.length === 0"
+        v-if="!store.loading && !store.loadError && upcoming.length === 0 && late.length === 0"
         class="notice"
       >
         {{ UI.schedule.empty }}

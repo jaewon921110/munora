@@ -107,6 +107,17 @@ describe('일정 스토어', () => {
     expect(store.items).toEqual([])
   })
 
+  it('쓰기 실패는 읽기 실패로 보이지 않고, 읽기 실패만 loadError에 남는다', async () => {
+    const store = useSchedules()
+    await store.load({ from: null, to: null })
+    h.rpc.mockImplementation(async (name: string) => (name === 'schedule_list' ? ok([row('s1')]) : fail('conflict')))
+    await store.save('s1', 1, INPUT)
+    expect(store.loadError).toBe('')
+    h.rpc.mockImplementation(async () => fail('forbidden'))
+    await store.load({ from: null, to: null })
+    expect(store.loadError).toBe(ERROR_MESSAGES.forbidden)
+  })
+
   it('같은 업체의 구성원 정보가 새로 들어와도 목록을 지우지 않는다', async () => {
     const store = useSchedules()
     await store.load({ from: null, to: null })

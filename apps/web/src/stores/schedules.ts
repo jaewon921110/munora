@@ -19,7 +19,9 @@ export const useSchedules = defineStore('schedules', () => {
   const session = useSession()
   const items = ref<Schedule[]>([])
   const loading = ref(false)
+  // error는 마지막 작업의 오류, loadError는 목록 읽기의 오류(쓰기 실패를 읽기 실패로 보이지 않게)
   const error = ref('')
+  const loadError = ref('')
   let last: ScheduleQuery | null = null
   // 읽기 순번. 늦게 온 이전 응답과, 사용자·업체가 바뀌기 전의 응답을 버린다.
   let seq = 0
@@ -30,6 +32,7 @@ export const useSchedules = defineStore('schedules', () => {
     items.value = []
     loading.value = false
     error.value = ''
+    loadError.value = ''
   }
   // consults 스토어와 같은 방식. 일시적으로 없는 업체(undefined)는 업체 변경이 아니다.
   let tenantSeen: string | null = session.membership?.tenantId ?? null
@@ -63,7 +66,8 @@ export const useSchedules = defineStore('schedules', () => {
     if (mine !== seq) return
     loading.value = false
     reportNetwork(res.error)
-    if (res.error) error.value = messageFor(res.error)
+    loadError.value = res.error ? messageFor(res.error) : ''
+    if (res.error) error.value = loadError.value
     else items.value = (res.data ?? []) as Schedule[]
   }
 
@@ -71,6 +75,7 @@ export const useSchedules = defineStore('schedules', () => {
     if (JSON.stringify(q) !== JSON.stringify(last)) items.value = []
     last = q
     error.value = ''
+    loadError.value = ''
     await read(q)
   }
 
@@ -106,5 +111,5 @@ export const useSchedules = defineStore('schedules', () => {
     return res.error ? [] : ((res.data ?? []) as Busy[])
   }
 
-  return { items, loading, error, load, save, cancel, done, undone, busy }
+  return { items, loading, error, loadError, load, save, cancel, done, undone, busy }
 })
