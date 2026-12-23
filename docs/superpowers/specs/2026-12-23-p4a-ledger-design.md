@@ -87,14 +87,14 @@
 |---|---|---|
 | `vendor_list()` | 거래처 전부와 각 거래처의 `payable`(매입−지급)·`receivable`(매출−입금). 취소 기록 제외 | `forbidden` |
 | `ledger_list(p_vendor)` | 그 거래처(잔액 포함)와 원장 전부(작성자 이름 포함), 업체의 오늘 날짜 | `forbidden`, `not_found` |
-| `vendor_save(p_id, p_version, p_name, p_kind, p_memo, p_active)` | `p_version`이 null이면 그 id로 만들고, 아니면 고친다 | `forbidden`, `not_found`, `invalid`, `duplicate_name`, `conflict` |
-| `ledger_add(p_id, p_vendor, p_date, p_kind, p_amount, p_memo)` | 기록 추가 | `forbidden`, `not_found`, `invalid`, `vendor_inactive`, `conflict` |
+| `vendor_save(p_id, p_version, p_name, p_kind, p_memo, p_active)` | `p_version`이 null이면 그 id로 만들고, 아니면 고친다 | `forbidden`, `not_found`, `invalid_input`, `duplicate_name`, `conflict` |
+| `ledger_add(p_id, p_vendor, p_date, p_kind, p_amount, p_memo)` | 기록 추가 | `forbidden`, `not_found`, `invalid_input`, `vendor_inactive`, `conflict` |
 | `ledger_void(p_id)` | 취소 표시. 이미 취소한 것은 아무 일 없이 성공 | `forbidden`, `not_found` |
 
-- **새 거래처와 새 기록의 id는 화면이 만든다.** 같은 id와 같은 내용(기록은 거래처·날짜·종류·금액·메모, 거래처는 이름·구분·메모)으로 다시 부르면 새로 쓰지 않고 성공한다. 같은 id에 다른 내용이면 `conflict`. **[내 판단]** 화면은 서버가 성공이라고 답할 때까지 **입력을 고쳐도** 같은 id를 다시 쓴다. 응답만 잃고 이미 저장된 뒤에 새 id로 다시 보내면 같은 돈이 두 번 적히기 때문이다. `conflict`를 받으면 다시 불러와 "앞서 저장된 기록이 있습니다"라고 알리고, 그 뒤에야 새 id를 만든다.
+- **새 거래처와 새 기록의 id는 화면이 만든다.** 같은 id와 같은 내용(기록은 거래처·날짜·종류·금액·메모, 거래처는 이름·구분·메모)으로 다시 부르면 새로 쓰지 않고 성공한다. 같은 id에 다른 내용이면 `conflict`. **[내 판단]** 화면은 서버가 성공이라고 답할 때까지 **입력을 고쳐도** 같은 id를 다시 쓴다. 응답만 잃고 이미 저장된 뒤에 새 id로 다시 보내면 같은 돈이 두 번 적히기 때문이다. `conflict`를 받으면 다시 불러와 "앞서 저장된 기록이 있습니다"라고 알리고, 그 뒤에야 새 id를 만든다. 또 목록·원장을 읽어 왔을 때 대기 중인 id가 그 안에 있으면 이미 저장된 것이므로 대기 id를 버린다(버리지 않으면, 그 줄을 취소하고 다시 적거나 같은 내용을 하나 더 적을 때 서버가 성공만 답하고 아무것도 쓰지 않는다). 실패 직후의 다시 읽기에서 입력과 같은 줄이 보이면 성공으로 친다. id가 null이면 `invalid_input`이다.
 - 확인 순서: 권한·업체·중지 → 같은 id 재호출 → 나머지(`vendor_inactive`, 날짜 범위, 이름 중복). 재시도가 자기 이름과 겹치거나 그사이 거래처가 중지돼 실패하지 않게 한다. 동시에 두 번 눌러도 한 건만 남고 DB의 중복 키 오류가 그대로 나가지 않는다.
 - 중지(suspended) 업체의 쓰기는 `forbidden`이다(기존 함수와 같다).
-- 새 거래처의 `p_active`는 무시하고 사용 중으로 만든다. 길이를 넘는 이름·메모는 잘라내지 않고 `invalid`로 거절한다.
+- 새 거래처의 `p_active`는 무시하고 사용 중으로 만든다. 길이를 넘는 이름·메모는 잘라내지 않고 `invalid_input`로 거절한다.
 - `p_date`는 2020-01-01 ~ 업체 시간대의 오늘 + 31일.
 - 원장은 한 번에 전부 돌려준다. 한 거래처가 수천 건이 되면 나눠 받기를 더한다. **[내 판단]**
 - p4b에서 `ledger_add`·`ledger_void`에 "마감한 달은 거절"과 달 단위 잠금을 더한다.
