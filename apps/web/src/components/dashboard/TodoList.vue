@@ -3,9 +3,10 @@ import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { expiryText, upcoming, type DashboardTodo } from '../../lib/dashboard'
 import { monthDay } from '../../lib/schedule'
+import { monthName } from '../../lib/settlement'
 import { UI } from '../../messages'
 
-const props = defineProps<{ todo: DashboardTodo }>()
+const props = defineProps<{ todo: DashboardTodo; due?: string | null }>()
 
 const LIMIT = 5
 const open = ref<string[]>([])
@@ -44,6 +45,13 @@ const groups = computed(() => {
       rows: t.expiring.map((x) => ({ key: x.quoteId, to: `/quotes/${x.quoteId}`, name: named(x.customerName), note: expiryText(x.expiresAt, now) })),
     },
   ]
+  if (props.due) {
+    list.unshift({
+      id: 'settlement',
+      title: UI.dashboard.settlementDue,
+      rows: [{ key: props.due, to: `/settlement?month=${props.due}`, name: UI.dashboard.settlementDueRow(monthName(props.due)), note: '' }],
+    })
+  }
   return list.filter((g) => g.rows.length > 0)
 })
 

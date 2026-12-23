@@ -79,6 +79,7 @@ async function logout() {
         <TodoList
           v-if="dashboard.todo"
           :todo="dashboard.todo"
+          :due="dashboard.due"
         />
         <p
           v-else-if="dashboard.loadingTodo"
@@ -144,6 +145,13 @@ async function logout() {
         to="/vendors"
       >
         {{ UI.home.vendors }}
+      </RouterLink>
+      <RouterLink
+        v-if="session.membership?.can.finance"
+        class="button-link"
+        to="/settlement"
+      >
+        {{ UI.home.settlement }}
       </RouterLink>
       <RouterLink
         v-if="session.membership"

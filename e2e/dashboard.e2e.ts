@@ -53,7 +53,9 @@ test('사장은 알림을 눌러 시공을 완료하면 매출에 나타나고, 
   await section.getByRole('button', { name: '시공 완료', exact: true }).click()
   await expect(section.getByText('완료했습니다.', { exact: true })).toBeVisible()
   await page.goto('/')
-  await expect(todo.getByText('확인할 것이 없습니다.', { exact: true })).toBeVisible()
+  // 매월 1일에는 어제가 지난달이라 정산 알림이 뜬다. 완료 처리 알림만 사라졌는지 본다.
+  await expect(todo).toBeVisible()
+  await expect(todo).not.toContainText('완료 처리 안 한 시공')
 
   // 6. 매출: 연 보기의 표에 공급가. 어제가 지난해일 수 있어 연 보기로 본다.
   const rows = (await owner.get('/rest/v1/quote_signatures?select=snapshot')) as { snapshot: { result: { supply: number } } }[]

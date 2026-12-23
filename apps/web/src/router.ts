@@ -80,6 +80,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: UI.titles.vendor, requiresAuth: true },
   },
   {
+    path: '/settlement',
+    name: 'settlement',
+    component: () => import('./pages/SettlementPage.vue'),
+    meta: { title: UI.titles.settlement, requiresAuth: true },
+  },
+  {
     path: '/schedule',
     name: 'schedule',
     component: () => import('./pages/SchedulePage.vue'),
@@ -119,7 +125,7 @@ const routes: RouteRecordRaw[] = [
 ]
 
 // 로그인·멤버십이 있어도 표시 이름이 비어 있으면 이 화면들은 /profile로 먼저 보낸다
-const NAME_GATED: readonly string[] = ['home', 'members', 'pricing', 'consults', 'consult', 'quote', 'quote-sign', 'quote-signed', 'company', 'vendors', 'vendor']
+const NAME_GATED: readonly string[] = ['home', 'members', 'pricing', 'consults', 'consult', 'quote', 'quote-sign', 'quote-signed', 'company', 'vendors', 'vendor', 'settlement']
 
 export function createAppRouter(history: RouterHistory) {
   const router = createRouter({ history, routes })
@@ -165,7 +171,7 @@ export function createAppRouter(history: RouterHistory) {
       if (!hasMembership) return '/no-membership'
       return session.membership?.can.sign === true ? true : { name: 'quote', params: { id: to.params.id }, query: { customer: '1' } }
     }
-    if (to.name === 'vendors' || to.name === 'vendor') {
+    if (to.name === 'vendors' || to.name === 'vendor' || to.name === 'settlement') {
       if (!signedIn) return '/login'
       if (!hasMembership) return '/no-membership'
       return session.membership?.can.finance === true ? true : '/'

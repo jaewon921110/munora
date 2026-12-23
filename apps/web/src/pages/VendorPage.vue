@@ -30,6 +30,7 @@ watch(
   { immediate: true },
 )
 
+const closed = (e: LedgerEntry) => ledger.detail?.closedMonths.includes(e.date.slice(0, 7)) === true
 const words = (e: LedgerEntry) => [e.date, UI.ledger.entryKinds[e.kind], formatWon(e.amount)] as const
 
 async function voidEntry(entry: LedgerEntry): Promise<void> {
@@ -152,8 +153,14 @@ async function voidEntry(entry: LedgerEntry): Promise<void> {
               </span>
               <span class="sub">{{ [e.memo, e.createdByName].filter(Boolean).join(' · ') }}</span>
             </div>
+            <span
+              v-if="e.voidedAt === null && closed(e)"
+              class="sub"
+            >
+              {{ UI.ledger.closedMonth }}
+            </span>
             <button
-              v-if="e.voidedAt === null"
+              v-else-if="e.voidedAt === null"
               type="button"
               class="secondary"
               :aria-label="UI.ledger.voidLabel(...words(e))"

@@ -41,10 +41,13 @@ export const useDashboard = defineStore('dashboard', () => {
   const session = useSession()
   const todo = reader<DashboardTodo>('dashboard_todo')
   const sales = reader<Sales>('dashboard_sales')
+  // 마감할 달. 실패해도 알리지 않는다(알림 한 줄이 빠질 뿐이다)
+  const due = reader<string>('settlement_due')
 
   function reset(): void {
     todo.reset()
     sales.reset()
+    due.reset()
   }
   // consults 스토어와 같은 방식. 일시적으로 없는 업체(undefined)는 업체 변경이 아니다.
   let tenantSeen: string | null = session.membership?.tenantId ?? null
@@ -70,7 +73,8 @@ export const useDashboard = defineStore('dashboard', () => {
     todo: todo.data,
     todoError: todo.error,
     loadingTodo: todo.loading,
-    loadTodo: todo.load,
+    loadTodo: () => Promise.all([todo.load(), due.load()]),
+    due: due.data,
     sales: sales.data,
     salesError: sales.error,
     loadingSales: sales.loading,

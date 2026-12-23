@@ -28,7 +28,8 @@ function signIn(userId = 'u1') {
 beforeEach(() => {
   setActivePinia(createPinia())
   h.rpc.mockReset()
-  h.rpc.mockImplementation(async (name: string) => ok(name === 'dashboard_todo' ? TODO : SALES))
+  h.rpc.mockImplementation(async (name: string) =>
+    ok(name === 'dashboard_todo' ? TODO : name === 'settlement_due' ? '2026-11' : SALES))
   signIn()
 })
 
@@ -42,6 +43,24 @@ describe('대시보드 스토어', () => {
     expect(store.todo).toEqual(TODO)
     expect(store.sales).toEqual(SALES)
     expect(store.loadingTodo || store.loadingSales).toBe(false)
+  })
+
+  it('할 일과 함께 마감할 달을 읽고, 사용자가 바뀌면 비운다', async () => {
+    const store = useDashboard()
+    await store.loadTodo()
+    expect(calls('settlement_due')).toEqual([undefined])
+    expect(store.due).toBe('2026-11')
+    useSession().user = { id: 'u2', email: 'u2@example.com' }
+    expect(store.due).toBeNull()
+  })
+
+  it('마감할 달을 못 읽어도 할 일은 오류가 아니다', async () => {
+    h.rpc.mockImplementation(async (name: string) => (name === 'settlement_due' ? fail('forbidden') : ok(TODO)))
+    const store = useDashboard()
+    await store.loadTodo()
+    expect(store.todo).toEqual(TODO)
+    expect(store.todoError).toBe('')
+    expect(store.due).toBeNull()
   })
 
   it('매출이 실패해도 할 일은 남는다', async () => {
