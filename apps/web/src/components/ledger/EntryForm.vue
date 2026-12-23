@@ -19,11 +19,13 @@ const bad = ref<'date' | 'amount' | null>(null)
 const dateEl = ref<HTMLInputElement | null>(null)
 const amountEl = ref<HTMLInputElement | null>(null)
 
-// 실패로 보였던 추가가 뒤늦게 원장에 나타났다. 입력이 그대로면 저장된 것이니 비우고, 고쳤으면 알린다.
+// 실패로 보였던 추가가 뒤늦게 원장에 나타났다. 입력이 그대로면 저장된 것이니 비우고,
+// 고쳤거나 화면을 벗어났다 돌아와 비어 있으면 알린다. 알린 뒤에는 지운다(한 번만).
 watch(
   () => ledger.landed,
   (row) => {
-    if (!row || amount.value === '') return
+    if (!row) return
+    ledger.landed = null
     bad.value = null
     const same = row.voidedAt === null && row.kind === kind.value && row.date === date.value
       && row.amount === parseAmount(amount.value) && row.memo === memo.value.trim()
@@ -36,6 +38,7 @@ watch(
     problem.value = ''
     done.value = UI.ledger.added
   },
+  { immediate: true },
 )
 
 async function submit(): Promise<void> {
