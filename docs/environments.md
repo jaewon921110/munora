@@ -47,6 +47,7 @@
 | 2026-12-14 | 스테이징 `munora` | `0021` (온라인 승인, 시드 없음) | 드라이런에서 `0021` 하나 확인. 반영 뒤 `supabase migration list --remote`에서 `0001`~`0021` 일치. 함수 배포와 화면 병합은 8절 순서를 따른다 |
 | 2026-12-15 | 스테이징 `munora` | `0022` (현장 사진 표·저장소 버킷·정책, 시드 없음) | 드라이런에서 `0022` 하나 확인. 반영 뒤 읽기 전용 조회로 마이그레이션 22개, 비공개 버킷 `consult-photos`(5MB, `image/jpeg`), 저장소 정책 3개(읽기·넣기·지우기), 표 정책 7개 확인 |
 | 2026-12-18 | 스테이징 `munora` | `0023` (문 합성 표 `consult_composites`·조회 함수 `composite_catalog`, 시드 없음) | 드라이런에서 `0023` 하나 확인. 반영 뒤 같은 드라이런이 "Remote database is up to date"를 돌려줌. 병합은 반영 뒤 |
+| 2026-12-23 | 스테이징 `munora` | `0024`·`0025` (시공 완료 상태·견적 잠금, 일정 표·함수, 시드 없음) | 드라이런에서 두 개만 확인. 반영 뒤 `supabase migration list`에서 `0001`~`0025` 일치. 병합은 반영 뒤 |
 
 `pnpm db:reset`과 `pnpm db:test`는 로컬 전용이다. 원격에 대해 실행하지 않는다.
 
@@ -104,6 +105,7 @@
 | 2026-12-09 | 스테이징 `munora` | `sign-quote` (`main` b34df9a) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글. 로그인한 사용자의 서명(200)은 p2a-4 화면에서 확인 예정 |
 | 2026-12-11 | 스테이징 `munora` | `sign-quote` (`feat/p2a4b-sign` 8396c54, PR #9로 `main` 832b97a에 병합) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글. 2026-12-14 Pages 미리보기에서 로그인한 사용자의 실기기 서명 성공(사용자 확인) |
 | 2026-12-14 | 스테이징 `munora` | `sign-quote` (`feat/p2b-online-approval` f09c108, PR #11 병합 전. 0021 반영 뒤) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글, 가짜 링크 토큰 `approval_view` → 200 `{"state":"not_found"}`. 링크 만들기·승인 흐름은 미리보기 화면에서 확인 예정 |
+| 2026-12-23 | 스테이징 `munora` | `sign-quote` (`feat/p3a-schedule` eeaa293, PR #17 병합 전. 0024 반영 뒤) | 버전 4. 인증 없는 POST → 401 `{"code":"unauthorized"}`. 로그인한 사용자의 서명은 확인하지 않음 |
 
 ## 9. E2E 시험 (로컬 실행 절차)
 
@@ -142,3 +144,9 @@
 - 로컬 확인: `pnpm db:reset` 뒤 `pnpm db:test`, `pnpm test:e2e`의 `composite.e2e.ts`(9절 목록에 포함).
 - 2026-12-18: 0023을 스테이징에 반영한 뒤(3절 표) PR #14를 병합(`78faac5`). 웹은 Cloudflare Pages가 `main`에서 자동 배포한다.
 - 알려진 결정 대기: `composite_catalog()`는 보안 정의자 함수라 숨김 상품·옵션의 이름과 모양을 가격 권한 없는 활성 구성원에게도 돌려준다(가격·원가는 없음). 설계(스펙 5.2절)대로 두었다. 숨김 항목을 가격 권한자에게만 주려면 함수를 고치는 새 마이그레이션이 필요하고, 숨김 상품이 든 기존 견적의 문은 권한 없는 사람에게 그려지지 않게 된다.
+
+## 12. 일정과 시공 완료 (마이그레이션 0024·0025)
+
+- `0024_consult_done.sql`은 상담 상태 `done`과 시공 완료일 `done_on`을 더하고, 완료된 상담의 견적안·원가를 잠근다. `0025_schedules.sql`은 일정 표(`private` 스키마)와 보안 정의자 함수(`schedule_*`)를 만든다.
+- **반영 순서: 0024·0025를 대상 DB에 반영 → `sign-quote` 배포 → 웹 변경 병합.** 웹이 `done_on` 열을 읽으므로, 0024 없이 나가면 상담 목록이 실패한다. Pages 브랜치 미리보기도 같은 DB를 쓴다.
+- 2026-12-23: 위 순서로 반영하고(3절·8절 표) PR #17을 병합(`ae31d8a`). 병합 후 CI `web`·`db`·`edge`(E2E 19건, `schedule.e2e.ts` 포함)와 Cloudflare Pages가 성공했고 `/schedule`이 200. 운영 주소의 로그인 뒤 화면은 확인하지 않았다.
