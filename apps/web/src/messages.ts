@@ -621,6 +621,7 @@ export const UI = {
     yearLabel: (y: number) => `${y}년`,
     table: '표로 보기',
     period: '기간',
+    count: '건수',
     expired: '만료됨',
     expiresOn: (md: string) => `${md} 만료`,
   },
