@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { banner, monthName, monthOptions, prevMonth, profit, seenOf, toCsv, type Settlement, type SettlementData } from './settlement'
 
+const job = { date: '2026-11-03', customerName: '고객P', assigneeName: '', crewNames: ['가시공', '나시공'], total: 4_400_000 }
 const data: SettlementData = {
   month: '2026-11',
   sales: { count: 2, supply: 6_000_000, total: 6_600_000 },
   ledger: { purchase: 1_000_000, payment: 400_000, sale: 200_000, receipt: 0 },
   byAssignee: [{ name: '이담당', count: 1, total: 4_400_000 }, { name: '', count: 1, total: 2_200_000 }],
   byCrew: [{ name: '가시공', count: 2 }],
-  jobs: [{ date: '2026-11-03', customerName: '고객P', assigneeName: '', crewNames: ['가시공', '나시공'], total: 4_400_000 }],
+  jobs: [job],
 }
 const open = (month: string, today: string): Settlement => ({ month, today, data, closed: null, closedMonths: [] })
 
@@ -58,7 +59,6 @@ describe('CSV', () => {
   })
 
   it('글자 칸은 수식이 되지 않고 음수 금액은 숫자 그대로다', () => {
-    const job = data.jobs[0]!
     const csv = toCsv({ ...data, jobs: [{ ...job, customerName: '=HYPERLINK("x")' }] })
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`)
     for (const bad of ['+1', '-1', '@a', '\t=1']) {

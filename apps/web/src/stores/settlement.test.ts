@@ -75,7 +75,7 @@ describe('정산 스토어: 읽기', () => {
     get = () => new Promise<Result>((resolve) => { late = resolve })
     const slow = store.load('2026-09')
     expect(store.data).toBeNull()
-    get = (p) => ok(month(p!))
+    get = (p) => ok(month(String(p)))
     await store.load('2026-08')
     late(ok(month('2026-09')))
     await slow
@@ -119,7 +119,7 @@ describe('정산 스토어: 마감과 취소', () => {
 
   it('보던 값을 함께 보내고 같은 달을 다시 읽는다', async () => {
     const store = await loaded()
-    get = (p) => ok(month(p!, { closed: CLOSED }))
+    get = (p) => ok(month(String(p), { closed: CLOSED }))
     expect(await store.close('메모')).toBe(true)
     expect(calls('settlement_close')).toEqual([
       { p_month: '2026-11', p_note: '메모', p_seen: seenOf(month('2026-11').data) },
