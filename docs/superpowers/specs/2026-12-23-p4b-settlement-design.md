@@ -1,6 +1,6 @@
 # p4b 월 정산 마감 설계
 
-- 작성: 2026-12-23 · 상태: 검토 대기
+- 작성: 2026-12-23 · 상태: 승인(2026-12-23)
 - 앞 설계: `2026-12-03-saas-redesign-design.md` §10(정산), `2026-12-23-p4a-ledger-design.md`(원장), `2026-12-23-p3b-dashboard-design.md`(매출 기준)
 - 참고: 기존 앱의 `supabase/apply-finance.sql`(`settlement_preview`·`settlement_close`·`settlement_reopen`)과 정산 화면
 - **[내 판단]** 표시는 사용자와 정하지 않고 채운 것이다. 검토 때 봐 주면 된다.
@@ -92,8 +92,9 @@
 | `settlement_get(p_month)` | 집계(마감했으면 저장한 값), 마감 정보, 마감한 달 목록, 업체의 오늘 | `finance` | `forbidden`, `invalid_input` |
 | `settlement_close(p_month, p_note, p_seen)` | 끝난 달을 마감. `p_seen`(화면이 보던 시공 건수·합계와 원장 네 합계)이 지금 값과 다르면 거절 | `finance` | `forbidden`, `invalid_input`, `conflict` |
 | `settlement_reopen(p_month)` | 마감 취소 | **사장만** | `forbidden`, `invalid_input` |
+| `settlement_due()` | 홈 알림에 쓸 달(§4)이나 null | 권한이 없으면 null | 없음 |
 
-- `p_month`는 `YYYY-MM`. 끝난 달 = 업체 시간대의 이번 달보다 앞이고 2020-01 이후. 그 밖은 `invalid_input`.
+- `p_month`는 `YYYY-MM`. 끝난 달 = 업체 시간대의 이번 달보다 앞이고 2020-01 이후. `settlement_get`은 끝난 달과 이번 달을, 마감·취소는 끝난 달만 받는다. 그 밖은 `invalid_input`.
 - 이미 마감한 달을 마감하면 `conflict`(화면은 다시 불러와 마감 상태를 보인다). 마감하지 않은 달을 취소하면 아무 일 없이 성공한다.
 - **달 잠금**: 쓰기(원장 추가·취소, 상담 트리거)는 그 업체·달의 공유 잠금을, 마감·취소는 배타 잠금을 잡고 트랜잭션이 끝날 때 푼다. 잠금을 잡은 뒤 마감 여부를 확인하므로, 마감과 동시에 들어온 쓰기는 집계에 들어가거나 `month_closed`로 거절된다.
 - `ledger_add`: p4a의 확인 순서에서 **같은 id 재호출 다음**에 마감 검사를 둔다(이미 저장된 기록의 재시도는 성공). `ledger_void`: 이미 취소한 것은 그대로 성공.
