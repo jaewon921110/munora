@@ -40,6 +40,7 @@ vi.mock('./pages/CompanyPage.vue', () => ({ default: {} }))
 vi.mock('./pages/ApprovePage.vue', () => ({ default: {} }))
 vi.mock('./pages/VendorsPage.vue', () => ({ default: {} }))
 vi.mock('./pages/VendorPage.vue', () => ({ default: {} }))
+vi.mock('./pages/SettlementPage.vue', () => ({ default: {} }))
 
 const SESSION = { user: { id: 'u1', email: 'member@example.com' } }
 
@@ -261,6 +262,10 @@ describe('거래처 화면 가드', () => {
     ['시공', '/vendors/x', SESSION, member('staff'), '김시공', '/'],
     ['로그인 전', '/vendors', null, null, '', '/login'],
     ['표시 이름이 빈 사장', '/vendors/x', SESSION, member('owner'), '', '/profile'],
+    ['사장의 정산', '/settlement?month=2026-11', SESSION, member('owner'), '김사장', '/settlement?month=2026-11'],
+    ['상담의 정산', '/settlement', SESSION, member('counselor'), '김상담', '/'],
+    ['로그인 전 정산', '/settlement', null, null, '', '/login'],
+    ['표시 이름이 빈 사장의 정산', '/settlement', SESSION, member('owner'), '', '/profile'],
   ])('%s: %s', async (_who, path, session, membership, name, expected) => {
     expect(await visit(path, session, membership, name)).toBe(expected)
   })
