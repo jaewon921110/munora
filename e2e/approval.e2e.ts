@@ -1,10 +1,10 @@
 import { devices, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { prepareOwner, type Owner } from './support/api.ts'
 import { drawSignature } from './support/signature.ts'
+import { addDoor } from './support/ui.ts'
 
 const CUSTOMER = '김고객'
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-const PRODUCT_ITEM = /^E2E 시험 문 [\d,]+원$/
 // 승인 링크: /approve#<토큰 43자>. 값은 기록하지 않고 형식만 검사한다.
 const LINK_RE = /\/approve#[A-Za-z0-9_-]{43}$/
 const REVISION_NOTE = '문 색을 바꿔 주세요.'
@@ -34,8 +34,7 @@ async function createQuote(page: Page): Promise<{ consultId: string; quoteId: st
   await page.waitForURL(new RegExp(`/quotes/${UUID}$`))
   const quoteId = new URL(page.url()).pathname.split('/')[2]
 
-  await page.getByRole('button', { name: '문 추가', exact: true }).click()
-  await page.getByRole('button', { name: PRODUCT_ITEM }).click()
+  await addDoor(page)
   await page.getByLabel('폭', { exact: true }).fill('900')
   await page.getByLabel('높이', { exact: true }).fill('2100')
   await page.getByLabel('출장 지역', { exact: true }).selectOption({ label: 'E2E 출장 지역 (30,000원)' })

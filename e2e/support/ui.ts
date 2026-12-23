@@ -25,13 +25,20 @@ export async function newConsult(page: Page, customer: string): Promise<string> 
   return new URL(page.url()).pathname.split('/')[2]
 }
 
+// 문 추가에서 시험 상품을 고른다. 시트가 닫히면 앱이 새 문의 위치 이름 칸으로 초점을 옮기는데, 닫힘 이벤트는 늦게(다음 화면 갱신 때) 온다.
+// 그 전에 폭을 채우면 글자가 위치 이름 칸에 들어가 견적이 계산되지 않으므로, 초점이 옮겨진 뒤에 돌아온다.
+export async function addDoor(page: Page): Promise<void> {
+  await page.getByRole('button', { name: '문 추가', exact: true }).click()
+  await page.getByRole('button', { name: /^E2E 시험 문 [\d,]+원$/ }).click()
+  await expect(page.getByLabel('위치 이름', { exact: true })).toBeFocused()
+}
+
 // 상담에서 새 견적안을 만들고 문 1개를 넣는다. 견적 id를 돌려준다. 상담 화면에서 시작해 견적 화면에서 끝난다.
 export async function newQuoteWithDoor(page: Page, owner: Owner): Promise<string> {
   await page.getByRole('button', { name: '새 견적안', exact: true }).click()
   await page.waitForURL(new RegExp(`/quotes/${UUID}$`))
   const quoteId = new URL(page.url()).pathname.split('/')[2]
-  await page.getByRole('button', { name: '문 추가', exact: true }).click()
-  await page.getByRole('button', { name: /^E2E 시험 문 [\d,]+원$/ }).click()
+  await addDoor(page)
   await page.getByLabel('폭', { exact: true }).fill('900')
   await page.getByLabel('높이', { exact: true }).fill('2100')
   await expect.poll(() => quoteJson(owner, quoteId)).toContain(owner.productId)
