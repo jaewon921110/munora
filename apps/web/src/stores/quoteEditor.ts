@@ -40,6 +40,8 @@ interface Rec {
   conflict: boolean
   // 이 기록이 기기에 초안을 남겼거나 초안에서 왔다. 그런 기록만 초안을 지운다(다른 탭의 초안을 지우지 않게).
   drafted: boolean
+  // 상담이 완료·종료돼 서버가 거부했다. 초안에 막힘으로 남긴다.
+  locked?: boolean
 }
 // 저장에는 가격표 문서가 필요 없다(초안만으로도 올린다)
 type SaveRec = Omit<Rec, 'doc'>
@@ -54,6 +56,11 @@ function fitCosts(c: Costs, n: number): Costs {
 
 function nulls(n: number): Costs {
   return Array.from({ length: n }, () => null)
+}
+
+function isConsultShut(e: unknown): boolean {
+  const message = (e as { message?: unknown } | null)?.message
+  return message === 'consult_done' || message === 'consult_closed'
 }
 
 function sameCosts(a: Costs, b: Costs): boolean {
@@ -293,7 +300,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
       savedJson: rec.savedJson,
       savedCustom: rec.savedCustom,
       savedCosts: cost ? rec.savedCosts : [],
-      blocked: rec.conflict ? 'conflict' : null,
+      blocked: rec.locked ? 'locked' : rec.conflict ? 'conflict' : null,
     }
   }
 
@@ -426,6 +433,11 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
       }
     } catch (e) {
       reportNetwork(e)
+      // 완료·종료된 상담은 다시 보내도 받지 않는다. 초안은 막힘으로 남기고, 상담이 다시 열리면 견적 화면에서 고른다.
+      if (mine === epoch && rec.drafted && isConsultShut(e)) {
+        rec.locked = true
+        await persist(rec)
+      }
       if (active === rec) {
         state.value = 'error'
         error.value = messageFor(e)
@@ -563,7 +575,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
           conflict: false,
           drafted: false,
         }
-        if (found !== null && found.tenantId === session.membership?.tenantId) applied = applyDraft(rec, found)
+        if (found !== null && found.tenantId === session.membership?.tenantId) applied = applyDraft(rec, found, src.consult.status !== 'done' && src.consult.status !== 'closed')
       }
       active = rec
       quote.value = rec.head
@@ -715,12 +727,12 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     return true
   }
   // 서버에서 읽은 기록(rec) 위에 기기의 초안을 얹는다. rec을 고치고, 화면이 알아야 할 것을 돌려준다.
-  function applyDraft(rec: Rec, d: Draft): { dirty: boolean; conflict: null | 'conflict' | 'locked'; priceMoved: boolean } {
+  function applyDraft(rec: Rec, d: Draft, open: boolean): { dirty: boolean; conflict: null | 'conflict' | 'locked'; priceMoved: boolean } {
     const server = rec.input
     const length = server.custom.length
     const same = canon(stripCost(server)) === canon(stripCost(toInput(d.input)))
     const samePrice = d.head.priceListVersionId === rec.head.priceListVersionId
-    const editable = rec.head.status === 'draft'
+    const editable = rec.head.status === 'draft' && open
     const mine = () => {
       rec.input = toInput(d.input)
       rec.costs = fitCosts(d.costs, rec.input.custom.length)

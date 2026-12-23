@@ -20,7 +20,7 @@ export function consultAbility(
   const write = !me.suspended && (mine || c.assigneeId === me.userId || me.can.edit_all)
   return {
     write,
-    newQuote: write && c.status !== 'closed',
+    newQuote: write && c.status !== 'closed' && c.status !== 'done',
     close: write && me.can.end_consult && c.status !== 'closed',
     reopen: write && me.can.reopen && c.status === 'closed',
     remove: write && me.can.delete && (c.signedQuoteId === null || me.can.delete_signed),

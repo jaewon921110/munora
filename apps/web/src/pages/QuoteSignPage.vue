@@ -14,7 +14,7 @@ import { useSession } from '../stores/session'
 // 서명본 PNG는 서버가 273,090자 이하만 받는다
 const PNG_MAX = 273090
 // 이 오류가 오면 서명 칸과 입력을 잠그고 견적으로 돌아가게 한다
-const LOCKING: readonly string[] = ['consult_closed', 'forbidden', 'not_found']
+const LOCKING: readonly string[] = ['consult_closed', 'consult_done', 'forbidden', 'not_found']
 
 const route = useRoute()
 const router = useRouter()
@@ -373,7 +373,7 @@ watch(
             {{ UI.quote.sign.retry }}
           </button>
           <RouterLink
-            v-else-if="failure === 'consult_closed' || failure === 'forbidden' || failure === 'not_found'"
+            v-else-if="failure !== null && LOCKING.includes(failure)"
             :to="backToQuote"
             class="back"
           >

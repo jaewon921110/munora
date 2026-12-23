@@ -112,6 +112,7 @@ function membership(over: Partial<SessionMembership> = {}): SessionMembership {
 
 // 시험 중 DB에 있는 견적안 상태(상태·입력)와 원가 행
 let dbStatus = 'draft'
+let dbConsultStatus = 'open'
 let dbInput: QuoteInput
 let dbCosts: Costs | null = null
 let dbVersion = 1
@@ -171,7 +172,7 @@ const updates = (table: string) => h.calls.filter((c) => c.table === table && ha
 // 기본 응답: 견적안·상담·원가 읽기와 견적안·원가 쓰기(한 행 성공)
 function defaultRespond(call: Call): Result {
   if (call.table === 'quotes' && has(call, 'maybeSingle')) return { data: quoteRow(String(eqOf(call, 'id'))), error: null }
-  if (call.table === 'consults' && has(call, 'maybeSingle')) return { data: CONSULT_ROW, error: null }
+  if (call.table === 'consults' && has(call, 'maybeSingle')) return { data: { ...CONSULT_ROW, status: dbConsultStatus }, error: null }
   if (call.table === 'quotes' && has(call, 'update')) return { data: [{ version: 2 }], error: null }
   if (call.table === 'quote_costs' && has(call, 'maybeSingle')) {
     return { data: dbCosts === null ? null : { custom: dbCosts }, error: null }
@@ -206,6 +207,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.calls.length = 0
   dbStatus = 'draft'
+  dbConsultStatus = 'open'
   dbCosts = null
   dbVersion = 1
   dbPriceList = 'v1'
@@ -1206,6 +1208,34 @@ describe('올리기', () => {
     await store.syncDrafts()
     expect((await drafts())[0].blocked).toBe('locked')
     expect(updates('quotes')).toHaveLength(0)
+  })
+
+  it.each(['consult_done', 'consult_closed'])('%s로 거부되면 막힘으로 남고 다시 보내지 않는다', async (message) => {
+    const store = await leftBehind()
+    h.respond = (call) =>
+      call.table === 'quotes' && has(call, 'update') ? { data: null, error: { code: 'P0001', message } } : online.respond(call)
+    await store.syncDrafts()
+    expect((await drafts())[0].blocked).toBe('locked')
+    h.calls.length = 0
+    await store.syncDrafts()
+    expect(updates('quotes')).toHaveLength(0)
+  })
+
+  it('막힌 초안은 상담이 완료인 동안은 버리기만, 다시 열리면 고를 수 있다', async () => {
+    const store = await leftBehind()
+    h.respond = (call) =>
+      call.table === 'quotes' && has(call, 'update') ? { data: null, error: { code: 'P0001', message: 'consult_done' } } : online.respond(call)
+    await store.syncDrafts()
+    h.respond = online.respond
+    dbConsultStatus = 'done'
+    await store.load('q1')
+    expect(store.conflictKind).toBe('locked')
+    expect(store.readonly).toBe(true)
+    await store.load('q2')
+    dbConsultStatus = 'signed'
+    await store.load('q1')
+    expect(store.conflictKind).toBe('conflict')
+    expect(store.input.discountPct).toBe(3)
   })
 
   it('없어진 견적은 deleted이고 버릴 수 있다', async () => {

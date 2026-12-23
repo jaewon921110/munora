@@ -177,6 +177,7 @@ describe('상담 화면 보조 함수', () => {
   it('상담 상태 문구와 수정일(로컬 날짜)을 만든다', () => {
     expect(consultStatusLabel('signed')).toBe('서명 확정')
     expect(consultStatusLabel('closed')).toBe('종료')
+    expect(consultStatusLabel('done')).toBe('시공 완료')
     expect(dayLabel(new Date(2026, 11, 5, 12).toISOString())).toBe('2026.12.05')
   })
 })
@@ -714,5 +715,20 @@ describe('온라인 승인 표시', () => {
     expect(store.list.map((c) => c.id)).toEqual(['c1'])
     expect(store.error).toBe('')
     expect(store.approvalBadges.size).toBe(0)
+  })
+})
+
+describe('구성원만 읽기', () => {
+  it('일정 화면용으로 구성원 이름을 읽는다', async () => {
+    setActivePinia(createPinia())
+    h.from.mockImplementation((table: string) => builder(table))
+    h.respond = (call) => {
+      if (call.table === 'memberships') return { data: [{ user_id: 'u2', role: 'staff' }], error: null }
+      if (call.table === 'profiles') return { data: [{ id: 'u2', display_name: '박팀장' }], error: null }
+      return { data: null, error: null }
+    }
+    const store = useConsults()
+    await store.loadMembers()
+    expect(store.members).toEqual([{ userId: 'u2', name: '박팀장' }])
   })
 })

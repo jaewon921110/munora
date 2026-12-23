@@ -19,7 +19,9 @@ export interface Consult {
   memo: string
   assigneeId: string | null
   createdBy: string
-  status: 'open' | 'signed' | 'closed'
+  status: 'open' | 'signed' | 'done' | 'closed'
+  // 시공 완료일(업체 달력). 완료한 적이 없으면 null
+  doneOn: string | null
   signedQuoteId: string | null
   version: number
   createdAt: string
@@ -61,13 +63,14 @@ export interface ConsultRow {
   created_by: string
   status: string
   signed_quote_id: string | null
+  done_on?: string | null
   version: number
   created_at: string
   updated_at: string
 }
 
 export const CONSULT_COLS =
-  'id, customer_name, customer_phone, site_address, memo, assignee_id, created_by, status, signed_quote_id, version, created_at, updated_at'
+  'id, customer_name, customer_phone, site_address, memo, assignee_id, created_by, status, done_on, signed_quote_id, version, created_at, updated_at'
 
 export function toConsult(row: ConsultRow): Consult {
   return {
@@ -79,6 +82,7 @@ export function toConsult(row: ConsultRow): Consult {
     assigneeId: row.assignee_id,
     createdBy: row.created_by,
     status: row.status as Consult['status'],
+    doneOn: row.done_on ?? null,
     signedQuoteId: row.signed_quote_id,
     version: row.version,
     createdAt: row.created_at,
@@ -300,6 +304,17 @@ export const useConsults = defineStore('consults', () => {
       const name = names.get(r.user_id) ?? ''
       return { userId: r.user_id, name: name === '' ? UI.consults.unnamed(ROLE_LABELS[r.role]) : name }
     })
+  }
+
+  // 일정 화면의 담당자 선택용. 실패해도 화면은 뜬다(선택지만 비어 있다).
+  async function loadMembers(): Promise<void> {
+    const mine = epoch
+    try {
+      const mem = await readMembers()
+      if (mine === epoch) members.value = mem
+    } catch {
+      // 선택지 없이 둔다
+    }
   }
 
   // 견적안 목록과 합계. 서명본은 저장된 합계를, 나머지는 가격표 버전별로 한 번만 읽어 다시 계산한다.
@@ -602,6 +617,7 @@ export const useConsults = defineStore('consults', () => {
     current,
     quotes,
     members,
+    loadMembers,
     approvalBadges,
     loading,
     error,

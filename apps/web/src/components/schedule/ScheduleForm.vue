@@ -1,0 +1,297 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, useId, watch } from 'vue'
+import { offline } from '../../lib/connection'
+import { busyText, today, type Schedule, type ScheduleKind } from '../../lib/schedule'
+import { ERROR_MESSAGES, UI } from '../../messages'
+import type { Member } from '../../stores/consults'
+import { useSchedules } from '../../stores/schedules'
+import { useSession } from '../../stores/session'
+
+// 일정 만들기·고치기. 겹침은 알려 주기만 하고 저장은 막지 않는다.
+const props = defineProps<{
+  consultId: string
+  schedule?: Schedule
+  members: Member[]
+  // 새 일정에서 미리 고를 담당자
+  defaultCrew?: string[]
+}>()
+const emit = defineEmits<{ saved: []; cancel: [] }>()
+
+const store = useSchedules()
+const session = useSession()
+const id = useId()
+
+const kind = ref<ScheduleKind>('measure')
+const date = ref('')
+const time = ref('')
+const memo = ref('')
+const crew = ref<string[]>([])
+const saving = ref(false)
+const error = ref('')
+const overlaps = ref<string[]>([])
+
+const canAssign = computed(() => props.schedule?.canAssign ?? session.membership?.can.crew === true)
+
+// 연 때의 값과 버전으로만 저장한다. 그사이 다른 사람이 고쳤으면 충돌로 남고, 입력한 값은 지우지 않는다(상담 편집과 같은 방식).
+const base = props.schedule?.version ?? null
+const s = props.schedule
+kind.value = s?.kind ?? 'measure'
+date.value = s?.onDate ?? today()
+time.value = s?.atTime ?? ''
+memo.value = s?.memo ?? ''
+crew.value = s !== undefined ? s.crew.map((c) => c.userId) : [...(props.defaultCrew ?? [])]
+
+const first = ref<HTMLSelectElement | null>(null)
+onMounted(() => first.value?.focus())
+// 미리 고른 담당자(상담 담당자)는 실측에만 해당한다. 손댄 선택은 바꾸지 않는다.
+watch(kind, (k) => {
+  if (props.schedule !== undefined) return
+  const preset = props.defaultCrew ?? []
+  if (k === 'install' && crew.value.join() === preset.join()) crew.value = []
+  else if (k === 'measure' && crew.value.length === 0) crew.value = [...preset]
+})
+
+const nameOf = (userId: string) =>
+  props.members.find((m) => m.userId === userId)?.name ??
+  (props.schedule?.crew.find((c) => c.userId === userId)?.name || UI.schedule.unnamed)
+
+let seq = 0
+watch(
+  [date, crew],
+  async () => {
+    const mine = ++seq
+    overlaps.value = []
+    if (date.value === '') return
+    const lines = await Promise.all(
+      crew.value.map(async (userId) => {
+        const list = await store.busy(userId, date.value, props.schedule?.id ?? null)
+        return list.length === 0 ? '' : UI.schedule.overlap(nameOf(userId), busyText(list))
+      }),
+    )
+    if (mine === seq) overlaps.value = lines.filter((line) => line !== '')
+  },
+  { immediate: true },
+)
+
+async function save(): Promise<void> {
+  if (saving.value || date.value === '') return
+  saving.value = true
+  error.value = ''
+  const ok = await store.save(props.schedule?.id ?? null, base, {
+    consultId: props.consultId,
+    kind: kind.value,
+    onDate: date.value,
+    atTime: time.value === '' ? null : time.value,
+    memo: memo.value.trim(),
+    crew: canAssign.value ? crew.value : null,
+  })
+  saving.value = false
+  if (ok) emit('saved')
+  else error.value = store.error === ERROR_MESSAGES.conflict ? UI.schedule.conflict : store.error
+}
+</script>
+
+<template>
+  <form
+    class="schedule-form"
+    :aria-label="schedule ? UI.schedule.editHeading : UI.schedule.newHeading"
+    @submit.prevent="save"
+  >
+    <div class="row">
+      <div class="field">
+        <label :for="`${id}-kind`">{{ UI.schedule.fields.kind }}</label>
+        <select
+          :id="`${id}-kind`"
+          ref="first"
+          v-model="kind"
+          :disabled="saving"
+        >
+          <option value="measure">
+            {{ UI.schedule.kinds.measure }}
+          </option>
+          <option value="install">
+            {{ UI.schedule.kinds.install }}
+          </option>
+        </select>
+      </div>
+      <div class="field">
+        <label :for="`${id}-date`">{{ UI.schedule.fields.date }}</label>
+        <input
+          :id="`${id}-date`"
+          v-model="date"
+          type="date"
+          required
+          :disabled="saving"
+        >
+      </div>
+      <div class="field">
+        <label :for="`${id}-time`">{{ UI.schedule.fields.time }}</label>
+        <input
+          :id="`${id}-time`"
+          v-model="time"
+          type="time"
+          :disabled="saving"
+          :aria-describedby="`${id}-time-hint`"
+        >
+        <p
+          :id="`${id}-time-hint`"
+          class="field-hint"
+        >
+          {{ UI.schedule.timeHint }}
+        </p>
+      </div>
+    </div>
+    <div class="field">
+      <label :for="`${id}-memo`">{{ UI.schedule.fields.memo }}</label>
+      <textarea
+        :id="`${id}-memo`"
+        v-model="memo"
+        rows="3"
+        maxlength="500"
+        :disabled="saving"
+        :aria-describedby="`${id}-memo-hint`"
+      />
+      <p
+        :id="`${id}-memo-hint`"
+        class="field-hint"
+      >
+        {{ UI.schedule.memoHint }}
+      </p>
+    </div>
+    <fieldset
+      v-if="canAssign && members.length > 0"
+      class="crew"
+      :disabled="saving"
+    >
+      <legend>{{ UI.schedule.fields.crew }}</legend>
+      <label
+        v-for="m in members"
+        :key="m.userId"
+      >
+        <input
+          v-model="crew"
+          type="checkbox"
+          :value="m.userId"
+        >
+        <span>{{ m.name }}</span>
+      </label>
+    </fieldset>
+    <div role="status">
+      <p
+        v-for="line in overlaps"
+        :key="line"
+        class="overlap"
+      >
+        ⚠ {{ line }}
+      </p>
+    </div>
+    <p
+      v-if="offline"
+      class="field-hint"
+    >
+      {{ UI.offline.needConnection }}
+    </p>
+    <p
+      role="alert"
+      class="alert"
+    >
+      {{ error }}
+    </p>
+    <div class="actions">
+      <button
+        type="button"
+        class="secondary"
+        :disabled="saving"
+        @click="emit('cancel')"
+      >
+        {{ UI.schedule.close }}
+      </button>
+      <button
+        type="submit"
+        class="primary"
+        :disabled="saving || offline || date === ''"
+        :aria-busy="saving"
+      >
+        {{ saving ? UI.schedule.saving : UI.schedule.save }}
+      </button>
+    </div>
+  </form>
+</template>
+
+<style scoped>
+.schedule-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  column-gap: 8px;
+}
+
+.row .field-hint,
+.field .field-hint {
+  margin: 0;
+}
+
+.field textarea {
+  box-sizing: border-box;
+  min-height: 80px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid #6b7280;
+  border-radius: 10px;
+  color: #101c2e;
+  background: #fff;
+  resize: vertical;
+}
+
+.crew {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.crew legend {
+  padding: 0 0 4px;
+  font-weight: 600;
+}
+
+.crew label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.crew input {
+  width: 20px;
+  height: 20px;
+  accent-color: #101c2e;
+}
+
+.overlap {
+  margin: 0 0 8px;
+  color: #101c2e;
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.actions button {
+  width: auto;
+  min-width: 96px;
+  min-height: 48px;
+  margin-top: 0;
+}
+</style>

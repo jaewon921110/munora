@@ -24,6 +24,7 @@ function consult(over: Partial<Consult> = {}): Consult {
     assigneeId: null,
     createdBy: ME,
     status: 'open',
+    doneOn: null,
     signedQuoteId: null,
     version: 1,
     createdAt: '2026-12-01T00:00:00Z',
@@ -58,6 +59,13 @@ describe('consultAbility', () => {
     expect(a.newQuote).toBe(false)
     expect(a.close).toBe(false)
     expect(a.reopen).toBe(true)
+  })
+
+  it('시공 완료 상담은 새 견적을 막고 종료만 열린다', () => {
+    const a = consultAbility(consult({ status: 'done' }), me(perms('end_consult', 'reopen')))
+    expect(a.newQuote).toBe(false)
+    expect(a.close).toBe(true)
+    expect(a.reopen).toBe(false)
   })
 
   it('종료 권한이 있고 열린 상담이면 종료만 열린다', () => {

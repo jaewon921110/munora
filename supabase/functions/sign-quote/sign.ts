@@ -78,6 +78,7 @@ const STATUS: Record<SignErrorCode, number> = {
   not_found: 404,
   conflict: 409,
   consult_closed: 409,
+  consult_done: 409,
   amount_mismatch: 409,
   expired: 409,
   method_not_allowed: 405,
@@ -85,7 +86,7 @@ const STATUS: Record<SignErrorCode, number> = {
 }
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000
-const DB_MESSAGE_CODES: readonly SignErrorCode[] = ['forbidden', 'not_found', 'conflict', 'consult_closed', 'invalid_input', 'expired']
+const DB_MESSAGE_CODES: readonly SignErrorCode[] = ['forbidden', 'not_found', 'conflict', 'consult_closed', 'consult_done', 'invalid_input', 'expired']
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: RESPONSE_HEADERS })
@@ -199,6 +200,7 @@ export async function prepareQuote(
   const consult = await deps.readConsult(token, quote.consultId)
   if (consult === null) throw new SignError('not_found')
   if (consult.status === 'closed') throw new SignError('consult_closed')
+  if (consult.status === 'done') throw new SignError('consult_done')
 
   // 원가가 든 읽기는 사용자 JWT로 보인 견적안의 id만 쓴다. 요청 본문의 값은 쓰지 않는다.
   const priceDoc = await deps.readPriceDoc(quote.priceListVersionId)

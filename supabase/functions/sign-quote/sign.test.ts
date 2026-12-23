@@ -245,6 +245,14 @@ describe('signQuote 견적 상태', () => {
     expect(deps.commit).not.toHaveBeenCalled()
   })
 
+  it('상담이 시공 완료면 409 consult_done', async () => {
+    const deps = fakeDeps({ readConsult: vi.fn(async () => ({ ...consultRow, status: 'done' })) })
+    const res = await signQuote(post(body()), deps)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ code: 'consult_done' })
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+
   it('합계가 다르면 409 amount_mismatch와 서버 합계, commit 미호출', async () => {
     const deps = fakeDeps()
     const res = await signQuote(post(body({ total: EXPECTED.total + 1 })), deps)
@@ -324,6 +332,7 @@ describe('kstStamp와 dbErrorCode', () => {
 
   it('dbErrorCode는 메시지 코드를 먼저 보고, 없으면 SQLSTATE를 본다', () => {
     expect(dbErrorCode({ message: 'consult_closed' })).toBe('consult_closed')
+    expect(dbErrorCode({ message: 'consult_done' })).toBe('consult_done')
     expect(dbErrorCode({ code: '23514', message: 'other' })).toBe('invalid_input')
     expect(dbErrorCode(null)).toBe('internal')
     expect(dbErrorCode('boom')).toBe('internal')
