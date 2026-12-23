@@ -55,10 +55,10 @@ create function pg_temp.draft(p_consult uuid) returns uuid language sql as $$
   from public.consults c where c.id = p_consult
   returning id
 $$;
--- 서명은 사장 이름으로 한다(남의 상담도 서명할 수 있다)
+-- 서명은 그 상담의 작성자 이름으로 한다(다른 업체 상담도 된다)
 create function pg_temp.sign(p_quote uuid, p_supply bigint, p_cost bigint default 0, p_custom text default 'none') returns void
 language sql as $$
-  select public.quote_sign_commit(current_setting('t.owner')::uuid, p_quote, 1, '김고객',
+  select public.quote_sign_commit((select q.created_by from public.quotes q where q.id = p_quote), p_quote, 1, '김고객',
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==',
     jsonb_build_object('input', '{}'::jsonb, 'result', jsonb_build_object('supply', p_supply, 'total', p_supply)),
     jsonb_build_object('total', p_cost, 'customCosts', p_custom), '<html></html>', '{"name":"업체"}')
@@ -80,7 +80,7 @@ grant execute on function pg_temp.pick(text, text) to authenticated;
 | `un` | 서명, 시공 일정 하나를 만들었다 취소 | `unscheduled` |
 | `c2un` | `c2` 작성, 서명, 일정 없음 | `unscheduled` |
 | `rv` | 서명 전, 승인 요청 뒤 `quote_approval_revise` | `revisions` |
-| `rs` | 초안 A를 승인 요청→수정 요청, 초안 B를 서명 | `revisions`에 없음. `quote_approvals.responded_at = now() + interval '1 hour'`로 바꾸면 A가 있음 |
+| `rs` | 초안 A를 승인 요청→수정 요청, 초안 B를 서명, 일정 없음 | `unscheduled`에 있음. `revisions`에는 없음. `quote_approvals.responded_at = now() + interval '1 hour'`로 바꾸면 A가 있음 |
 | `e71`·`e73`·`ePast` | 서명 전, 승인 대기, `expires_at`을 +71h·+73h·−1h로 | `expiring`은 `ePast`, `e71` 순서. `e73` 없음 |
 | `f6`·`f7` | 견적안 없음, `created_at`을 업체 날짜 오늘−6·오늘−7 0시로 | `fresh`에 `f6`만 |
 | `del`·`cl` | 서명, 시공 일정 1일 전, 각각 `deleted_at`·`status='closed'` | 어디에도 없음 |
@@ -88,12 +88,12 @@ grant execute on function pg_temp.pick(text, text) to authenticated;
 (한 트랜잭션 안에서는 `now()`가 같아 `responded_at`과 `signed_at`이 같다. 서명본은 추가 전용이라 `responded_at`을 바꿔서 시험한다.)
 
 역할별 단언:
-- `owner`: 위 표 그대로. `unscheduled`에 `un`, `c2un`.
-- `c1`: `unscheduled = {un}`. `c2`: `unscheduled = {c2un}`, 나머지 알림 `{}`.
+- `owner`: 위 표 그대로. `unscheduled = {un, rs, c2un}`. 한 트랜잭션이라 `signed_at`이 모두 같으므로 `unscheduled`는 `consultId`를 정렬해 집합으로 비교한다.
+- `c1`: `unscheduled = {un, rs}`(집합). `c2`: `unscheduled = {c2un}`, 나머지 알림 `{}`.
 - `st`: `overdue`·`unscheduled`·`revisions`·`expiring`·`fresh`가 모두 `{}`, `schedules`의 `consultId`는 `{td}`.
 - `ok(not has_function_privilege('anon', 'public.dashboard_todo()', 'execute'))`, `dashboard_sales()`도 같다.
 
-매출 단언(상담 상태·`done_on`은 postgres 역할에서 직접 바꾼다):
+매출 단언. 아래 상담과 `u`는 **알림 단언이 모두 끝난 뒤에** 만든다(알림 목록이 바뀌지 않게). 상담 상태·`done_on`은 postgres 역할에서 직접 바꾼다:
 
 ```sql
 -- s1: 2026-03-10 1,000,000/600,000 · s2: 2026-03-10 2,000,000/1,500,000 'missing' · s3: 2025-12-31 500,000/100,000 (완료 뒤 closed)
@@ -161,7 +161,7 @@ git add supabase/migrations/0026_dashboard.sql supabase/tests/database/27_dashbo
 - Modify: `apps/web/src/messages.ts` (`UI.dashboard` 추가, `UI.home.menu: '메뉴'`)
 
 **Interfaces:**
-- Consumes: `Schedule`, `monthDay`, `today` (`lib/schedule.ts`)
+- Consumes: `Schedule`, `byDate`, `monthDay`, `today` (`lib/schedule.ts`)
 - Produces:
 
 ```ts
@@ -227,7 +227,12 @@ it('원가를 못 보면 이익은 null이다', () => {
 it('큰 금액은 만원으로 줄인다', () => {
   expect([12_400_000, 9_999, -1_234_000, 0].map(shortWon)).toEqual(['1,240만원', '9,999원', '-123만원', '0원'])
 })
-it('취소한 일정은 빼고 시간 미정은 뒤에 둔다', () => { /* 같은 날 [미정, 14:00, 10:00(취소)] → [14:00, 미정] */ })
+it('취소한 일정은 빼고 시간 미정은 뒤에 둔다', () => {
+  const row = (id: string, atTime: string | null, cancelledAt: string | null = null) =>
+    ({ id, onDate: TODAY, atTime, cancelledAt }) as Schedule
+  const list = [row('a', null), row('b', '14:00'), row('c', '10:00', '2026-12-23T00:00:00Z')]
+  expect(upcoming(list).map((s) => s.id)).toEqual(['b', 'a'])
+})
 it('지난 승인 링크는 만료됨', () => {
   const now = new Date('2026-12-23T09:00:00+09:00')
   expect(expiryText('2026-12-23T08:00:00+09:00', now)).toBe('만료됨')
@@ -263,6 +268,9 @@ dashboard: {
   done: (n: number) => `완료 ${n}건`,
   profit: '이익(추정 원가 포함)',
   costMissing: (n: number) => `직접 입력 원가를 추정한 계약 ${n}건`,
+  dayLabel: (d: number) => `${d}일`,
+  monthLabel: (m: number) => `${m}월`,
+  yearLabel: (y: number) => `${y}년`,
   table: '표로 보기',
   period: '기간',
   expired: '만료됨',
@@ -272,7 +280,7 @@ dashboard: {
 
 - [ ] **Step 4: `lib/dashboard.ts` 구현**
 
-`profit`은 `days` 중 `cost !== null`이 하나라도 있으면 `supply - cost`, 아니면 null. `shortWon`은 절댓값 1만 이상이면 `Math.round(n / 10_000)`을 `toLocaleString('ko-KR')` + `'만원'`, 아니면 원 단위. 날짜 계산은 `lib/schedule.ts`처럼 `'YYYY-MM-DD'` 글자와 UTC로 한다.
+`Bucket.label`은 `dayLabel`·`monthLabel`·`yearLabel`로 만든다. `upcoming`은 `byDate(list)`를 펼친 것이다(취소 제외·정렬이 이미 거기 있다). `profit`은 `days` 중 `cost !== null`이 하나라도 있으면 `supply - cost`, 아니면 null. `shortWon`은 절댓값 1만 이상이면 `Math.round(n / 10_000)`을 `toLocaleString('ko-KR')` + `'만원'`, 아니면 원 단위. 날짜 계산은 `lib/schedule.ts`처럼 `'YYYY-MM-DD'` 글자와 UTC로 한다.
 
 - [ ] **Step 5: 통과 확인** — `pnpm vitest run apps/web/src/lib/dashboard.test.ts apps/web/src/messages.test.ts` → PASS
 
@@ -332,8 +340,8 @@ dialog는 모두 accept. owner = prepareOwner(), crew = addMember(owner, 'staff'
 2. goto('/') → region '확인할 것' 안에 '시공 일정 없는 계약'과 '대시고객'
 3. owner.rpc('schedule_save', { p_id: null, p_version: null, p_consult, p_kind: 'install', p_on: <서울 어제>, p_at: null, p_memo: '', p_crew: [] })
    같은 방식으로 p_kind: 'measure', p_on: <서울 오늘>, p_crew: [crew.userId]
-4. reload → '완료 처리 안 한 시공' 있음, '시공 일정 없는 계약' 없음 → '대시고객' 링크 → URL이 /consults/<id>
-5. region '일정'의 '시공 완료' → '완료했습니다.' → goto('/') → '완료 처리 안 한 시공' 없음
+4. reload → '완료 처리 안 한 시공' 있음, '시공 일정 없는 계약' 없음 → region '확인할 것' 안의 '대시고객' 링크(같은 이름이 오늘 일정에도 있다) → URL이 /consults/<id>
+5. region '일정'의 '시공 완료' → '완료했습니다.' → goto('/') → '확인할 것이 없습니다.'가 보일 때까지 기다린다(읽기 전의 빈 화면으로 통과하지 않게) → '완료 처리 안 한 시공' 없음
 6. region '매출(공급가)'에서 '연' → '표로 보기' → 표에 `${supply.toLocaleString('ko-KR')}원`
    (supply는 owner.get('/rest/v1/quote_signatures?select=snapshot')의 snapshot.result.supply)
 7. crew(새 context, 390×844, ko-KR, Asia/Seoul): signIn → region '오늘·내일 일정'에 '대시고객';
@@ -357,7 +365,8 @@ E2E는 CI에서 돈다(로컬 키가 필요하다). 여기서는 `pnpm typecheck
 - `<section aria-labelledby>` 제목 `매출(공급가)`. 보기 전환은 기존 `.segmented`(열 3개)와 `aria-pressed`. 처음은 월, `periodOf(sales.today)`.
 - ◀ ▶(`aria-label` 이전/다음)와 `periodTitle`. 연 보기에서는 ◀ ▶를 감춘다.
 - 큰 금액 `shortWon(total.supply)` · `done(count)`. `profit !== null`이면 이익 줄, `costMissing > 0`이면 건수.
-- 차트: 라이브러리와 SVG 없이, 칸마다 `<button>` 하나(칸 전체가 누르는 곳, `aria-label`에 기간·금액·건수) 안에 높이 `supply / 최댓값 %`의 막대 `<span>`. 색 `#101c2e`, 고른 칸 `#7d6451`, 칸 사이 2px, 위 모서리 4px. 전역 `button` 스타일(width 100%, margin-top)은 scoped로 덮는다. 0인 칸은 막대 없음.
+- 차트: 라이브러리와 SVG 없이, 칸마다 `<button>` 하나(칸 전체가 누르는 곳, `aria-label`에 기간·금액·건수) 안에 높이 `supply / 최댓값 %`의 막대 `<span>`. 색 `#101c2e`, 고른 칸 `#7d6451`, 칸 사이 2px, 위 모서리 4px. 전역 `button` 스타일은 scoped로 덮는다(`padding: 0`, `min-width: 0`, `margin: 0` — 안 덮으면 375px에서 31칸이 넘친다). 0인 칸은 막대 없음.
+- 막대 아래 눈금 글자(`aria-hidden`): 월 보기는 1~12, 연 보기는 모든 해, 일 보기는 1·5·10·15·20·25·30. 차트 위에 최댓값을 `shortWon`으로 적는다.
 - 누르거나 올린 칸의 `label · 금액원 · n건`을 차트 아래 한 줄(`aria-live="polite"`)에 보인다.
 - `<details><summary>표로 보기</summary>` 안에 `<table>`: 기간, 매출, 건수, (이익). 금액은 원 단위.
 
