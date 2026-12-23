@@ -21,6 +21,8 @@ export const useLedger = defineStore('ledger', () => {
   // error는 마지막 쓰기의 오류, loadError는 읽기의 오류(쓰기 실패를 읽기 실패로 보이지 않게)
   const error = ref('')
   const loadError = ref('')
+  // 추가에 실패한 뒤 다른 읽기(다시 시도·취소·수정)에서 뒤늦게 보인 줄. 채워 둔 양식이 다시 보내지 않게 알린다.
+  const landed = ref<LedgerEntry | null>(null)
 
   // 새 기록·새 거래처의 id. 응답을 잃어도 다시 보낼 때 같은 id를 써서 두 번 쓰이지 않게 한다.
   // 서버에서 읽은 내용에 그 id가 보이면 버린다(남아 있으면 다음 기록을 삼킨다).
@@ -44,6 +46,7 @@ export const useLedger = defineStore('ledger', () => {
     saving.value = false
     error.value = ''
     loadError.value = ''
+    landed.value = null
   }
   // consults 스토어와 같은 방식. 일시적으로 없는 업체(undefined)는 업체 변경이 아니다.
   let tenantSeen: string | null = session.membership?.tenantId ?? null
@@ -78,7 +81,8 @@ export const useLedger = defineStore('ledger', () => {
     if (vendors.value.some((v) => v.id === pendingVendor)) pendingVendor = null
   }
 
-  async function readDetail(vendorId: string): Promise<void> {
+  // own은 addEntry 자신의 다시 읽기: 결과를 addEntry가 돌려주므로 따로 알리지 않는다
+  async function readDetail(vendorId: string, own = false): Promise<void> {
     const mine = ++seq
     loading.value = true
     const res = await supabase.rpc('ledger_list', { p_vendor: vendorId })
@@ -89,17 +93,24 @@ export const useLedger = defineStore('ledger', () => {
     if (res.error) return
     const data = res.data as VendorLedger
     detail.value = data
-    if (data.entries.some((e) => e.id === pendingEntry.get(vendorId))) pendingEntry.delete(vendorId)
+    const row = data.entries.find((e) => e.id === pendingEntry.get(vendorId))
+    if (!row) return
+    pendingEntry.delete(vendorId)
+    if (!own) landed.value = row
   }
 
   async function loadVendors(): Promise<void> {
     shown = null
+    landed.value = null
     error.value = ''
     await readVendors()
   }
 
   async function loadDetail(vendorId: string): Promise<void> {
-    if (detail.value?.vendor.id !== vendorId) detail.value = null
+    if (detail.value?.vendor.id !== vendorId) {
+      detail.value = null
+      landed.value = null
+    }
     shown = vendorId
     error.value = ''
     await readDetail(vendorId)
@@ -151,6 +162,8 @@ export const useLedger = defineStore('ledger', () => {
         pendingVendor = null
         message = UI.ledger.vendorAlreadySaved
       }
+    } else if (res.error.message === 'conflict') {
+      message = UI.ledger.vendorConflict
     }
     if (res.here) error.value = message
     return null
@@ -170,7 +183,7 @@ export const useLedger = defineStore('ledger', () => {
         p_amount: input.amount,
         p_memo: input.memo,
       },
-      () => readDetail(vendorId),
+      () => readDetail(vendorId, true),
       () => pendingEntry.delete(vendorId),
     )
     if (res === null) return false
@@ -195,5 +208,5 @@ export const useLedger = defineStore('ledger', () => {
     return !res.error
   }
 
-  return { vendors, detail, loading, saving, error, loadError, loadVendors, loadDetail, saveVendor, addEntry, voidEntry }
+  return { vendors, detail, loading, saving, error, loadError, landed, loadVendors, loadDetail, saveVendor, addEntry, voidEntry }
 })

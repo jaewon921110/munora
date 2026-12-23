@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue'
+import { ref, useId, watch } from 'vue'
 import { parseAmount, type EntryKind } from '../../lib/ledger'
 import { UI } from '../../messages'
 import { useLedger } from '../../stores/ledger'
@@ -18,6 +18,25 @@ const done = ref('')
 const bad = ref<'date' | 'amount' | null>(null)
 const dateEl = ref<HTMLInputElement | null>(null)
 const amountEl = ref<HTMLInputElement | null>(null)
+
+// 실패로 보였던 추가가 뒤늦게 원장에 나타났다. 입력이 그대로면 저장된 것이니 비우고, 고쳤으면 알린다.
+watch(
+  () => ledger.landed,
+  (row) => {
+    if (!row || amount.value === '') return
+    bad.value = null
+    const same = row.voidedAt === null && row.kind === kind.value && row.date === date.value
+      && row.amount === parseAmount(amount.value) && row.memo === memo.value.trim()
+    if (!same) {
+      problem.value = UI.ledger.alreadySaved
+      return
+    }
+    amount.value = ''
+    memo.value = ''
+    problem.value = ''
+    done.value = UI.ledger.added
+  },
+)
 
 async function submit(): Promise<void> {
   if (ledger.saving) return

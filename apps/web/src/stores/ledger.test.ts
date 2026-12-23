@@ -150,7 +150,60 @@ describe('원장 스토어: 중복 기록 방지', () => {
   })
 })
 
+describe('원장 스토어: 뒤늦게 보인 기록', () => {
+  async function lostAdd() {
+    const store = useLedger()
+    await store.loadDetail('A')
+    onAdd = (a) => (commit(a), offline())
+    const reread = ledgerResult
+    ledgerResult = () => offline()
+    await store.addEntry('A', INPUT)
+    ledgerResult = reread
+    return store
+  }
+
+  it('양식이 떠 있는 동안 다른 읽기가 대기 id를 버리면 그 줄을 알린다', async () => {
+    const store = await lostAdd()
+    expect(store.landed).toBeNull()
+    await store.loadDetail('A')
+    expect(store.landed).toMatchObject({ id: ids('ledger_add')[0], amount: 1000 })
+  })
+
+  it('취소 뒤의 다시 읽기에서 보여도 알린다', async () => {
+    const store = await lostAdd()
+    await store.voidEntry('A', 'other')
+    expect(store.landed?.id).toBe(ids('ledger_add')[0])
+  })
+
+  it('추가 자신의 다시 읽기는 알리지 않는다', async () => {
+    const store = useLedger()
+    await store.loadDetail('A')
+    onAdd = (a) => (commit(a), offline())
+    expect(await store.addEntry('A', INPUT)).toBe(true)
+    expect(store.landed).toBeNull()
+  })
+
+  it('다른 거래처를 열거나 계정이 바뀌면 비운다', async () => {
+    const store = await lostAdd()
+    await store.loadDetail('A')
+    await store.loadDetail('B')
+    expect(store.landed).toBeNull()
+    const again = await lostAdd()
+    await again.loadDetail('A')
+    signIn('u2')
+    expect(again.landed).toBeNull()
+  })
+})
+
 describe('원장 스토어: 거래처 저장', () => {
+  it('수정 충돌은 닫고 다시 열라고 알린다', async () => {
+    const store = useLedger()
+    await store.loadDetail('A')
+    onSave = () => fail('conflict')
+    expect(await store.saveVendor(VENDOR, vendor('A'))).toBeNull()
+    expect(store.error).toBe(UI.ledger.vendorConflict)
+  })
+
   it('만들기 재시도는 같은 id, 수정은 받은 id와 version', async () => {
     const store = useLedger()
     await store.loadVendors()

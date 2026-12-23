@@ -673,6 +673,7 @@ export const UI = {
       `${date} ${kind} ${amount}원 기록을 취소할까요? 기록은 남고 취소 표시만 됩니다.`,
     alreadySaved: '앞서 저장된 기록이 있습니다. 원장을 확인한 뒤 다시 추가해 주세요.',
     vendorAlreadySaved: '앞서 저장된 거래처가 있습니다. 목록을 확인해 주세요.',
+    vendorConflict: '다른 사람이 먼저 고쳤습니다. 입력한 값은 남아 있습니다. 닫고 다시 열면 새 내용이 보입니다.',
     saved: '저장했습니다.',
     added: '추가했습니다.',
     voidedDone: '기록을 취소했습니다.',
