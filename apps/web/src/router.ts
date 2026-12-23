@@ -68,6 +68,18 @@ const routes: RouteRecordRaw[] = [
     meta: { title: UI.titles.consult, requiresAuth: true },
   },
   {
+    path: '/vendors',
+    name: 'vendors',
+    component: () => import('./pages/VendorsPage.vue'),
+    meta: { title: UI.titles.vendors, requiresAuth: true },
+  },
+  {
+    path: '/vendors/:id',
+    name: 'vendor',
+    component: () => import('./pages/VendorPage.vue'),
+    meta: { title: UI.titles.vendor, requiresAuth: true },
+  },
+  {
     path: '/schedule',
     name: 'schedule',
     component: () => import('./pages/SchedulePage.vue'),
@@ -107,7 +119,7 @@ const routes: RouteRecordRaw[] = [
 ]
 
 // 로그인·멤버십이 있어도 표시 이름이 비어 있으면 이 화면들은 /profile로 먼저 보낸다
-const NAME_GATED: readonly string[] = ['home', 'members', 'pricing', 'consults', 'consult', 'quote', 'quote-sign', 'quote-signed', 'company']
+const NAME_GATED: readonly string[] = ['home', 'members', 'pricing', 'consults', 'consult', 'quote', 'quote-sign', 'quote-signed', 'company', 'vendors', 'vendor']
 
 export function createAppRouter(history: RouterHistory) {
   const router = createRouter({ history, routes })
@@ -152,6 +164,11 @@ export function createAppRouter(history: RouterHistory) {
       if (!signedIn) return '/login'
       if (!hasMembership) return '/no-membership'
       return session.membership?.can.sign === true ? true : { name: 'quote', params: { id: to.params.id }, query: { customer: '1' } }
+    }
+    if (to.name === 'vendors' || to.name === 'vendor') {
+      if (!signedIn) return '/login'
+      if (!hasMembership) return '/no-membership'
+      return session.membership?.can.finance === true ? true : '/'
     }
     if (to.name === 'company') {
       if (!signedIn) return '/login'

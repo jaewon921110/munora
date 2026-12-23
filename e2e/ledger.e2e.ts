@@ -1,0 +1,68 @@
+import { devices, expect, test } from '@playwright/test'
+import { addMember, prepareOwner } from './support/api.ts'
+import { signIn } from './support/ui.ts'
+
+const VENDOR = 'E2E 자재'
+
+test('사장은 거래처 원장을 쓰고 취소하며, 상담 역할에게는 거래처가 없다', async ({ page, browser }) => {
+  page.on('dialog', (dialog) => void dialog.accept())
+
+  const owner = await prepareOwner()
+  const counselor = await addMember(owner, 'counselor', 'E2E 상담')
+
+  // 1. 사장: 홈 → 거래처 → 추가하면 원장이 열린다
+  await signIn(page, owner)
+  await page.getByRole('link', { name: '거래처', exact: true }).click()
+  await page.getByRole('button', { name: '거래처 추가', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('이름', { exact: true }).fill(VENDOR)
+  await dialog.getByRole('button', { name: '저장', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: VENDOR, exact: true })).toBeVisible()
+
+  // 목록의 줄에는 '잔액 없음'
+  await page.getByRole('link', { name: '거래처', exact: true }).click()
+  const line = page.getByRole('link', { name: new RegExp(VENDOR) })
+  await expect(line).toContainText('잔액 없음')
+  await line.click()
+
+  // 2. 매입 1,000,000 − 지급 400,000
+  const form = page.getByRole('form', { name: '기록 추가', exact: true })
+  const book = page.getByRole('region', { name: '원장', exact: true })
+  const balance = page.getByRole('region', { name: '잔액', exact: true })
+  const add = async (kind: '매입' | '지급', amount: string, shown: string) => {
+    await form.getByLabel('종류', { exact: true }).selectOption({ label: kind })
+    await form.getByLabel('금액(부가세 포함)', { exact: true }).fill(amount)
+    await form.getByRole('button', { name: '추가', exact: true }).click()
+    await expect(book).toContainText(shown)
+  }
+  await add('매입', '1,000,000', '1,000,000원')
+  await add('지급', '400000', '400,000원')
+  await expect(balance).toContainText('보낼 돈 600,000원')
+
+  // 3. 매입을 취소하면 줄은 남고 잔액에서 빠진다
+  await book.getByRole('button', { name: /매입 1,000,000원 취소$/ }).click()
+  await expect(balance).toContainText('보낼 돈 -400,000원 (더 지급함)')
+  await expect(book).toContainText('(취소됨)')
+
+  // 4. 사용 중지
+  await page.getByRole('button', { name: '수정', exact: true }).click()
+  await dialog.getByRole('checkbox', { name: '사용 중' }).uncheck()
+  await dialog.getByRole('button', { name: '저장', exact: true }).click()
+  await expect(page.getByText('사용 중지된 거래처입니다.', { exact: true })).toBeVisible()
+  await expect(form).toHaveCount(0)
+
+  // 5. 상담 역할(휴대폰 폭): 메뉴가 없고 주소로 가도 홈이다
+  const context = await browser.newContext({
+    ...devices['Desktop Chrome'],
+    viewport: { width: 390, height: 844 },
+    locale: 'ko-KR',
+    timezoneId: 'Asia/Seoul',
+  })
+  const other = await context.newPage()
+  await signIn(other, counselor)
+  await expect(other.getByRole('link', { name: '상담', exact: true })).toBeVisible()
+  await expect(other.getByRole('link', { name: '거래처', exact: true })).toHaveCount(0)
+  await other.goto('/vendors')
+  await other.waitForURL((url) => url.pathname === '/')
+  await context.close()
+})
