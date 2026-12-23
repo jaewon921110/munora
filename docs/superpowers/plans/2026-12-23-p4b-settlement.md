@@ -76,6 +76,7 @@ ok         authenticated는 private.month_closes를 select할 수 없다
 
 - [ ] **Step 3: 마이그레이션을 쓴다**
 
+- `private.month_closes`: 0027의 표처럼 `enable row level security`와 `revoke all ... from public, anon, authenticated, service_role`.
 - `ledger_add`: 0027 본문을 `create or replace`하고 `invalid_input` 검사 **다음**, insert 앞에 `perform private.assert_month_open(v_tenant, p_date);`.
 - `ledger_void`: 행을 `for update`로 읽어 없으면 `not_found`, 이미 취소면 `return`, `assert_month_open(v_tenant, e.entry_date)` 뒤에 update와 감사 기록.
 - `ledger_list`: 0027 본문에 `'closedMonths'`를 더한다.
@@ -157,6 +158,7 @@ ok         anon은 네 함수 모두 execute 불가
 **Files:**
 - Create: `apps/web/src/lib/settlement.ts`
 - Modify: `apps/web/src/messages.ts`(`UI.settlement`, `UI.home.settlement: '정산'`, `UI.titles.settlement: '정산 | MUNORA'`, `UI.dashboard.settlementDue: '정산 마감'`, `UI.ledger.closedMonth: '마감'`, `ERROR_MESSAGES.month_closed`)
+  - `UI.settlement.changed`: `그사이 숫자가 바뀌어 마감하지 않았습니다. 새 숫자를 확인하고 다시 마감해 주세요.`
 - Test: `apps/web/src/lib/settlement.test.ts`
 
 **Interfaces:**
@@ -185,7 +187,7 @@ expect(banner(open('2026-11', '2026-12-08'))).toBe('마감되지 않았습니다
 expect(banner(closed('2026-11', { byName: '김사장', at: '2026-12-02T01:00:00Z', note: '확인' }))).toBe('마감했습니다 · 김사장 · 2026-12-02 · 확인')
 expect(seenOf(d)).toEqual({ count: 2, total: 6_600_000, purchase: 1_000_000, payment: 400_000, sale: 200_000, receipt: 0 })
 const csv = toCsv({ ...d, jobs: [{ ...d.jobs[0], customerName: '=HYPERLINK("x")' }] })
-expect(csv.startsWith('﻿')).toBe(true)
+expect(csv.startsWith('\uFEFF')).toBe(true)
 expect(csv).toContain(`"'=HYPERLINK(""x"")"`)
 expect(csv).toContain('정산 월,2026-11')
 expect(toCsv(loss)).toContain('손익(추정),-800000') // 음수 금액에는 따옴표를 붙이지 않는다
@@ -194,7 +196,7 @@ expect(toCsv(loss)).toContain('손익(추정),-800000') // 음수 금액에는 �
 `closed.at`의 날짜는 화면 기기의 날짜로 보인다(`today(new Date(at))`).
 
 - [ ] **Step 2: 실패를 확인한다** — Run: `pnpm vitest run apps/web/src/lib/settlement.test.ts` · Expected: FAIL(모듈 없음).
-- [ ] **Step 3: 구현한다.** CSV 줄 순서: 정산 월, 시공 완료 건수, 시공 매출, 공급가, 거래처 매출, 매입, 지급, 입금, 손익(추정), 빈 줄, `상담 담당,건수,매출`과 담당 줄, 빈 줄, `시공 담당,건수`와 담당 줄, 빈 줄, `완료일,고객,상담 담당,시공 담당,금액`과 작업 줄. 이름이 `''`인 담당은 `담당 없음`. 글자 칸은 `=+-@`·탭·CR로 시작하면 `'`를 붙이고, `",\n`이 있으면 따옴표로 감싼다. 숫자 칸은 그대로. 시공 담당 여러 명은 `·`로 잇는다.
+- [ ] **Step 3: 구현한다.** 맨 앞에 `'\uFEFF'`(이스케이프로 적는다). CSV 줄 순서: 정산 월, 시공 완료 건수, 시공 매출, 공급가, 거래처 매출, 매입, 지급, 입금, 손익(추정), 빈 줄, `상담 담당,건수,매출`과 담당 줄, 빈 줄, `시공 담당,건수`와 담당 줄, 빈 줄, `완료일,고객,상담 담당,시공 담당,금액`과 작업 줄. 이름이 `''`인 담당은 `담당 없음`. 글자 칸은 `=+-@`·탭·CR로 시작하면 `'`를 붙이고, `",\n`이 있으면 따옴표로 감싼다. 숫자 칸은 그대로. 시공 담당 여러 명은 `·`로 잇는다.
 - [ ] **Step 4: 통과를 확인한다** — Run: 같은 명령 · Expected: PASS.
 - [ ] **Step 5: Commit** — `feat(web): 정산 계산·문구·CSV`
 
@@ -208,19 +210,21 @@ expect(toCsv(loss)).toContain('손익(추정),-800000') // 음수 금액에는 �
 
 **Interfaces:**
 - Consumes: `settlement_get`·`settlement_close`·`settlement_reopen`, Task 3의 타입과 `seenOf`.
-- Produces: `useSettlement()` = `{ data: Settlement | null, loading, saving, error, loadError, load(month: string | null): Promise<void>, close(note: string): Promise<boolean>, reopen(): Promise<boolean> }`
+- Produces: `useSettlement()` = `{ data: Settlement | null, today: string, closedMonths: string[], loading, saving, error, loadError, load(month: string | null): Promise<void>, close(note: string): Promise<boolean>, reopen(): Promise<boolean> }`
 
 - [ ] **Step 1: 실패하는 시험을 쓴다**
 
 ```ts
 // load: rpc('settlement_get', { p_month: null }) 결과가 data에 담긴다
 // 달을 바꿔 load하면 새 응답 전까지 data가 null, 늦게 온 앞 달의 응답은 버린다
+// today·closedMonths는 data와 따로 둔다: 다른 달 읽기가 실패해도 남는다(달 선택이 비지 않게)
 // close('메모'): rpc('settlement_close', { p_month: data.month, p_note: '메모', p_seen: seenOf(data.data) }) 뒤 같은 달을 다시 읽고 true
-// close가 conflict: false, error === UI.settlement.changed, data는 새로 읽은 값
-// close의 응답을 잃음(network): false, 다시 읽어 closed가 있으면 true이고 error ''
+// close가 실패하면 항상 다시 읽는다. closed가 있으면(응답을 잃었거나 남이 먼저 마감) true, error ''
+// closed가 없고 conflict: false, error === UI.settlement.changed, data는 새로 읽은 값
+// closed가 없고 다른 오류: false, error === messageFor(그 오류)
 // saving 중 close를 또 부르면 rpc를 다시 보내지 않는다
 // reopen: rpc('settlement_reopen', { p_month }) 뒤 다시 읽는다
-// 사용자·업체가 바뀌면 data null, 그 전에 보낸 응답은 버린다
+// 사용자·업체가 바뀌면 data null, today '', closedMonths [], 그 전에 보낸 응답은 버린다
 // 읽기 실패: loadError만 채우고 같은 달의 data는 남긴다
 ```
 
@@ -243,7 +247,7 @@ expect(toCsv(loss)).toContain('손익(추정),-800000') // 음수 금액에는 �
 
 - [ ] **Step 1: 실패하는 router 시험을 쓴다** — vendors의 `it.each` guard 시험에 `/settlement`를 더한다(로그아웃 → `/login`, `finance` 없음 → `/`, 있음 → 그대로). Run: `pnpm vitest run apps/web/src/router.test.ts` · Expected: FAIL.
 - [ ] **Step 2: 화면을 구현한다**(설계 §4)
-  - 달 `<select>`는 `monthOptions`, 마감한 달은 `· 마감`, 이번 달은 `· 진행 중`. 고르면 `router.replace({ query: { month } })`, 읽기는 route 감시 한 곳.
+  - 달 `<select>`는 `monthOptions(store.today, store.closedMonths)`, `?month=`가 `YYYY-MM`이 아니면 null(지난달)로 읽는다. 마감한 달은 `· 마감`, 이번 달은 `· 진행 중`. 고르면 `router.replace({ query: { month } })`, 읽기는 route 감시 한 곳.
   - `banner`는 `role="status"`. 숫자, 손익과 중복 안내 문구, 표 셋(`<table>`, 넘치면 감싼 영역이 가로 스크롤), 빈 표는 "없습니다", 이름이 `''`인 담당은 "담당 없음".
   - 마감: 끝난 달이고 마감 전일 때만, 버튼 글자는 `11월 정산 마감`. `window.confirm`에 달·건수·시공 합계·매입을 적는다. 메모 `maxlength=200`.
   - 마감 취소: 마감한 달이고 `session.membership.role === 'owner'`일 때만, 확인받는다.
