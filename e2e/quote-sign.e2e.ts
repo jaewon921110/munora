@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { priceQuote, type PriceList, type QuoteInput } from '../packages/pricing/src/index.ts'
 import { prepareOwner } from './support/api.ts'
 import { drawSignature } from './support/signature.ts'
+import { addDoor } from './support/ui.ts'
 
 const CUSTOMER = '김고객'
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
@@ -42,15 +43,11 @@ test('로그인 → 상담 → 문 2개 견적(프로모션·출장비) → 서�
   const quoteId = new URL(page.url()).pathname.split('/')[2]
 
   // 4. 문 2개: 첫 문을 채운 뒤 두 번째 문을 추가한다(펼친 문만 편집 칸이 보인다)
-  // 상품 고르기 목록의 항목은 "이름 가격원"이다(문 카드의 상품 버튼은 이름만 가진다)
-  const productItem = /^E2E 시험 문 [\d,]+원$/
-  await page.getByRole('button', { name: '문 추가', exact: true }).click()
-  await page.getByRole('button', { name: productItem }).click()
+  await addDoor(page)
   await page.getByLabel('폭', { exact: true }).fill('900')
   await page.getByLabel('높이', { exact: true }).fill('2100')
 
-  await page.getByRole('button', { name: '문 추가', exact: true }).click()
-  await page.getByRole('button', { name: productItem }).click()
+  await addDoor(page)
   await page.getByLabel('폭', { exact: true }).fill('800')
   await page.getByLabel('높이', { exact: true }).fill('2000')
 
