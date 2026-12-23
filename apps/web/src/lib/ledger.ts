@@ -32,6 +32,8 @@ export interface VendorLedger {
   today: string
   vendor: Vendor
   entries: LedgerEntry[]
+  // 마감한 달(YYYY-MM). 그 달의 기록은 바꿀 수 없다
+  closedMonths: string[]
 }
 
 export interface VendorInput {

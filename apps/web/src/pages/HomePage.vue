@@ -79,6 +79,7 @@ async function logout() {
         <TodoList
           v-if="dashboard.todo"
           :todo="dashboard.todo"
+          :due="dashboard.due"
         />
         <p
           v-else-if="dashboard.loadingTodo"

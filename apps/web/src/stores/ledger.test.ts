@@ -57,7 +57,7 @@ beforeEach(() => {
   onAdd = (a) => (commit(a), ok(a.p_id))
   onSave = (a) => ok(a.p_id)
   listResult = () => ok(list)
-  ledgerResult = (id) => ok({ today: '2026-12-23', vendor: vendor(id), entries: rows[id] ?? [] })
+  ledgerResult = (id) => ok({ today: '2026-12-23', vendor: vendor(id), entries: rows[id] ?? [], closedMonths: [] })
   h.rpc.mockReset()
   h.rpc.mockImplementation(async (name: string, a: Args) => {
     if (name === 'ledger_add') return onAdd(a)
