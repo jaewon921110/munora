@@ -76,7 +76,8 @@ function download(): void {
   link.href = URL.createObjectURL(new Blob([toCsv(d)], { type: 'text/csv;charset=utf-8' }))
   link.download = t.fileName(d.month)
   link.click()
-  URL.revokeObjectURL(link.href)
+  // 누른 직후에 지우면 Safari에서 내려받기가 빈손이 될 수 있다
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 </script>
 
@@ -354,6 +355,7 @@ function download(): void {
             <label for="close-note">{{ t.note }}</label>
             <input
               id="close-note"
+              name="note"
               v-model="note"
               maxlength="200"
               autocomplete="off"
