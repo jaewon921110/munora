@@ -139,6 +139,13 @@ async function logout() {
         {{ UI.home.pricing }}
       </RouterLink>
       <RouterLink
+        v-if="session.membership?.can.finance"
+        class="button-link"
+        to="/vendors"
+      >
+        {{ UI.home.vendors }}
+      </RouterLink>
+      <RouterLink
         v-if="session.membership"
         class="button-link"
         to="/consults"

@@ -38,6 +38,8 @@ vi.mock('./pages/SignedQuotePage.vue', () => ({ default: {} }))
 vi.mock('./pages/QuoteSignPage.vue', () => ({ default: {} }))
 vi.mock('./pages/CompanyPage.vue', () => ({ default: {} }))
 vi.mock('./pages/ApprovePage.vue', () => ({ default: {} }))
+vi.mock('./pages/VendorsPage.vue', () => ({ default: {} }))
+vi.mock('./pages/VendorPage.vue', () => ({ default: {} }))
 
 const SESSION = { user: { id: 'u1', email: 'member@example.com' } }
 
@@ -246,5 +248,20 @@ describe('인증 링크 오류 안내', () => {
     capture()
     expect(await visit('/', null, null)).toBe('/login')
     expect(takeAuthRedirectMessage()).not.toBe('')
+  })
+})
+
+describe('거래처 화면 가드', () => {
+  const member = (role: string, perms: Record<string, boolean> = {}) => ({ role, perms, tenant_id: 't1', tenants: { name: '샘플 업체' } })
+
+  it.each([
+    ['사장', '/vendors', SESSION, member('owner'), '김사장', '/vendors'],
+    ['finance를 받은 시공', '/vendors/x', SESSION, member('staff', { finance: true }), '김시공', '/vendors/x'],
+    ['상담', '/vendors', SESSION, member('counselor'), '김상담', '/'],
+    ['시공', '/vendors/x', SESSION, member('staff'), '김시공', '/'],
+    ['로그인 전', '/vendors', null, null, '', '/login'],
+    ['표시 이름이 빈 사장', '/vendors/x', SESSION, member('owner'), '', '/profile'],
+  ])('%s: %s', async (_who, path, session, membership, name, expected) => {
+    expect(await visit(path, session, membership, name)).toBe(expected)
   })
 })
