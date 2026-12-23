@@ -1,6 +1,6 @@
 # p3b 대시보드 설계
 
-- 작성: 2026-12-23 · 상태: 검토 대기
+- 작성: 2026-12-23 · 상태: 승인(2026-12-23)
 - 앞 설계: `2026-12-03-saas-redesign-design.md` §9(권한), §10(대시보드), `2026-12-21-p3a-schedule-design.md`
 - **[내 판단]** 표시는 사용자와 정하지 않고 채운 것이다. 검토 때 봐 주면 된다.
 
@@ -100,7 +100,7 @@
 ### `dashboard_todo() returns jsonb`
 ```
 { today,
-  overdue:     [{ consultId, customerName, onDate }],
+  overdue:     [{ scheduleId, consultId, customerName, onDate }],
   unscheduled: [{ consultId, customerName }],
   revisions:   [{ quoteId, customerName }],
   expiring:    [{ quoteId, customerName, expiresAt }],
@@ -127,7 +127,7 @@
 - `stats`가 없으면 매출 영역을 그리지 않고 함수도 부르지 않는다.
 
 ### 차트
-- 라이브러리를 더하지 않고 SVG로 막대 하나 계열을 그린다(공급가). 이익은 막대로 겹치지 않고 숫자로만 보인다.
+- 라이브러리를 더하지 않고 막대 하나 계열을 그린다(공급가). 칸마다 버튼 하나를 두어 키보드와 화면 읽기가 된다. 이익은 막대로 겹치지 않고 숫자로만 보인다.
 - 보기: **일**(고른 달의 날짜별), **월**(고른 해의 12달, 기본), **연**(기록이 있는 해 전체). ◀ ▶로 달·해를 옮긴다. **[내 판단]**
 - 처음에는 서버의 	oday가 속한 달·해를 연다. 위의 큰 금액·건수·이익은 지금 보이는 기간의 합이다. **[내 판단]**
 - 색은 하나, 범례 없음. 막대를 누르거나 올리면 그 칸의 금액·건수를 보인다. 누르는 곳은 막대가 아니라 칸 전체 높이다.
