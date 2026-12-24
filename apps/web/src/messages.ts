@@ -44,6 +44,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   quote_signed: '서명된 견적은 고칠 수 없습니다.',
   expired: '승인 기간이 지났습니다.',
   quote_locked: '승인 요청 중인 견적은 고칠 수 없습니다.',
+  discount_over_cap: '지금 가격표의 할인 상한을 넘습니다. 할인율을 낮춰 주세요.',
   not_found: '대상을 찾을 수 없습니다. 지워졌거나 볼 권한이 없습니다.',
   invalid_input: '입력값을 확인해 주세요.',
   internal: DEFAULT_ERROR,
