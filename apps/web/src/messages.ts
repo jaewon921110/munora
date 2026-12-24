@@ -44,6 +44,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   quote_signed: '서명된 견적은 고칠 수 없습니다.',
   expired: '승인 기간이 지났습니다.',
   quote_locked: '승인 요청 중인 견적은 고칠 수 없습니다.',
+  discount_over_cap: '지금 가격표의 할인 상한을 넘습니다. 할인율을 낮춰 주세요.',
   not_found: '대상을 찾을 수 없습니다. 지워졌거나 볼 권한이 없습니다.',
   invalid_input: '입력값을 확인해 주세요.',
   internal: DEFAULT_ERROR,
@@ -968,7 +969,7 @@ export const UI = {
     submitSignup: '가입하고 참여',
     submitSignin: '로그인하고 참여',
     confirmMailNotice:
-      "확인 메일을 보냈습니다. 이메일을 확인한 뒤 이 초대 링크를 다시 열어 주세요. 메일이 오지 않으면 '기존 계정'으로 로그인해 보세요.",
+      "확인 메일을 보냈습니다. 이메일을 확인한 뒤 이 초대 링크를 다시 열고 '기존 계정'으로 로그인해 주세요. 메일이 오지 않으면 '기존 계정'으로 로그인해 보세요.",
     checking: '초대를 확인하는 중…',
     unusable:
       '이 초대는 사용할 수 없습니다. 이미 사용됐거나 만료·취소된 초대입니다. 초대한 사람에게 새 링크를 요청해 주세요.',

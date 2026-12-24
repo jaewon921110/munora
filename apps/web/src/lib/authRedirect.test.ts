@@ -53,12 +53,20 @@ describe('captureAuthRedirectError / takeAuthRedirectMessage', () => {
     expect(takeAuthRedirectMessage()).toBe(AUTH_REDIRECT_DEFAULT)
   })
 
-  it('정상 로그인 해시는 건드리지 않는다', () => {
-    const replaceState = stubLocation('#access_token=abc&type=signup')
+  it('로그인 토큰이 든 해시는 지우고 문구는 없다', () => {
+    const replaceState = stubLocation('#access_token=abc&refresh_token=def&type=signup')
+
+    captureAuthRedirectError()
+
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/')
+    expect(takeAuthRedirectMessage()).toBe('')
+  })
+
+  it('승인 링크처럼 다른 해시는 건드리지 않는다', () => {
+    const replaceState = stubLocation('#Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9')
 
     captureAuthRedirectError()
 
     expect(replaceState).not.toHaveBeenCalled()
-    expect(takeAuthRedirectMessage()).toBe('')
   })
 })
