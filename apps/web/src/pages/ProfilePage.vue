@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import HomeLink from '../components/HomeLink.vue'
 import { UI, errorText } from '../messages'
 import { useSession } from '../stores/session'
 
@@ -28,6 +29,7 @@ async function save() {
 
 <template>
   <main class="quote-page">
+    <HomeLink v-if="session.membership?.displayName" />
     <section class="card">
       <h1 tabindex="-1">
         {{ UI.profile.heading }}

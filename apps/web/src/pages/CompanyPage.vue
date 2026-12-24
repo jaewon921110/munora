@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import HomeLink from '../components/HomeLink.vue'
 import { UI } from '../messages'
 import { useCompany, type CompanyForm } from '../stores/company'
 import { useSession } from '../stores/session'
@@ -27,6 +28,7 @@ async function save() {
 
 <template>
   <main class="quote-page">
+    <HomeLink />
     <h1 tabindex="-1">
       {{ UI.company.heading }}
     </h1>
