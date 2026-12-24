@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import ConsultForm from '../components/consult/ConsultForm.vue'
 import { installBadge, today } from '../lib/schedule'
+import HomeLink from '../components/HomeLink.vue'
 import { UI } from '../messages'
 import {
   consultStatusLabel,
@@ -123,6 +124,7 @@ async function createConsult(): Promise<void> {
 
 <template>
   <main class="quote-page">
+    <HomeLink />
     <div class="list-head">
       <h1 tabindex="-1">
         {{ UI.consults.heading }}

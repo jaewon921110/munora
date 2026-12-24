@@ -5,6 +5,7 @@ import GroupsTab from '../components/pricing/GroupsTab.vue'
 import ProductsTab from '../components/pricing/ProductsTab.vue'
 import RulesTab from '../components/pricing/RulesTab.vue'
 import SettingsTab from '../components/pricing/SettingsTab.vue'
+import HomeLink from '../components/HomeLink.vue'
 import { UI } from '../messages'
 import { usePricing } from '../stores/pricing'
 import { useSession } from '../stores/session'
@@ -71,6 +72,7 @@ onMounted(() => {
 
 <template>
   <main class="catalog">
+    <HomeLink />
     <h1
       tabindex="-1"
       class="catalog-title"

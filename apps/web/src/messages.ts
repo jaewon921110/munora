@@ -104,6 +104,7 @@ export const UI = {
     settlement: '정산 | MUNORA',
   },
   common: {
+    home: '홈',
     email: '이메일',
     password: '비밀번호',
     processing: '처리 중…',
