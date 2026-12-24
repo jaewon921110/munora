@@ -49,6 +49,8 @@ export const usePhotoUploads = defineStore('photoUploads', () => {
     if (e instanceof PhotoError) {
       if (e.code === 'network') return NETWORK_ERROR
       if (e.code === 'aborted') return ''
+      // 저장 상한도 403으로 온다. 권한 문제와 구분할 수 없어 둘 다 알린다.
+      if (e.code === 'forbidden') return ERROR_MESSAGES.upload_denied
     }
     return messageFor(e)
   }
