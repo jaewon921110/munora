@@ -259,7 +259,7 @@ describe('usePhotoUploads 대기열', () => {
     window.dispatchEvent(new Event('online'))
     await flush()
 
-    expect(store.items[0]).toMatchObject({ status: 'failed', retryable: false })
+    expect(store.items[0]).toMatchObject({ status: 'failed', retryable: false, error: ERROR_MESSAGES.upload_denied })
     expect(fakes[0].start).toHaveBeenCalledTimes(1)
   })
 
