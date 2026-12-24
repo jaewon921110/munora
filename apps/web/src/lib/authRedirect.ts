@@ -11,11 +11,13 @@ export function parseAuthRedirectError(hash: string): string | null {
   return params.get('error_code') || 'unknown'
 }
 
+// 인증 링크가 붙인 해시(오류 또는 로그인 토큰)는 주소와 방문 기록에 남기지 않는다.
 export function captureAuthRedirectError(): void {
   if (typeof location === 'undefined' || typeof history === 'undefined') return
   const code = parseAuthRedirectError(location.hash)
-  if (code === null) return
-  pendingCode = code
+  const params = new URLSearchParams(location.hash.replace(/^#/, ''))
+  if (code === null && !params.has('access_token') && !params.has('refresh_token')) return
+  if (code !== null) pendingCode = code
   history.replaceState(history.state, '', location.pathname + location.search)
 }
 
