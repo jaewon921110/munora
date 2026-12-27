@@ -609,8 +609,15 @@ html {
 }
 
 .catalog-table .name-input {
-  width: 220px;
-  min-width: 12em;
+  width: min(100%, 220px);
+}
+
+/* 열이 많은 넓은 화면에서만 이름 칸이 찌그러지지 않게 한다(휴대폰은 2열이라 넘친다) */
+@media (min-width: 768px) {
+  .catalog-table .name-input {
+    width: 220px;
+    min-width: 12em;
+  }
 }
 
 .catalog-table .num-input {

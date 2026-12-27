@@ -118,6 +118,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
         {{ UI.quote.approval.create }}
       </button>
       <button
+        v-if="!customer || signNote === ''"
         type="button"
         class="primary sign"
         :disabled="signNote !== ''"
@@ -210,7 +211,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
       </template>
 
       <p
-        v-if="signNote !== ''"
+        v-if="signNote !== '' && !customer"
         class="sign-note"
       >
         {{ signNote }}
@@ -228,7 +229,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
 
     <!-- 설명 대상은 패널 밖에 항상 둔다(패널이 접히면 aria-describedby가 빈 곳을 가리키지 않게) -->
     <p
-      v-if="signNote !== ''"
+      v-if="signNote !== '' && !customer"
       :id="`${uid}-sign`"
       class="visually-hidden"
     >
