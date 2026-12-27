@@ -158,6 +158,14 @@ test('문 합성: 문을 올리고 옮겨 저장하면 다시 열어도 위치�
   await dialog.getByRole('button', { name: /문 닫기$/ }).click()
   await expect(dialog.getByRole('status')).toHaveText('문이 닫혔습니다.')
 
+  // 사진 보내기: 공유할 수 없는 브라우저에서는 문을 그린 사진을 내려받는다
+  await page.evaluate(() => Object.defineProperty(navigator, 'canShare', { value: () => false, configurable: true }))
+  const download = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: '사진 보내기', exact: true }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toBe('munora-composite.jpg')
+  if (process.env.E2E_COMPOSITE_OUT) await file.saveAs(process.env.E2E_COMPOSITE_OUT)
+
   // 9. 보여 주기: 편집 칸은 사라지고 면책 문구는 보인다
   await dialog.getByRole('button', { name: '보여 주기', exact: true }).click()
   await expect(dialog.getByRole('status')).toHaveText('보여 주기 모드입니다.')
