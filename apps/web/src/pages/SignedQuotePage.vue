@@ -164,7 +164,7 @@ function print(): void {
 
 h1 {
   margin: 16px 0;
-  font-size: 22px;
+  font-size: 27px;
   line-height: 1.3;
 }
 
@@ -180,8 +180,8 @@ h1 {
   min-height: 56px;
   margin: 0 -16px;
   padding: 8px 16px;
-  background: #fff;
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
 }
 
 .bar-row {
@@ -215,7 +215,7 @@ h1 {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: #7d6451;
+  color: var(--main);
   font-weight: 600;
 }
 
@@ -234,7 +234,7 @@ h1 {
 
 .notice {
   margin: 0 0 12px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 /* 인쇄는 이 화면의 주요 행동이라 48px다 */
@@ -256,7 +256,7 @@ h1 {
 
 .alert {
   margin: 0 0 12px;
-  color: #b42318;
+  color: var(--bad);
   font-weight: 600;
 }
 
@@ -266,19 +266,19 @@ h1 {
   align-items: center;
   gap: 4px 12px;
   margin: 0 0 12px;
-  color: #101c2e;
+  color: var(--ink);
   font-weight: 600;
 }
 
 .replaced {
-  color: #b42318;
+  color: var(--bad);
 }
 
 /* 문서는 중립 바탕 위에 가운데 놓는다. 문서 폭은 DocFrame이 794px까지로 제한한다 */
 .doc-stage {
   box-sizing: border-box;
   padding: 16px;
-  border-radius: 10px;
-  background: #f3f4f6;
+  border-radius: 14px;
+  background: var(--wash);
 }
 </style>

@@ -20,6 +20,6 @@ import { UI } from '../messages'
   gap: 4px;
   min-width: 44px;
   min-height: 44px;
-  color: #101c2e;
+  color: var(--ink);
 }
 </style>

@@ -191,7 +191,7 @@ async function voidEntry(entry: LedgerEntry): Promise<void> {
 <style scoped>
 h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 27px;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -206,7 +206,7 @@ h2 {
   align-items: center;
   gap: 4px;
   min-height: 44px;
-  color: #101c2e;
+  color: var(--ink);
 }
 
 .head {
@@ -227,7 +227,7 @@ h2 {
 }
 
 .kind {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .alert-box {
@@ -245,7 +245,7 @@ h2 {
 .memo {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .totals {
@@ -261,7 +261,7 @@ h2 {
 .book {
   margin-top: 32px;
   padding-top: 16px;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--line);
 }
 
 ul {
@@ -276,7 +276,7 @@ li {
   justify-content: space-between;
   gap: 12px;
   padding: 12px 0;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--line);
 }
 
 li button {
@@ -301,13 +301,13 @@ li button {
 }
 
 .sub {
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
 
 .voided {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .voided strong {

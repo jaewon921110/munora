@@ -201,8 +201,8 @@ html {
   box-sizing: border-box;
   min-height: 56px;
   padding: 8px 0;
-  background: #fff;
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
 }
 
 .bar-text {
@@ -225,7 +225,7 @@ html {
   display: flex;
   overflow-x: auto;
   margin: 16px 0 0;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--line);
 }
 
 .catalog-tabs [role="tab"] {
@@ -238,13 +238,13 @@ html {
   border-bottom: 2px solid transparent;
   border-radius: 0;
   background: none;
-  color: #4a5568;
+  color: var(--mut);
   white-space: nowrap;
 }
 
 .catalog-tabs [role="tab"][aria-selected="true"] {
-  color: #101c2e;
-  border-bottom-color: #7d6451;
+  color: var(--ink);
+  border-bottom-color: var(--main);
 }
 
 .tab-panel {
@@ -293,15 +293,15 @@ html {
   min-height: 44px;
   padding: 0 10px;
   font: inherit;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
 }
 
 .settings-select.changed {
-  background: #f6e7d2;
-  box-shadow: inset 3px 0 0 #7d6451;
+  background: var(--soft);
+  box-shadow: inset 3px 0 0 var(--main);
 }
 
 /* 프로모션 탭: 구역 제목, 표 안의 선택 칸, 조건 편집기 */
@@ -322,15 +322,15 @@ html {
   min-height: 44px;
   padding: 0 10px;
   font: inherit;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
 }
 
 .catalog-table select.changed {
-  background: #f6e7d2;
-  box-shadow: inset 3px 0 0 #7d6451;
+  background: var(--soft);
+  box-shadow: inset 3px 0 0 var(--main);
 }
 
 .rule-pair {
@@ -342,20 +342,20 @@ html {
 
 .cond-wrap {
   padding: 4px 0;
-  border-radius: 10px;
+  border-radius: 14px;
 }
 
 .cond-wrap.changed {
-  background: #f6e7d2;
-  box-shadow: inset 3px 0 0 #7d6451;
+  background: var(--soft);
+  box-shadow: inset 3px 0 0 var(--main);
 }
 
 .cond-editor {
   margin: 0;
   padding: 8px 12px;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
 }
 
 .cond-editor legend {
@@ -369,7 +369,7 @@ html {
 
 .cond-editor input[aria-invalid="true"],
 .cond-editor select[aria-invalid="true"] {
-  border-color: #b42318;
+  border-color: var(--bad);
 }
 
 .cond-match label,
@@ -383,7 +383,7 @@ html {
 
 .cond-hint {
   margin: 4px 0;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .cond-editor button {
@@ -400,8 +400,8 @@ html {
 .group-card {
   margin: 0 0 16px;
   padding: 12px;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
 }
 
 .group-fields {
@@ -415,7 +415,7 @@ html {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  border-radius: 10px;
+  border-radius: 14px;
 }
 
 .group-field input[type="text"],
@@ -425,19 +425,19 @@ html {
   min-height: 44px;
   padding: 0 10px;
   font: inherit;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
 }
 
 .group-field input[aria-invalid="true"] {
-  border-color: #b42318;
+  border-color: var(--bad);
 }
 
 .group-field.changed {
-  background: #f6e7d2;
-  box-shadow: inset 3px 0 0 #7d6451;
+  background: var(--soft);
+  box-shadow: inset 3px 0 0 var(--main);
 }
 
 .group-check {
@@ -445,7 +445,7 @@ html {
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  border-radius: 10px;
+  border-radius: 14px;
 }
 
 .group-check input {
@@ -455,8 +455,8 @@ html {
 }
 
 .group-check.changed {
-  background: #f6e7d2;
-  box-shadow: inset 3px 0 0 #7d6451;
+  background: var(--soft);
+  box-shadow: inset 3px 0 0 var(--main);
 }
 
 .group-actions {
@@ -487,16 +487,16 @@ html {
 
 .chip {
   padding: 6px 12px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: #fafbfc;
+  background: var(--wash);
 }
 
 .check-cell {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  border-radius: 10px;
+  border-radius: 14px;
 }
 
 .check-cell input {
@@ -506,8 +506,8 @@ html {
 }
 
 .check-cell.changed {
-  background: #f6e7d2;
-  box-shadow: inset 3px 0 0 #7d6451;
+  background: var(--soft);
+  box-shadow: inset 3px 0 0 var(--main);
 }
 
 .cost-cell {
@@ -533,13 +533,13 @@ html {
 .catalog-table th,
 .catalog-table td {
   padding: 8px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: middle;
 }
 
 .catalog-table th[scope="col"] {
-  color: #4a5568;
+  color: var(--mut);
   font-size: 0.875rem;
   font-weight: 600;
   white-space: nowrap;
@@ -552,8 +552,8 @@ html {
 
 .catalog-table th.changed,
 .catalog-table td.changed {
-  background: #f6e7d2;
-  box-shadow: inset 3px 0 0 #7d6451;
+  background: var(--soft);
+  box-shadow: inset 3px 0 0 var(--main);
 }
 
 .catalog-table td > button,
@@ -584,9 +584,9 @@ html {
   width: 44px;
   height: 44px;
   padding: 2px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
 }
 
 .look-cell {
@@ -602,14 +602,15 @@ html {
   min-height: 44px;
   padding: 0 10px;
   font: inherit;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
 }
 
 .catalog-table .name-input {
-  width: min(100%, 220px);
+  width: 220px;
+  min-width: 12em;
 }
 
 .catalog-table .num-input {
@@ -618,8 +619,8 @@ html {
 }
 
 .catalog-table .num-input.changed {
-  background: #f6e7d2;
-  box-shadow: inset 3px 0 0 #7d6451;
+  background: var(--soft);
+  box-shadow: inset 3px 0 0 var(--main);
 }
 
 .catalog-table input:disabled,
@@ -645,62 +646,62 @@ html {
   font: inherit;
   text-align: right;
   font-variant-numeric: tabular-nums;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
 }
 
 .money.changed {
-  background: #f6e7d2;
-  box-shadow: inset 3px 0 0 #7d6451;
-  border-radius: 10px;
+  background: var(--soft);
+  box-shadow: inset 3px 0 0 var(--main);
+  border-radius: 14px;
 }
 
 .money input[aria-invalid="true"] {
-  border-color: #b42318;
+  border-color: var(--bad);
 }
 
 .money-unit {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .field-error {
   display: block;
   width: 100%;
   margin-top: 4px;
-  color: #b42318;
+  color: var(--bad);
   font-size: 0.875rem;
   font-weight: 600;
 }
 
 .estimate {
   margin-left: 6px;
-  color: #4a5568;
+  color: var(--mut);
   font-size: 0.875rem;
 }
 
 .save-state {
-  color: #4a5568;
+  color: var(--mut);
   font-size: 0.875rem;
   white-space: nowrap;
 }
 
 .save-state.error {
-  color: #b42318;
+  color: var(--bad);
   font-weight: 600;
 }
 
 .expand-row td {
   padding: 12px 8px 16px;
-  background: #fafbfc;
+  background: var(--wash);
 }
 
 .link-group {
   margin: 0 0 8px;
   padding: 8px 12px;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
 }
 
 .link-group legend {
@@ -730,8 +731,8 @@ html {
 }
 
 .narrow-check.changed {
-  background: #f6e7d2;
-  box-shadow: inset 3px 0 0 #7d6451;
+  background: var(--soft);
+  box-shadow: inset 3px 0 0 var(--main);
 }
 
 .narrow-field {
@@ -745,7 +746,7 @@ html {
 }
 
 .empty {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .sr-only {

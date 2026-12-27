@@ -327,7 +327,7 @@ watch(
 <style scoped>
 h1 {
   margin: 16px 0 8px;
-  font-size: 22px;
+  font-size: 27px;
   line-height: 1.3;
 }
 
@@ -341,7 +341,7 @@ h1 {
 .status {
   min-height: 1.5em;
   margin-bottom: 12px;
-  color: #101c2e;
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -372,15 +372,15 @@ h1 {
 
 .deadline {
   margin: 0 0 8px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 /* 문서는 중립 바탕 위에 둔다. 문서 폭은 DocFrame이 794px까지로 제한한다 */
 .doc-stage {
   box-sizing: border-box;
   padding: 16px;
-  border-radius: 10px;
-  background: #f3f4f6;
+  border-radius: 14px;
+  background: var(--wash);
 }
 
 .approve-side {
@@ -399,21 +399,21 @@ h1 {
   display: block;
   margin-bottom: 6px;
   font-weight: 600;
-  color: #101c2e;
+  color: var(--ink);
 }
 
 .pad-frame {
   box-sizing: border-box;
   overflow: hidden;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
 }
 
 .hint {
   margin: 6px 0 0;
   font-size: 14px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .pad-tools {
@@ -432,7 +432,7 @@ h1 {
   gap: 8px;
   min-height: 44px;
   font-weight: 600;
-  color: #101c2e;
+  color: var(--ink);
 }
 
 .agree input {
@@ -445,7 +445,7 @@ h1 {
 .reason {
   margin: 4px 0 0;
   font-size: 14px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .revise {
@@ -460,17 +460,17 @@ h1 {
 
 .revise-form label {
   font-weight: 600;
-  color: #101c2e;
+  color: var(--ink);
 }
 
 .revise-form textarea {
   box-sizing: border-box;
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
   font: inherit;
   font-size: 16px;
   resize: vertical;

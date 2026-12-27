@@ -49,6 +49,6 @@ defineExpose({ print })
   height: 0;
   margin: 0 auto;
   border: 0;
-  background: #fff;
+  background: var(--card);
 }
 </style>

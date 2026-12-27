@@ -570,7 +570,7 @@ onBeforeUnmount(() => {
       {{ store.error }}
     </p>
     <p
-      v-if="reason !== null"
+      v-if="reason !== null && !customer"
       class="notice"
     >
       {{ reason }}
@@ -616,17 +616,20 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <ApprovalPanel
-      v-if="ready && current !== null"
-      ref="approvalPanel"
-      :quote-id="quoteId"
-      :status="current.status"
-      :customer-phone="store.consult?.customerPhone ?? ''"
-      :can-sign="canSign && !offline"
-      :can-write="canWrite && !offline"
-      :pending="approvalBusy"
-      @changed="onApprovalChanged"
-    />
+    <!-- 고객에게 보여 줄 때는 직원용 승인 버튼을 감춘다(링크가 패널 안에 있어 없애지는 않는다) -->
+    <div v-show="!customer">
+      <ApprovalPanel
+        v-if="ready && current !== null"
+        ref="approvalPanel"
+        :quote-id="quoteId"
+        :status="current.status"
+        :customer-phone="store.consult?.customerPhone ?? ''"
+        :can-sign="canSign && !offline"
+        :can-write="canWrite && !offline"
+        :pending="approvalBusy"
+        @changed="onApprovalChanged"
+      />
+    </div>
 
     <div
       v-if="ready"
@@ -757,7 +760,7 @@ onBeforeUnmount(() => {
 <style scoped>
 h1 {
   margin: 16px 0;
-  font-size: 22px;
+  font-size: 27px;
   line-height: 1.3;
 }
 
@@ -779,8 +782,8 @@ h2 {
   min-height: 56px;
   margin: 0 -16px;
   padding: 8px 16px;
-  background: #fff;
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
 }
 
 @media (min-width: 768px) {
@@ -814,7 +817,7 @@ h2 {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: #7d6451;
+  color: var(--main);
   font-weight: 600;
 }
 
@@ -826,11 +829,11 @@ h2 {
 .status {
   margin: 0;
   font-size: 14px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .status.failed {
-  color: #b42318;
+  color: var(--bad);
   font-weight: 600;
 }
 
@@ -844,7 +847,7 @@ h2 {
 
 .notice {
   margin: 0 0 12px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .signed-link {
@@ -852,7 +855,7 @@ h2 {
   align-items: center;
   min-height: 44px;
   margin-bottom: 12px;
-  color: #7d6451;
+  color: var(--main);
   font-weight: 600;
 }
 
@@ -866,13 +869,13 @@ h2 {
 
 .alert {
   margin: 0;
-  color: #b42318;
+  color: var(--bad);
   font-weight: 600;
 }
 
 /* 휴대폰은 아래 고정 합계 띠(접힌 높이 = 줄 72px + 테두리 1px) 높이만큼 여백을 둔다. 띠 높이는 --total-band-h 한 곳에서 정한다 */
 .quote-body {
-  --total-band-h: 73px;
+  --total-band-h: 121px;
   display: grid;
   gap: 24px;
   padding-bottom: calc(var(--total-band-h) + env(safe-area-inset-bottom));
@@ -890,7 +893,7 @@ h2 {
   margin: 0 -16px;
   padding: 12px 16px;
   color: #fff;
-  background: #101c2e;
+  background: var(--main);
 }
 
 .customer-band p {
@@ -921,7 +924,7 @@ h2 {
 
 .reprice-done p {
   margin: 0;
-  color: #101c2e;
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -972,9 +975,9 @@ h2 {
   gap: 8px;
   margin-top: 12px;
   padding: 12px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
 }
 
 .undo p {

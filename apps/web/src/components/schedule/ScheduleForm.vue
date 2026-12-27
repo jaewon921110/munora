@@ -241,10 +241,10 @@ async function save(): Promise<void> {
   padding: 10px 12px;
   font: inherit;
   font-size: 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
   resize: vertical;
 }
 
@@ -272,12 +272,12 @@ async function save(): Promise<void> {
 .crew input {
   width: 20px;
   height: 20px;
-  accent-color: #101c2e;
+  accent-color: var(--ink);
 }
 
 .overlap {
   margin: 0 0 8px;
-  color: #101c2e;
+  color: var(--ink);
   font-weight: 600;
 }
 

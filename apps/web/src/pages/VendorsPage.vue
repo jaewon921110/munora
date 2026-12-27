@@ -140,7 +140,7 @@ function openVendor(id: string): void {
 <style scoped>
 h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 27px;
   line-height: 1.3;
 }
 
@@ -149,7 +149,7 @@ h1 {
   align-items: center;
   gap: 4px;
   min-height: 44px;
-  color: #101c2e;
+  color: var(--ink);
 }
 
 .list-head {
@@ -203,10 +203,10 @@ h1 {
   min-height: 56px;
   box-sizing: border-box;
   padding: 12px 16px;
-  border: 1px solid #6b7280;
-  border-radius: 16px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--card);
+  color: var(--ink);
   text-decoration: none;
 }
 

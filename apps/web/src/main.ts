@@ -1,3 +1,4 @@
+import '@fontsource/jua'
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import { createWebHistory } from 'vue-router'

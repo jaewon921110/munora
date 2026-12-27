@@ -583,16 +583,16 @@ h2 {
   box-sizing: border-box;
   min-height: 44px;
   padding: 0 12px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
   font-weight: 600;
   cursor: pointer;
 }
 
 .pick:has(input:focus-visible) {
-  outline: 3px solid #7d6451;
+  outline: 3px solid var(--main);
   outline-offset: 2px;
 }
 
@@ -610,7 +610,7 @@ h2 {
 .field-hint,
 .announce {
   margin: 0;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 /* 안내 칸은 항상 있고 글이 있을 때만 간격을 준다(빈 칸이 빈 틈으로 보이지 않게) */
@@ -627,7 +627,7 @@ h2 {
 
 .alert {
   margin: 0;
-  color: #b42318;
+  color: var(--bad);
 }
 
 .day {
@@ -662,7 +662,7 @@ h2 {
 }
 
 .memo-label {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .memo-input {
@@ -671,10 +671,10 @@ h2 {
   min-height: 96px;
   padding: 8px 12px;
   font-size: 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
 }
 
 .memo-actions {
@@ -688,17 +688,17 @@ h2 {
   min-height: 44px;
   margin-top: 0;
   padding: 0 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
   font: inherit;
   font-weight: 600;
 }
 
 .primary {
-  border-color: #101c2e;
-  background: #101c2e;
+  border-color: var(--main);
+  background: var(--main);
   color: #fff;
 }
 
@@ -721,10 +721,10 @@ h2 {
   width: 100%;
   aspect-ratio: 1;
   padding: 0;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--line);
   border-radius: 8px;
   overflow: hidden;
-  background: #f3f4f6;
+  background: var(--wash);
   cursor: pointer;
 }
 
@@ -736,7 +736,7 @@ h2 {
 }
 
 .tile:focus-visible {
-  outline: 3px solid #7d6451;
+  outline: 3px solid var(--main);
   outline-offset: 2px;
 }
 
@@ -747,7 +747,7 @@ h2 {
   padding: 2px 8px;
   border-radius: 999px;
   color: #fff;
-  background: rgb(16 28 46 / 0.8);
+  background: rgb(59 43 33 / 0.8);
   font-size: 13px;
 }
 
@@ -756,7 +756,7 @@ h2 {
 .tile-title {
   padding: 4px 6px;
   font-size: 13px;
-  color: #4a5568;
+  color: var(--mut);
   text-align: center;
   overflow-wrap: anywhere;
 }
@@ -766,11 +766,11 @@ h2 {
 }
 
 .pending.failed {
-  border: 2px solid #b42318;
+  border: 2px solid var(--bad);
 }
 
 .pending.failed .tile-title {
-  color: #b42318;
+  color: var(--bad);
   font-weight: 600;
 }
 
@@ -781,7 +781,7 @@ h2 {
   padding: 2px 8px;
   border-radius: 999px;
   color: #fff;
-  background: rgb(16 28 46 / 0.8);
+  background: rgb(59 43 33 / 0.8);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }

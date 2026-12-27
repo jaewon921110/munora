@@ -256,8 +256,8 @@ async function remove(): Promise<void> {
   margin: 0;
   padding: 16px;
   border: 0;
-  color: #101c2e;
-  background: #fff;
+  color: var(--ink);
+  background: var(--card);
 }
 
 @media (min-width: 768px) {
@@ -267,13 +267,13 @@ async function remove(): Promise<void> {
     height: auto;
     max-height: 100dvh;
     margin: auto;
-    border: 1px solid #6b7280;
-    border-radius: 16px;
+    border: 1px solid var(--edge);
+    border-radius: 20px;
   }
 }
 
 .viewer::backdrop {
-  background: rgb(16 28 46 / 0.6);
+  background: rgb(59 43 33 / 0.6);
 }
 
 .viewer-body {
@@ -292,7 +292,7 @@ async function remove(): Promise<void> {
 
 .who {
   margin: 0;
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
   text-align: center;
   overflow-wrap: anywhere;
@@ -326,11 +326,11 @@ async function remove(): Promise<void> {
 .notice,
 .alert {
   margin: 0;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .alert {
-  color: #b42318;
+  color: var(--bad);
 }
 
 .nav {
@@ -345,10 +345,10 @@ async function remove(): Promise<void> {
   min-height: 48px;
   margin-top: 0;
   padding: 0 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
   font: inherit;
   font-weight: 600;
 }
@@ -362,12 +362,12 @@ async function remove(): Promise<void> {
 }
 
 .danger {
-  color: #b42318;
-  border-color: #b42318;
+  color: var(--bad);
+  border-color: var(--bad);
 }
 
 button:focus-visible {
-  outline: 3px solid #7d6451;
+  outline: 3px solid var(--main);
   outline-offset: 2px;
 }
 </style>

@@ -227,7 +227,7 @@ h2 {
 .sub,
 .max,
 .picked {
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
 }
 
@@ -252,7 +252,7 @@ h2 {
 
 .bars {
   height: 160px;
-  border-bottom: 1px solid #6b7280;
+  border-bottom: 1px solid var(--edge);
 }
 
 /* 칸 전체가 누르는 곳이다. 전역 button의 폭·여백을 덮지 않으면 31칸이 휴대폰에서 넘친다. */
@@ -278,20 +278,20 @@ h2 {
   width: 100%;
   max-width: 24px;
   border-radius: 4px 4px 0 0;
-  background: #101c2e;
+  background: var(--main);
 }
 
 .column[aria-pressed="true"] {
-  background: #f4f6f9;
+  background: var(--wash);
 }
 
 .column[aria-pressed="true"] .bar {
-  background: #7d6451;
+  background: var(--main);
 }
 
 .ticks span {
   overflow: visible;
-  color: #4a5568;
+  color: var(--mut);
   font-size: 11px;
   text-align: center;
   white-space: nowrap;
@@ -321,7 +321,7 @@ table {
 th,
 td {
   padding: 8px 4px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--line);
   text-align: right;
 }
 

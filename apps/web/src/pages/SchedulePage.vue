@@ -285,7 +285,7 @@ function move(by: number): void {
 <style scoped>
 h1 {
   margin: 24px 0 16px;
-  font-size: 22px;
+  font-size: 27px;
   line-height: 1.3;
 }
 
@@ -294,7 +294,7 @@ h1 {
 }
 
 .notice {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 /* 알림 영역은 감추지 않는다(display:none이면 나중에 넣은 글을 읽어 주지 않는다) */
@@ -359,7 +359,7 @@ h1 {
 
 .month th {
   padding: 4px 0;
-  color: #4a5568;
+  color: var(--mut);
   font-size: 13px;
   font-weight: 600;
 }
@@ -377,23 +377,23 @@ h1 {
   min-height: 64px;
   margin-top: 0;
   padding: 6px 0;
-  border: 1px solid #e5e7eb;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 
 .day.out {
-  color: #6b7280;
+  color: var(--edge);
 }
 
 .day.today {
-  border: 2px solid #7d6451;
+  border: 2px solid var(--main);
 }
 
 .day[aria-pressed="true"] {
-  background: #101c2e;
-  border-color: #101c2e;
+  background: var(--main);
+  border-color: var(--main);
   color: #fff;
 }
 

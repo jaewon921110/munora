@@ -464,7 +464,7 @@ watch(
 <style scoped>
 h1 {
   margin: 16px 0;
-  font-size: 22px;
+  font-size: 27px;
   line-height: 1.3;
 }
 
@@ -487,15 +487,15 @@ h1 {
   min-height: 56px;
   margin: 0 -16px;
   padding: 8px 16px;
-  background: #fff;
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
 }
 
 .back {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: #7d6451;
+  color: var(--main);
   font-weight: 600;
 }
 
@@ -514,7 +514,7 @@ h1 {
 
 .notice {
   margin: 0 0 12px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .alert-box {
@@ -527,7 +527,7 @@ h1 {
 
 .alert {
   margin: 0;
-  color: #b42318;
+  color: var(--bad);
   font-weight: 600;
 }
 
@@ -548,13 +548,13 @@ h1 {
 
 .sum .label {
   font-size: 14px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .sum .amount {
   font-size: 24px;
   font-weight: 700;
-  color: #101c2e;
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -563,8 +563,8 @@ h1 {
 .doc-stage {
   box-sizing: border-box;
   padding: 16px;
-  border-radius: 10px;
-  background: #f3f4f6;
+  border-radius: 14px;
+  background: var(--wash);
 }
 
 .sign-form {
@@ -580,7 +580,7 @@ h1 {
 
 .field-label {
   font-weight: 600;
-  color: #101c2e;
+  color: var(--ink);
 }
 
 .field input[type='text'] {
@@ -588,10 +588,10 @@ h1 {
   width: 100%;
   min-height: 44px;
   padding: 0 12px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
   font: inherit;
   font-size: 16px;
 }
@@ -599,15 +599,15 @@ h1 {
 .pad-frame {
   box-sizing: border-box;
   overflow: hidden;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
 }
 
 .hint {
   margin: 0;
   font-size: 14px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .pad-tools {
@@ -624,7 +624,7 @@ h1 {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  color: #101c2e;
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -646,8 +646,8 @@ h1 {
   gap: 8px;
   box-sizing: border-box;
   padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
-  background: #fff;
-  border-top: 1px solid #6b7280;
+  background: var(--card);
+  border-top: 1px solid var(--edge);
 }
 
 .submit-bar .primary {
@@ -658,7 +658,7 @@ h1 {
 .reason {
   margin: 0;
   font-size: 14px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 @media (min-width: 768px) {

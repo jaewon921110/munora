@@ -137,10 +137,10 @@ function memberLabel(m: Member): string {
   padding: 10px 12px;
   font: inherit;
   font-size: 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
   resize: vertical;
 }
 
@@ -151,7 +151,7 @@ function memberLabel(m: Member): string {
 
 .field-error {
   margin: 0;
-  color: #b42318;
+  color: var(--bad);
   font-size: 0.875rem;
   font-weight: 600;
 }

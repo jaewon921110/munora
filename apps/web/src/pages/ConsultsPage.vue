@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import ConsultPath from '../components/consult/ConsultPath.vue'
 import ConsultForm from '../components/consult/ConsultForm.vue'
 import { installBadge, today } from '../lib/schedule'
 import HomeLink from '../components/HomeLink.vue'
@@ -33,6 +34,7 @@ const consults = useConsults()
 const session = useSession()
 const schedules = useSchedules()
 const router = useRouter()
+const route = useRoute()
 
 const query = ref('')
 const status = ref<Filter>('')
@@ -64,6 +66,13 @@ function badgeOf(id: string): string | undefined {
 
 // '시공 예정 M/D'. 일정을 못 읽어도 목록은 보인다(표시만 빠진다).
 const plannedOf = (id: string) => installBadge(schedules.items, id, today())
+
+function nextLabel(c: Consult): string | null {
+  if (c.status === 'closed') return null
+  if (c.status === 'done') return UI.consults.next.done
+  if (c.status === 'signed') return plannedOf(c.id) ? UI.consults.next.planned : UI.consults.next.signed
+  return badgeOf(c.id) ? UI.consults.next.quoted : UI.consults.next.open
+}
 
 async function load(): Promise<void> {
   const seq = ++loadSeq
@@ -99,6 +108,15 @@ function openDialog(): void {
   createError.value = ''
   dialog.value?.showModal()
 }
+
+// 하단 메뉴의 '새 상담'은 /consults?new=1 로 온다. 연 뒤에는 주소에서 지워 다시 누를 수 있게 한다.
+function openFromQuery(): void {
+  if (route.query.new === undefined || dialog.value === null) return
+  if (!dialog.value.open) openDialog()
+  void router.replace({ name: 'consults' })
+}
+onMounted(openFromQuery)
+watch(() => route.query.new, openFromQuery, { flush: 'post' })
 
 function closeDialog(): void {
   if (!creating.value) dialog.value?.close()
@@ -265,7 +283,11 @@ async function createConsult(): Promise<void> {
             class="consult-card"
             :to="{ name: 'consult', params: { id: c.id } }"
           >
-            <span class="row-title">{{ c.customerName }}</span>
+            <span class="row-title title-font">{{ c.customerName }}</span>
+            <ConsultPath
+              :status="c.status"
+              :quoted="Boolean(badgeOf(c.id))"
+            />
             <span class="row-sub">{{ c.customerPhone }} · {{ c.siteAddress }}</span>
             <span class="row-sub">{{ UI.consults.columns.assignee }} {{ assigneeName(c.assigneeId) }} · {{ consultStatusLabel(c.status) }} · {{ dayLabel(c.updatedAt) }}</span>
             <span
@@ -276,6 +298,10 @@ async function createConsult(): Promise<void> {
               v-if="badgeOf(c.id)"
               class="approval-badge"
             >{{ badgeOf(c.id) }}</span>
+            <span
+              v-if="nextLabel(c)"
+              class="next"
+            >{{ nextLabel(c) }}</span>
           </RouterLink>
         </li>
       </ul>
@@ -341,7 +367,7 @@ async function createConsult(): Promise<void> {
 <style scoped>
 h1 {
   margin: 24px 0 16px;
-  font-size: 22px;
+  font-size: 27px;
   line-height: 1.3;
 }
 
@@ -377,20 +403,20 @@ h1 {
   min-height: 44px;
   margin-top: 0;
   padding: 0 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
 }
 
 .chip[aria-pressed="true"] {
-  background: #101c2e;
-  border-color: #101c2e;
+  background: var(--main);
+  border-color: var(--main);
   color: #fff;
 }
 
 .notice {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .alert-box {
@@ -427,12 +453,12 @@ h1 {
   padding: 12px 8px;
   text-align: left;
   vertical-align: middle;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
 
 .consult-table th {
-  color: #4a5568;
+  color: var(--mut);
   font-weight: 600;
 }
 
@@ -445,7 +471,7 @@ h1 {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: #101c2e;
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -464,15 +490,30 @@ h1 {
   gap: 4px;
   min-height: 56px;
   padding: 12px 16px;
-  border: 1px solid #6b7280;
-  border-radius: 16px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+  color: var(--ink);
   text-decoration: none;
 }
 
+.consult-card .row-title {
+  font-size: 20px;
+}
+
+.next {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin-top: 6px;
+  border-radius: 16px;
+  background: var(--soft);
+  font-weight: 700;
+}
+
 .consult-card .row-sub {
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
 }
 
@@ -481,9 +522,9 @@ h1 {
   align-self: flex-start;
   margin-left: 6px;
   padding: 2px 8px;
-  border: 1px solid #6b7280;
+  border: 1px solid var(--edge);
   border-radius: 999px;
-  color: #101c2e;
+  color: var(--ink);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -499,14 +540,14 @@ h1 {
   max-height: calc(100dvh - 32px);
   margin: auto;
   padding: 24px;
-  border: 1px solid #6b7280;
-  border-radius: 16px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--card);
+  color: var(--ink);
 }
 
 .consult-dialog::backdrop {
-  background: rgb(16 28 46 / 0.4);
+  background: rgb(59 43 33 / 0.4);
 }
 
 .consult-dialog h2 {

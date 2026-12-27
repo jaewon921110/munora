@@ -6,12 +6,12 @@ import { signIn } from './support/ui.ts'
 test('manifest가 연결되고 아이콘이 모두 PNG로 받아진다', async ({ page, request }) => {
   await page.goto('/login')
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.webmanifest')
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#ffffff')
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#fbf6ef')
 
   const manifest = await (await request.get('/manifest.webmanifest')).json()
   expect(manifest).toMatchObject({
     id: '/', name: 'MUNORA', short_name: 'MUNORA', lang: 'ko', start_url: '/', scope: '/',
-    display: 'standalone', background_color: '#ffffff', theme_color: '#ffffff',
+    display: 'standalone', background_color: '#fbf6ef', theme_color: '#fbf6ef',
   })
   const listed = manifest.icons as { src: string; sizes: string; purpose?: string }[]
   expect(listed.map((i) => `${i.sizes} ${i.purpose ?? 'any'}`)).toEqual(['192x192 any', '512x512 any', '512x512 maskable'])

@@ -202,16 +202,16 @@ function saved(): void {
   flex-direction: column;
   gap: 4px;
   padding: 12px 16px;
-  border: 1px solid #6b7280;
-  border-radius: 16px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--card);
+  color: var(--ink);
 }
 
 /* 취소한 일정은 글자(취소됨)와 점선으로 구분한다 */
 .schedule-card.off {
   border-style: dashed;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .head {
@@ -230,7 +230,7 @@ function saved(): void {
 .kind,
 .mark {
   padding: 2px 8px;
-  border: 1px solid #6b7280;
+  border: 1px solid var(--edge);
   border-radius: 999px;
   font-size: 12px;
 }
@@ -247,7 +247,7 @@ function saved(): void {
 }
 
 .sub {
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
 }
 
@@ -267,7 +267,7 @@ function saved(): void {
   align-self: flex-start;
   align-items: center;
   min-height: 44px;
-  color: #101c2e;
+  color: var(--ink);
   font-weight: 600;
 }
 

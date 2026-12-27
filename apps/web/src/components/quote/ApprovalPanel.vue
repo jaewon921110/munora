@@ -345,33 +345,33 @@ h3 {
   gap: 8px;
   margin: 0 0 12px;
   padding: 12px 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
 }
 
 .state,
 .notice,
 .once {
   margin: 0;
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
 }
 
 .state {
-  color: #101c2e;
+  color: var(--ink);
   font-weight: 600;
 }
 
 .alert {
-  color: #b42318;
+  color: var(--bad);
 }
 
 .note {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: #101c2e;
+  color: var(--ink);
 }
 
 .actions {
@@ -391,10 +391,10 @@ h3 {
   min-height: 44px;
   margin: 0;
   padding: 0 12px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
   font: inherit;
   font-weight: 600;
   text-decoration: none;
@@ -413,7 +413,7 @@ h3 {
 
 .link-box label {
   font-size: 14px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .link-input {
@@ -421,10 +421,10 @@ h3 {
   width: 100%;
   min-height: 44px;
   padding: 0 12px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
   font: inherit;
-  color: #101c2e;
-  background: #f9fafb;
+  color: var(--ink);
+  background: var(--wash);
 }
 </style>

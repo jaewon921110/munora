@@ -170,7 +170,7 @@ defineExpose({ toPng, undo, clear })
   height: 200px;
   touch-action: none;
   user-select: none;
-  background: #fff;
+  background: var(--card);
   cursor: crosshair;
 }
 
