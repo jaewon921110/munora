@@ -11,6 +11,8 @@ test('인증번호로 비밀번호를 바꾸고 새 비밀번호로 로그인한
 
   await page.goto('/login')
   await page.getByRole('link', { name: '비밀번호를 잊으셨나요?' }).click()
+  // 로그인 화면에도 이메일 칸이 있어, 화면이 넘어간 뒤에 채운다
+  await expect(page.getByRole('heading', { level: 1, name: '비밀번호 재설정' })).toBeVisible()
   await page.getByLabel('이메일').fill(owner.email)
   await page.getByRole('button', { name: '인증번호 받기' }).click()
   await expect(page.getByLabel('인증번호')).toBeVisible()
