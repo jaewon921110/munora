@@ -10,6 +10,7 @@ import {
   reissueApproval,
   smsHref,
 } from '../../lib/approval'
+import { canShare, shareLink, webOrigin } from '../../lib/platform'
 import type { SignError } from '../../lib/signing'
 import { DEFAULT_ERROR, ERROR_MESSAGES, NETWORK_ERROR, UI, errorText } from '../../messages'
 
@@ -35,13 +36,12 @@ const busy = ref(false)
 const notice = ref('')
 // 버튼을 막는 조건. 만들기는 상위 화면이 이미 막아 두므로 busy만 본다.
 const locked = computed(() => busy.value || props.pending === true)
-const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
 const phase = computed(() => approvalPhase(props.status, info.value, new Date()))
 const showRevision = computed(() => phase.value === 'revision' || info.value?.status === 'revision')
 const revisionNote = computed(() => info.value?.note ?? '')
 const deadline = computed(() => (info.value === null ? '' : stamp(info.value.expiresAt)))
-const url = computed(() => (link.value === null ? '' : approvalLink(window.location.origin, link.value.token)))
+const url = computed(() => (link.value === null ? '' : approvalLink(webOrigin(), link.value.token)))
 const visible = computed(() => phase.value !== null || showRevision.value || link.value !== null || notice.value !== '')
 
 // 기한 글자: 월·일 시:분(지역 시간)
@@ -177,7 +177,7 @@ async function copy(): Promise<void> {
 
 async function share(): Promise<void> {
   try {
-    await navigator.share({ title: UI.quote.approval.shareTitle, url: url.value })
+    await shareLink(UI.quote.approval.shareTitle, url.value)
   } catch {
     // 공유 창을 닫았거나 공유가 막힌 경우: 안내하지 않는다(링크 복사 칸은 그대로 있다)
   }

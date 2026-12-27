@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { saveTextFile } from '../lib/platform'
 import { formatWon } from '../lib/pricing'
 import { banner, monthName, monthOptions, monthTitle, personName, profit, toCsv } from '../lib/settlement'
-import { UI } from '../messages'
+import { DEFAULT_ERROR, UI } from '../messages'
 import { useSession } from '../stores/session'
 import { useSettlement } from '../stores/settlement'
 
@@ -69,15 +70,14 @@ async function reopen(): Promise<void> {
   if (await store.reopen()) done.value = t.reopened
 }
 
-function download(): void {
+async function download(): Promise<void> {
   const d = data.value
   if (d === null) return
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([toCsv(d)], { type: 'text/csv;charset=utf-8' }))
-  link.download = t.fileName(d.month)
-  link.click()
-  // 누른 직후에 지우면 Safari에서 내려받기가 빈손이 될 수 있다
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  try {
+    await saveTextFile(t.fileName(d.month), toCsv(d), 'text/csv;charset=utf-8')
+  } catch {
+    window.alert(DEFAULT_ERROR)
+  }
 }
 </script>
 

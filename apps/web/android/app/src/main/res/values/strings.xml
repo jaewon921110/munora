@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MUNORA</string>
+    <string name="title_activity_main">MUNORA</string>
+    <string name="package_name">com.munora.app</string>
+    <string name="custom_url_scheme">com.munora.app</string>
+</resources>

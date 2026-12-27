@@ -179,3 +179,13 @@
 - **반영 순서: 0028을 대상 DB에 반영 → 웹 변경 병합.** 웹이 먼저 나가면 정산 화면과 원장 화면의 마감 표시가 동작하지 않는다. 반영 직후에는 마감한 달이 없어 기존 동작은 그대로다. Pages 브랜치 미리보기도 같은 DB를 쓴다. Edge Function 배포는 없다.
 - 알려진 한계: 마감하기 전에 직원을 구성원에서 삭제하면 상담 담당 지정과 시공 일정의 담당 기록이 지워져, 그 사람의 건은 그 달 정산에 "담당 없음"으로 남는다(합계와 건수는 맞다). 달을 마감한 뒤에 삭제하면 마감에 저장된 이름이 그대로 보인다. 이름을 남기려면 완료 시점에 담당을 따로 저장하는 새 마이그레이션이 필요하다.
 - 2026-12-23: 0028을 반영하고(3절 표) PR #24를 병합(`a1be9a1`). 병합 후 CI `web`·`db`·`edge`(E2E 22건, `settlement.e2e.ts` 포함)와 Cloudflare Pages가 성공했다. 운영 주소에 로그인한 상태로 홈의 "정산" 메뉴와 `/settlement`(2026년 11월, 마감 안 됨, 콘솔 오류 없음)를 읽기만으로 확인했다. 운영에는 그 달 기록이 없어 모두 0원이라, 금액 집계·마감·원장의 "마감" 표시는 운영에서 확인하지 않았다.
+
+## 16. 안드로이드 앱 (Capacitor)
+
+- 프로젝트는 `apps/web/android`다. 웹과 같은 코드를 앱 안에 담으며 Pages 배포에는 영향이 없다.
+- 필요한 것: Node 24 이상(Capacitor CLI), JDK 21, Android SDK 37. SDK 위치는 git에 넣지 않는 `apps/web/android/local.properties`의 `sdk.dir`이나 `ANDROID_HOME`으로 준다.
+- 빌드: `VITE_SUPABASE_URL`·`VITE_SUPABASE_ANON_KEY`를 셸이나 루트 `.env.local`로 넘긴 뒤 `pnpm -F @munora/web build:android`, 이어서 `apps/web/android`에서 `./gradlew assembleDebug`. 결과는 `app/build/outputs/apk/debug/app-debug.apk`.
+- 승인·초대 링크의 주소는 루트 `.env.android`의 `VITE_PUBLIC_WEB_URL`이다.
+- 앱은 웹 화면을 안에 담으므로 웹을 배포해도 갱신되지 않는다. 앱을 다시 빌드해 설치해야 한다. **DB·Edge Function을 바꿀 때는 이미 설치된 옛 앱이 계속 동작하는지 확인한다.**
+- CSP는 `public/_headers`의 값을 앱 빌드의 `index.html`에 넣는다. 인쇄는 `PrintPlugin.java`, 공유·CSV 내보내기는 `src/lib/platform.ts`가 맡는다.
+- 지금 만드는 것은 시험용(debug) APK다. 배포용 서명과 Play 스토어 등록은 하지 않았다.

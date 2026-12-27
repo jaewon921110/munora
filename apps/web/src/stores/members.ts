@@ -1,6 +1,7 @@
 import { ROLES, type Role } from '@munora/schema'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import { webOrigin } from '../lib/platform'
 import { supabase } from '../lib/supabase'
 import { messageFor } from '../messages'
 import { useSession } from './session'
@@ -202,7 +203,7 @@ export const useMembers = defineStore('members', () => {
       inviteLink.value = ''
       const mine = epoch
       const token = await callRpc('invite_create', { p_email: email, p_role: role })
-      if (mine === epoch) inviteLink.value = `${location.origin}/invite/${String(token)}`
+      if (mine === epoch) inviteLink.value = `${webOrigin()}/invite/${String(token)}`
     })
   }
 

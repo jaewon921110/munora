@@ -98,6 +98,14 @@ a {
   color: var(--main);
 }
 
+/* 앱은 키보드가 화면 높이를 줄인다. 입력하는 동안에는 아래 메뉴와 합계 띠의 버튼을 감춰 입력할 자리를 남긴다 */
+@media (pointer: coarse) and (max-height: 600px) {
+  body:has(input:focus, textarea:focus) .tabs,
+  body:has(input:focus, textarea:focus) .total-bar .strip > button:not(.summary) {
+    display: none;
+  }
+}
+
 /* 하단 메뉴가 있는 화면은 마지막 내용이 가려지지 않게 비운다 */
 .with-tabs {
   padding-bottom: calc(96px + env(safe-area-inset-bottom));
