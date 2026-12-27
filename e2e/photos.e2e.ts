@@ -172,6 +172,7 @@ test('현장 사진: 메모는 새로고침 뒤에도 남고, 적던 중 나가�
 
   const label = `${todayTitle()} 메모`
   await page.getByRole('button', { name: '메모 쓰기', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: / 메모$/ })).toBeFocused()
   await page.getByLabel(label, { exact: true }).fill('현관 문틀 손상 확인')
   await page.getByRole('button', { name: '저장', exact: true }).click()
   await expect(page.getByText('현관 문틀 손상 확인', { exact: true })).toBeVisible()

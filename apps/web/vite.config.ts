@@ -28,6 +28,8 @@ export default defineConfig(({ mode }) => {
   return {
     // 루트 .env.local만 읽는다. VITE_ 접두사가 없는 값은 번들에 들어가지 않는다.
     envDir: '../..',
+    // 작은 글꼴 조각이 data: 주소로 묶이면 CSP(default-src self)가 막는다
+    build: { assetsInlineLimit: (file: string) => (file.endsWith('.woff2') ? false : undefined) },
     plugins: [vue(), ...(android ? [appCsp()] : [])],
   }
 })

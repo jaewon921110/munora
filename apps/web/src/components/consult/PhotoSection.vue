@@ -30,7 +30,8 @@ const base = ref('')
 const saving = ref(false)
 const conflict = ref(false)
 const noteError = ref('')
-const memoEl = ref<HTMLTextAreaElement | null>(null)
+// v-for 안의 ref는 배열이다(열린 입력칸은 하나)
+const memoEl = ref<HTMLTextAreaElement[]>([])
 
 // 편집 중인 날짜에 저장된 사진이 없는가(다른 사람이 마지막 사진을 지움). 이때는 저장할 수 없다.
 const noSavedPhotos = computed(() => {
@@ -207,7 +208,7 @@ function startEdit(day: string, memo: string): void {
   base.value = memo
   conflict.value = false
   noteError.value = ''
-  void nextTick(() => memoEl.value?.focus())
+  void nextTick(() => memoEl.value[0]?.focus())
 }
 
 function cancelEdit(): void {
