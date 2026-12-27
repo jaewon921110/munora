@@ -5,7 +5,7 @@ import pluginVue from 'eslint-plugin-vue'
 export default tseslint.config(
   {
     // playwright-report·test-results는 E2E 실행이 만드는 산출물(번들 JS 포함)이라 린트하지 않는다
-    ignores: ['**/dist/**', '**/node_modules/**', '_legacy-jungmun/**', 'playwright-report/**', 'test-results/**'],
+    ignores: ['**/dist/**', '**/node_modules/**', '_legacy-jungmun/**', 'playwright-report/**', 'test-results/**', 'apps/web/android/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.strict,
