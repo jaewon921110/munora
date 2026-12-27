@@ -37,6 +37,8 @@ import {
 import type { CompositeCatalog, Look } from '../../lib/doorLook'
 import { DOOR_SIZE } from '../../lib/doorShape'
 import { toMatrix3d, type Point, type Quad } from '../../lib/perspective'
+import { renderComposite } from '../../lib/compositeImage'
+import { shareImage } from '../../lib/platform'
 import type { Photo } from '../../lib/photos'
 import { photoErrorText } from '../../lib/photoView'
 import { UI } from '../../messages'
@@ -405,6 +407,28 @@ function setShowMode(on: boolean): void {
   showMode.value = on
   announce.value = on ? UI.composite.showOn : UI.composite.showOff
   void nextTick(() => modeBtn.value?.focus())
+}
+
+// 지금 보이는 문(미리 본 옵션·열림 상태 포함)을 사진에 얹어 보낸다. 견적이나 배치는 바꾸지 않는다
+const sending = ref(false)
+const sendError = ref('')
+async function send(): Promise<void> {
+  if (sending.value || props.src === undefined) return
+  sending.value = true
+  sendError.value = ''
+  try {
+    const doors = drawn.value.map((d) => ({
+      corners: d.corners.map(([x, y]) => [x / box.value.width, y / box.value.height]) as Quad,
+      look: d.look,
+      open: openOf(d.key),
+      handleAt: d.handleAt,
+    }))
+    await shareImage('munora-composite.jpg', await renderComposite(props.src, doors, UI.composite.disclaimer))
+  } catch {
+    sendError.value = UI.composite.sendFailed
+  } finally {
+    sending.value = false
+  }
 }
 
 function onCancel(): void {
@@ -833,8 +857,26 @@ onUnmounted(() => {
       >
         {{ announce }}
       </p>
-      <p class="disclaimer">
-        {{ UI.composite.disclaimer }}
+      <div class="notice-row">
+        <p class="disclaimer">
+          {{ UI.composite.disclaimer }}
+        </p>
+        <button
+          type="button"
+          class="btn send"
+          :disabled="sending || !imgLoaded || drawn.length === 0"
+          :aria-busy="sending"
+          @click="send"
+        >
+          {{ sending ? UI.composite.sending : UI.composite.send }}
+        </button>
+      </div>
+      <p
+        v-if="sendError"
+        role="alert"
+        class="alert"
+      >
+        {{ sendError }}
       </p>
       <div
         v-if="conflict"
@@ -1292,6 +1334,11 @@ onUnmounted(() => {
   gap: 8px;
 }
 
+.head .btn {
+  flex: none;
+  width: auto;
+}
+
 .title {
   flex: 1 1 auto;
   margin: 0;
@@ -1317,6 +1364,18 @@ onUnmounted(() => {
 .alert {
   margin: 0;
   color: var(--bad);
+}
+
+.notice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notice-row .send {
+  flex: none;
+  width: auto;
 }
 
 .body {
