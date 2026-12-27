@@ -381,17 +381,17 @@ select throws_ok(
   'P0001', 'forbidden', '중지된 업체 수정 요청은 forbidden');
 update public.tenants set status = 'trial' where id = current_setting('t.co')::uuid;
 
--- 17. 링크를 만든 사람의 멤버십을 지워도 승인된다
+-- 17. 링크를 만든 사람의 멤버십을 지우면 대기 링크는 취소된다(0032)
 select set_config('t.linker', tests.make_user('appr-linker@appr.test')::text, true);
 insert into public.memberships (tenant_id, user_id, role) values (current_setting('t.co')::uuid, current_setting('t.linker')::uuid, 'counselor');
 select set_config('t.s4', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.linker')::uuid)::text, true);
 select set_config('t.sq4', pg_temp.new_quote(current_setting('t.s4')::uuid)::text, true);
 select set_config('t.tok_s4', pg_temp.approve(current_setting('t.linker')::uuid, current_setting('t.sq4')::uuid, 1)->>'token', true);
 delete from public.memberships where tenant_id = current_setting('t.co')::uuid and user_id = current_setting('t.linker')::uuid;
-select lives_ok(
+select throws_ok(
   $$select public.quote_approval_approve(current_setting('t.tok_s4'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html></html>')$$,
-  '링크 만든 사람의 멤버십이 없어도 승인된다');
-select is((select signed_by from public.quote_signatures where quote_id = current_setting('t.sq4')::uuid), current_setting('t.linker')::uuid, '멤버십이 없어도 서명자 열은 링크 만든 사람');
+  'P0001', 'conflict', '링크 만든 사람의 멤버십이 없으면 승인되지 않는다');
+select is((select status from public.quotes where id = current_setting('t.sq4')::uuid), 'draft', '취소된 견적안은 초안이다');
 
 -- 18. 수정 요청: revision_requested, 행 revision, note 저장, 입력 거부, 취소 뒤 행은 그대로
 select set_config('t.s5', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);
