@@ -24,6 +24,9 @@ const routes: RouteRecordRaw[] = [
     component: () => import('./pages/LoginPage.vue'),
     meta: { title: UI.titles.login },
   },
+  { path: '/reset-password', name: 'reset', component: () => import('./pages/ResetPasswordPage.vue'), meta: { title: UI.titles.reset } },
+  { path: '/terms', name: 'terms', component: () => import('./pages/LegalPage.vue'), meta: { title: UI.titles.terms } },
+  { path: '/privacy', name: 'privacy', component: () => import('./pages/LegalPage.vue'), meta: { title: UI.titles.privacy } },
   {
     path: '/invite/:token',
     name: 'invite',
@@ -138,7 +141,8 @@ export function createAppRouter(history: RouterHistory) {
 
   router.beforeEach(async (to) => {
     // 고객 승인 화면은 세션을 기다리지 않는다(로그인·멤버십 조회 없이 바로 연다)
-    if (to.name === 'approve') return true
+    // 약관·처리방침도 누구나 연다
+    if (to.name === 'approve' || to.name === 'terms' || to.name === 'privacy') return true
     const session = useSession()
     await session.init()
     const signedIn = session.user !== null

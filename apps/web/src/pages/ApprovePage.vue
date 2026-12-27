@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LegalLinks from '../components/LegalLinks.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import DocFrame from '../components/quote/DocFrame.vue'
@@ -164,6 +165,7 @@ watch(
     <h1 tabindex="-1">
       {{ UI.approve.heading }}
     </h1>
+    <LegalLinks />
 
     <div
       role="status"

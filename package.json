@@ -18,7 +18,8 @@
     "db:reset": "supabase db reset",
     "db:test": "supabase test db",
     "check:keys": "tsx scripts/check-perm-keys.ts",
-    "tenant:create": "tsx scripts/tenant-create.ts"
+    "tenant:create": "tsx scripts/tenant-create.ts",
+    "backup": "tsx scripts/backup.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

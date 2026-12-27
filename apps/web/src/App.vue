@@ -185,6 +185,25 @@ body {
 .card p:empty {
   display: none;
 }
+.sub-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.agree {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-bottom: 8px;
+}
+
+.agree input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
 
 .hint {
   margin: 0 0 16px;

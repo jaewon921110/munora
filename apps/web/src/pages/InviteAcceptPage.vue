@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { UI, errorText } from '../messages'
 import { useSession } from '../stores/session'
+import LegalLinks from '../components/LegalLinks.vue'
 
 type Mode = 'signup' | 'signin'
 
@@ -175,6 +176,16 @@ async function useOtherAccount() {
             {{ UI.invite.signin }}
           </button>
         </div>
+        <label
+          v-if="mode === 'signup'"
+          class="agree"
+        >
+          <input
+            type="checkbox"
+            required
+          >
+          <span>{{ UI.legal.agree }}</span>
+        </label>
         <div class="field">
           <label for="invite-email">{{ UI.common.email }}</label>
           <input
@@ -227,5 +238,6 @@ async function useOtherAccount() {
         </p>
       </template>
     </section>
+    <LegalLinks />
   </main>
 </template>

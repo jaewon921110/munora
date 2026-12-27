@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { ROLE_LABELS, UI, errorText } from '../messages'
 import { useQuoteEditor } from '../stores/quoteEditor'
 import { useSession } from '../stores/session'
+import LegalLinks from '../components/LegalLinks.vue'
 
 const session = useSession()
 const editor = useQuoteEditor()
@@ -68,6 +69,11 @@ async function logout() {
           {{ UI.home.profile }}
         </RouterLink>
       </li>
+      <li>
+        <RouterLink to="/reset-password">
+          {{ UI.more.password }}
+        </RouterLink>
+      </li>
     </ul>
     <p
       role="alert"
@@ -84,6 +90,7 @@ async function logout() {
     >
       {{ UI.common.logout }}
     </button>
+    <LegalLinks />
   </main>
 </template>
 

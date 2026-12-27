@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { takeAuthRedirectMessage } from '../lib/authRedirect'
 import { UI, errorText } from '../messages'
 import { useSession } from '../stores/session'
+import LegalLinks from '../components/LegalLinks.vue'
 
 const session = useSession()
 const router = useRouter()
@@ -79,6 +80,13 @@ async function submit() {
           {{ busy ? UI.common.processing : UI.login.submit }}
         </button>
       </form>
+      <RouterLink
+        class="sub-link"
+        to="/reset-password"
+      >
+        {{ UI.reset.link }}
+      </RouterLink>
     </section>
+    <LegalLinks />
   </main>
 </template>
