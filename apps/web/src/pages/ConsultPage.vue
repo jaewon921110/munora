@@ -595,7 +595,7 @@ async function removeQuote(quoteId: string): Promise<void> {
 .planned {
   margin-left: 6px;
   padding: 2px 8px;
-  border: 1px solid #6b7280;
+  border: 1px solid var(--edge);
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
@@ -609,7 +609,7 @@ async function removeQuote(quoteId: string): Promise<void> {
 
 h1 {
   margin: 16px 0 16px;
-  font-size: 22px;
+  font-size: 27px;
   line-height: 1.3;
 }
 
@@ -623,19 +623,19 @@ h2 {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: #7d6451;
+  color: var(--main);
   font-weight: 600;
 }
 
 .notice {
   margin: 0;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 /* 고객이 쓴 수정 요청 글은 글자로만 보이고, 긴 글은 칸 안에서 줄을 바꾼다 */
 .revision-note {
   overflow-wrap: anywhere;
-  color: #b42318;
+  color: var(--bad);
 }
 
 .alert-box {
@@ -649,7 +649,7 @@ h2 {
 .block {
   margin-top: 24px;
   padding-top: 16px;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--line);
 }
 
 .block-head {
@@ -669,7 +669,7 @@ h2 {
 }
 
 .summary dt {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .summary dd {
@@ -714,15 +714,15 @@ h2 {
 }
 
 .danger {
-  color: #b42318;
-  border-color: #b42318;
+  color: var(--bad);
+  border-color: var(--bad);
 }
 
 .quote-link {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  color: #101c2e;
+  color: var(--ink);
   font-weight: 600;
 }
 

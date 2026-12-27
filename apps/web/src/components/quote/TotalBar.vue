@@ -108,6 +108,16 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
         <span class="amount">{{ totalText }}</span>
       </p>
       <button
+        v-if="!customer"
+        type="button"
+        class="secondary approve"
+        :disabled="signNote !== '' || props.approving === true"
+        :aria-describedby="signNote !== '' ? `${uid}-sign` : undefined"
+        @click="emit('approve')"
+      >
+        {{ UI.quote.approval.create }}
+      </button>
+      <button
         type="button"
         class="primary sign"
         :disabled="signNote !== ''"
@@ -209,17 +219,6 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
       <button
         v-if="!customer"
         type="button"
-        class="secondary approve"
-        :disabled="signNote !== '' || props.approving === true"
-        :aria-describedby="signNote !== '' ? `${uid}-sign` : undefined"
-        @click="emit('approve')"
-      >
-        {{ UI.quote.approval.create }}
-      </button>
-
-      <button
-        v-if="!customer"
-        type="button"
         class="secondary close"
         @click="close"
       >
@@ -247,8 +246,8 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
   z-index: 20;
   display: flex;
   flex-direction: column-reverse;
-  background: #fff;
-  border-top: 1px solid #6b7280;
+  background: var(--card);
+  border-top: 1px solid var(--edge);
   padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -257,8 +256,8 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
     position: static;
     flex-direction: column;
     margin-top: 24px;
-    border: 1px solid #6b7280;
-    border-radius: 16px;
+    border: 1px solid var(--edge);
+    border-radius: 20px;
   }
 }
 
@@ -267,13 +266,14 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
   min-height: 56px;
   padding: 8px 16px;
 }
 
 .summary {
   display: flex;
-  flex: 1;
+  flex: 1 1 100%;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -281,7 +281,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
   margin: 0;
   padding: 0;
   border: 0;
-  color: #101c2e;
+  color: var(--ink);
   background: none;
   font: inherit;
   text-align: left;
@@ -294,7 +294,7 @@ p.summary {
 
 .label {
   font-size: 14px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .amount {
@@ -305,16 +305,16 @@ p.summary {
 }
 
 .sign {
-  width: auto;
+  flex: 1;
   min-height: 48px;
   margin: 0;
   padding: 0 16px;
   font: inherit;
   font-weight: 600;
   color: #fff;
-  background: #101c2e;
+  background: var(--main);
   border: 0;
-  border-radius: 10px;
+  border-radius: 16px;
 }
 
 .panel {
@@ -338,7 +338,7 @@ p.summary {
 }
 
 .money dt {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .money dd {
@@ -350,13 +350,13 @@ p.summary {
 .money .grand {
   font-size: 18px;
   font-weight: 600;
-  color: #101c2e;
+  color: var(--ink);
 }
 
 .cost,
 .sign-note {
   margin: 0 0 8px;
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
 }
 
@@ -364,7 +364,7 @@ p.summary {
   margin: 0 0 8px;
   padding: 0;
   list-style: none;
-  color: #b42318;
+  color: var(--bad);
   font-size: 14px;
   font-weight: 600;
 }
@@ -375,10 +375,10 @@ p.summary {
   min-height: 44px;
   margin: 0 0 8px;
   padding: 8px 12px;
-  border: 1px solid #b42318;
-  border-radius: 10px;
-  color: #b42318;
-  background: #fff;
+  border: 1px solid var(--bad);
+  border-radius: 14px;
+  color: var(--bad);
+  background: var(--card);
   font: inherit;
   font-weight: 600;
   text-align: left;
@@ -386,13 +386,13 @@ p.summary {
 }
 
 .approve {
-  width: 100%;
-  min-height: 44px;
-  margin: 0 0 8px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  flex: 1;
+  min-height: 48px;
+  margin: 0;
+  border: 0;
+  border-radius: 16px;
+  color: var(--ink);
+  background: var(--soft);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -407,10 +407,10 @@ p.summary {
   width: 100%;
   min-height: 44px;
   margin: 0;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
   font: inherit;
   font-weight: 600;
   cursor: pointer;

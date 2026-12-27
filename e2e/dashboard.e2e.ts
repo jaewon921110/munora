@@ -20,7 +20,7 @@ test('사장은 알림을 눌러 시공을 완료하면 매출에 나타나고, 
   await signIn(page, owner)
   const consultId = await newConsult(page, CUSTOMER)
   await newQuoteWithDoor(page, owner)
-  await page.getByRole('button', { name: '서명 받기', exact: true }).click()
+  await page.getByRole('button', { name: '지금 서명받기', exact: true }).click()
   await page.getByLabel('서명자 이름', { exact: true }).fill(CUSTOMER)
   await drawSignature(page)
   await page.getByLabel('위 견적 내용과 합계에 동의합니다.').check()
@@ -29,7 +29,7 @@ test('사장은 알림을 눌러 시공을 완료하면 매출에 나타나고, 
 
   // 2. 홈: 시공 일정 없는 계약
   await page.goto('/')
-  const todo = page.getByRole('region', { name: '확인할 것', exact: true })
+  const todo = page.getByRole('region', { name: '챙겨 주세요', exact: true })
   await expect(todo).toContainText('시공 일정 없는 계약')
   await expect(todo).toContainText(CUSTOMER)
 
@@ -76,7 +76,7 @@ test('사장은 알림을 눌러 시공을 완료하면 매출에 나타나고, 
   const crewPage = await context.newPage()
   await signIn(crewPage, crew)
   await expect(crewPage.getByRole('region', { name: '오늘·내일 일정', exact: true })).toContainText(CUSTOMER)
-  await expect(crewPage.getByText('확인할 것이 없습니다.', { exact: true })).toBeVisible()
+  await expect(crewPage.getByText('챙길 일이 없어요.', { exact: true })).toBeVisible()
   await expect(crewPage.getByRole('region', { name: '매출(공급가)', exact: true })).toHaveCount(0)
   await expect(crewPage.getByRole('main')).not.toContainText(/[\d,]+원/)
   await context.close()

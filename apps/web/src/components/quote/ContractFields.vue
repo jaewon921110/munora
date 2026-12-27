@@ -348,7 +348,7 @@ h3 {
 
 .field > label {
   font-size: 14px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .lines {
@@ -363,9 +363,9 @@ h3 {
   gap: 8px;
   margin-bottom: 12px;
   padding: 12px;
-  border: 1px solid #6b7280;
-  border-radius: 16px;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--card);
 }
 
 .nums {
@@ -390,20 +390,20 @@ select,
   padding: 0 12px;
   font: inherit;
   font-size: 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
 }
 
 input[aria-invalid='true'] {
-  border-color: #b42318;
+  border-color: var(--bad);
 }
 
 input:focus-visible,
 select:focus-visible,
 .secondary:focus-visible {
-  outline: 2px solid #7d6451;
+  outline: 2px solid var(--main);
   outline-offset: 2px;
 }
 
@@ -416,8 +416,8 @@ select:focus-visible,
 }
 
 .danger {
-  color: #b42318;
-  border-color: #b42318;
+  color: var(--bad);
+  border-color: var(--bad);
 }
 
 input[inputmode='numeric'] {
@@ -439,20 +439,20 @@ select:disabled,
 }
 
 .unit {
-  color: #4a5568;
+  color: var(--mut);
   white-space: nowrap;
 }
 
 .err {
   margin: 0;
-  color: #b42318;
+  color: var(--bad);
   font-size: 14px;
 }
 
 .hint,
 .notice {
   margin: 0;
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
 }
 </style>

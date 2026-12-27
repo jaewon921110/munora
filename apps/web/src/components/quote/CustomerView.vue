@@ -128,27 +128,27 @@ h3 {
 
 .door {
   padding: 16px;
-  border: 1px solid #6b7280;
-  border-radius: 16px;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--card);
 }
 
 .door p {
   margin: 4px 0 0;
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
 
 .door .product {
-  color: #101c2e;
+  color: var(--ink);
   font-size: 16px;
 }
 
 .door .amount {
   display: flex;
   justify-content: space-between;
-  color: #101c2e;
+  color: var(--ink);
   font-size: 16px;
   font-weight: 600;
 }
@@ -165,7 +165,7 @@ h3 {
 }
 
 .money dt {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .money dd {
@@ -177,6 +177,6 @@ h3 {
 .money .grand {
   font-size: 18px;
   font-weight: 600;
-  color: #101c2e;
+  color: var(--ink);
 }
 </style>

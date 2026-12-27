@@ -126,21 +126,21 @@ function done(): void {
   max-height: 70dvh;
   margin: auto 0 0;
   padding: 16px;
-  border: 1px solid #6b7280;
-  border-radius: 16px 16px 0 0;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 24px 24px 0 0;
+  color: var(--ink);
+  background: var(--card);
 }
 
 @media (min-width: 768px) {
   .sheet {
     margin: auto;
-    border-radius: 16px;
+    border-radius: 20px;
   }
 }
 
 .sheet::backdrop {
-  background: rgb(16 28 46 / 0.4);
+  background: rgb(59 43 33 / 0.4);
 }
 
 .sheet-head {
@@ -180,15 +180,15 @@ h2 {
   min-height: 44px;
   padding: 0 12px;
   font-size: 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
 }
 
 .notice {
   margin: 12px 0 0;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .items {
@@ -200,7 +200,7 @@ h2 {
 }
 
 .items li + li {
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--line);
 }
 
 .item {
@@ -215,7 +215,7 @@ h2 {
   padding: 8px 4px;
   border: 0;
   border-radius: 0;
-  color: #101c2e;
+  color: var(--ink);
   background: none;
   font: inherit;
   text-align: left;
@@ -229,7 +229,7 @@ h2 {
 }
 
 .item[aria-current='true'] {
-  color: #7d6451;
+  color: var(--main);
   font-weight: 600;
 }
 
@@ -242,10 +242,10 @@ h2 {
 .note,
 .check {
   font-variant-numeric: tabular-nums;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .check {
-  color: #7d6451;
+  color: var(--main);
 }
 </style>

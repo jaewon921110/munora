@@ -183,13 +183,13 @@ test('현장 사진: 메모는 새로고침 뒤에도 남고, 적던 중 나가�
   await page.getByRole('button', { name: '고치기', exact: true }).click()
   await page.getByLabel(label, { exact: true }).fill('고치는 중인 글')
   page.once('dialog', (dialog) => dialog.dismiss())
-  await page.getByRole('link', { name: '상담 목록', exact: true }).click()
+  await page.getByRole('link', { name: '손님 목록', exact: true }).click()
   await expect(page.getByLabel(label, { exact: true })).toHaveValue('고치는 중인 글')
   expect(page.url()).toContain(`/consults/${consultId}`)
 
   // 확인하면 나간다
   page.once('dialog', (dialog) => dialog.accept())
-  await page.getByRole('link', { name: '상담 목록', exact: true }).click()
+  await page.getByRole('link', { name: '손님 목록', exact: true }).click()
   await page.waitForURL((url) => url.pathname === '/consults')
 })
 

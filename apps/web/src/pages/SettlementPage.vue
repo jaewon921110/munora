@@ -399,7 +399,7 @@ function download(): void {
 <style scoped>
 h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 27px;
   line-height: 1.3;
 }
 
@@ -414,7 +414,7 @@ h2 {
   gap: 4px;
   min-width: 44px;
   min-height: 44px;
-  color: #101c2e;
+  color: var(--ink);
 }
 
 .head {
@@ -431,10 +431,10 @@ select {
   padding: 0 8px;
   font: inherit;
   font-size: 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
 }
 
 .alert-box {
@@ -469,11 +469,11 @@ select {
   justify-content: space-between;
   gap: 2px 12px;
   padding: 8px 0;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--line);
 }
 
 dt {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 dd {
@@ -483,14 +483,14 @@ dd {
 }
 
 .sub {
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
   font-weight: 400;
 }
 
 .totals .profit {
   font-size: 18px;
-  border-bottom: 2px solid #101c2e;
+  border-bottom: 2px solid var(--main);
 }
 
 /* 좁은 화면에서는 표만 가로로 밀린다 */
@@ -509,11 +509,11 @@ td {
   padding: 10px 8px;
   text-align: left;
   white-space: nowrap;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--line);
 }
 
 thead th {
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
 }
 

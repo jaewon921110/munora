@@ -155,14 +155,14 @@ defineExpose({ open })
   overscroll-behavior: contain;
   margin: auto;
   padding: 24px;
-  border: 1px solid #6b7280;
-  border-radius: 16px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--card);
+  color: var(--ink);
 }
 
 .vendor-dialog::backdrop {
-  background: rgb(16 28 46 / 0.4);
+  background: rgb(59 43 33 / 0.4);
 }
 
 h2 {
@@ -176,10 +176,10 @@ h2 {
   padding: 10px 12px;
   font: inherit;
   font-size: 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
   resize: vertical;
 }
 
@@ -193,7 +193,7 @@ h2 {
 .check input {
   width: 20px;
   height: 20px;
-  accent-color: #101c2e;
+  accent-color: var(--ink);
 }
 
 .dialog-actions {

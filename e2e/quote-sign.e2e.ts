@@ -56,7 +56,7 @@ test('로그인 → 상담 → 문 2개 견적(프로모션·출장비) → 서�
   await page.getByLabel('출장 지역', { exact: true }).selectOption({ label: 'E2E 출장 지역 (30,000원)' })
 
   // 6. 서명 받기 (입력이 모두 저장되면 켜진다)
-  const signButton = page.getByRole('button', { name: '서명 받기', exact: true })
+  const signButton = page.getByRole('button', { name: '지금 서명받기', exact: true })
   await expect(signButton).toBeEnabled()
   await signButton.click()
 

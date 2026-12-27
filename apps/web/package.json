@@ -9,6 +9,7 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@fontsource/jua": "^6.0.0",
     "@munora/pricing": "workspace:*",
     "@munora/schema": "workspace:*",
     "@supabase/supabase-js": "^2.120.0",

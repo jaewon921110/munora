@@ -43,7 +43,7 @@ async function createQuote(page: Page): Promise<{ consultId: string; quoteId: st
 
 // 승인 링크를 만들고 화면의 링크 칸에서 읽는다(값은 출력하지 않는다)
 async function createLink(page: Page): Promise<string> {
-  const create = page.getByRole('button', { name: '승인 링크 만들기', exact: true })
+  const create = page.getByRole('button', { name: '링크로 보내기', exact: true })
   await expect(create).toBeEnabled()
   await create.click()
   const input = page.getByLabel('승인 링크', { exact: true })
@@ -104,7 +104,7 @@ test('승인: 링크 → 새 context에서 승인 → 직원 배지·서명본�
   await cpage.getByLabel('서명자 이름', { exact: true }).fill(CUSTOMER)
   await drawSignature(cpage)
   await cpage.getByLabel('위 견적 내용에 동의합니다.', { exact: true }).check()
-  await cpage.getByRole('button', { name: '승인하기', exact: true }).click()
+  await cpage.getByRole('button', { name: '좋아요, 서명할게요', exact: true }).click()
   await expect(cpage.getByText('승인이 접수되었습니다. 감사합니다.', { exact: true })).toBeVisible()
 
   // 같은 링크를 새 탭에서 다시 열면 이미 승인된 상태다(같은 주소로 이동하면 해시만 바뀌어 화면이 새로 읽히지 않는다)
@@ -144,7 +144,7 @@ test('수정 요청: 고객 요청 → 직원 배지·상담 메시지 → 수�
   // 고객: 수정 요청 보내기
   const customer = await openCustomer(browser, first)
   const cpage = customer.page
-  await cpage.getByRole('button', { name: '수정 요청', exact: true }).click()
+  await cpage.getByRole('button', { name: '고치고 싶은 점이 있어요', exact: true }).click()
   await cpage.getByLabel('수정 요청 내용', { exact: true }).fill(REVISION_NOTE)
   await cpage.getByRole('button', { name: '수정 요청 보내기', exact: true }).click()
   await expect(cpage.getByText('수정 요청이 접수되었습니다. 담당자가 확인 후 새 견적서를 보내 드립니다.', { exact: true })).toBeVisible()

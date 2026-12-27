@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onUnmounted, watch } from 'vue'
+import { computed, onUnmounted, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
+import TabBar from './components/TabBar.vue'
 import { isNavigatorOffline, isNetworkError, offline, reportNetwork, within } from './lib/connection'
 import { supabase } from './lib/supabase'
 import { useDrafts } from './stores/drafts'
@@ -18,6 +19,10 @@ watch(
     if (user === null && route.meta.requiresAuth) void router.replace('/login')
   },
 )
+
+// 하단 메뉴는 업무 화면에만 둔다. 견적·서명 화면은 자체 하단 띠가 있다.
+const TAB_ROUTES = ['home', 'consults', 'consult', 'schedule', 'more', 'members', 'pricing', 'company', 'profile', 'vendors', 'vendor', 'settlement']
+const tabs = computed(() => (session.membership?.displayName ?? '') !== '' && TAB_ROUTES.includes(String(route.name)))
 
 // 올리지 못한 견적 초안은 로그인 직후, 연결이 돌아올 때, 15초마다 올린다
 const editor = useQuoteEditor()
@@ -54,10 +59,50 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <RouterView />
+  <div :class="{ 'with-tabs': tabs }">
+    <RouterView />
+  </div>
+  <TabBar v-if="tabs" />
 </template>
 
 <style>
+/* 따뜻하고 친근하고 쉽게: 화면 색은 여기서만 정한다(캔버스·견적서 문서는 제외) */
+:root {
+  --bg: #fbf6ef;
+  --card: #fff;
+  --ink: #3b2b21;
+  --mut: #74604f;
+  --line: #eee2d3;
+  --edge: #a48a75;
+  --main: #b4532a;
+  --main-hover: #9c4522;
+  --soft: #fbe9dd;
+  --wash: #f6efe6;
+  --ok: #2f6b45;
+  --ok-soft: #e3f1e6;
+  --warn: #8a5a00;
+  --warn-soft: #fdf0cf;
+  --bad: #b42318;
+  --bad-soft: #fef3f2;
+  --title-font: "Jua", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+}
+
+h1,
+h2,
+.title-font {
+  font-family: var(--title-font);
+  font-weight: 400;
+}
+
+a {
+  color: var(--main);
+}
+
+/* 하단 메뉴가 있는 화면은 마지막 내용이 가려지지 않게 비운다 */
+.with-tabs {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
 /* 고정된 상단 바 아래로 앵커·포커스 대상이 가려지지 않게 한다 */
 html {
   scroll-padding-top: 72px;
@@ -68,12 +113,12 @@ body {
   font-family: "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   line-height: 1.5;
   word-break: keep-all;
-  color: #101c2e;
-  background: #fff;
+  color: var(--ink);
+  background: var(--bg);
 }
 
 :focus-visible {
-  outline: 2px solid #7d6451;
+  outline: 2px solid var(--main);
   outline-offset: 2px;
 }
 
@@ -111,20 +156,12 @@ body {
   box-sizing: border-box;
   width: 100%;
   max-width: 380px;
-  background: #fff;
-  border: 1px solid #6b7280;
-  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 24px;
   padding: 24px;
   overflow: hidden;
   position: relative;
-}
-
-.card::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 2px;
-  background: linear-gradient(90deg, #7d6451, #ebbd98);
 }
 
 .card h1 {
@@ -134,7 +171,7 @@ body {
 
 .card p {
   margin: 0 0 12px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .card p:empty {
@@ -162,10 +199,10 @@ body {
   min-height: 44px;
   padding: 0 12px;
   font-size: 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
 }
 
 /* 비활성 입력·선택도 버튼과 같은 비활성 모양을 쓴다 */
@@ -183,10 +220,10 @@ body {
   justify-content: center;
   min-height: 44px;
   padding: 0 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
   font-weight: 600;
   text-decoration: none;
 }
@@ -208,7 +245,7 @@ body {
 .list > .row + .row {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--line);
 }
 
 .row-main {
@@ -223,7 +260,7 @@ body {
 }
 
 .row-title {
-  color: #101c2e;
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -232,7 +269,7 @@ body {
 }
 
 .row-role {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .row-actions {
@@ -247,10 +284,10 @@ body {
   min-height: 44px;
   padding: 0 8px;
   font: inherit;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
 }
 
 .row button {
@@ -260,14 +297,14 @@ body {
 }
 
 .field-hint {
-  color: #4a5568;
+  color: var(--mut);
   font-size: 0.875rem;
 }
 
 .alert {
-  color: #b42318;
-  background: #fef3f2;
-  border: 1px solid #b42318;
+  color: var(--bad);
+  background: var(--bad-soft);
+  border: 1px solid var(--bad);
   border-radius: 8px;
   padding: 10px 12px;
   font-weight: 600;
@@ -278,7 +315,7 @@ body {
 }
 
 .notice {
-  color: #101c2e;
+  color: var(--ink);
 }
 
 .segmented {
@@ -290,17 +327,17 @@ body {
 
 .segmented button {
   min-height: 44px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  background: #fff;
-  color: #101c2e;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
   font: inherit;
   cursor: pointer;
 }
 
 .segmented button[aria-pressed="true"] {
-  background: #101c2e;
-  border-color: #101c2e;
+  background: var(--main);
+  border-color: var(--main);
   color: #fff;
 }
 
@@ -311,7 +348,7 @@ button {
   margin-top: 4px;
   padding: 0 16px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: 16px;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -328,31 +365,31 @@ button:disabled {
 }
 
 .primary {
-  background: #101c2e;
+  background: var(--main);
   color: #fff;
 }
 
 .secondary {
-  background: #fff;
-  color: #101c2e;
-  border-color: #6b7280;
+  background: var(--soft);
+  color: var(--ink);
+  border-color: transparent;
 }
 
 .link {
   background: none;
   width: auto;
-  color: #7d6451;
+  color: var(--main);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .primary:hover:not(:disabled) {
-    background: #1d2d45;
+    background: var(--main-hover);
   }
 
   .secondary:hover:not(:disabled) {
-    background: #f4f6f9;
+    background: #f6ddcc;
   }
 }
 

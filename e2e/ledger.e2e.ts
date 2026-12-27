@@ -12,6 +12,7 @@ test('사장은 거래처 원장을 쓰고 취소하며, 상담 역할에게는 
 
   // 1. 사장: 홈 → 거래처 → 추가하면 원장이 열린다
   await signIn(page, owner)
+  await page.getByRole('link', { name: '더보기', exact: true }).click()
   await page.getByRole('link', { name: '거래처', exact: true }).click()
   await page.getByRole('button', { name: '거래처 추가', exact: true }).click()
   const dialog = page.getByRole('dialog')
@@ -20,6 +21,7 @@ test('사장은 거래처 원장을 쓰고 취소하며, 상담 역할에게는 
   await expect(page.getByRole('heading', { level: 1, name: VENDOR, exact: true })).toBeVisible()
 
   // 목록의 줄에는 '잔액 없음'
+  await page.getByRole('link', { name: '더보기', exact: true }).click()
   await page.getByRole('link', { name: '거래처', exact: true }).click()
   const line = page.getByRole('link', { name: new RegExp(VENDOR) })
   await expect(line).toContainText('잔액 없음')
@@ -60,7 +62,9 @@ test('사장은 거래처 원장을 쓰고 취소하며, 상담 역할에게는 
   })
   const other = await context.newPage()
   await signIn(other, counselor)
-  await expect(other.getByRole('link', { name: '상담', exact: true })).toBeVisible()
+  await expect(other.getByRole('link', { name: '손님', exact: true })).toBeVisible()
+  await other.getByRole('link', { name: '더보기', exact: true }).click()
+  await expect(other.getByRole('heading', { level: 1, name: '더보기' })).toBeVisible()
   await expect(other.getByRole('link', { name: '거래처', exact: true })).toHaveCount(0)
   await other.goto('/vendors')
   await other.waitForURL((url) => url.pathname === '/')

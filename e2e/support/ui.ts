@@ -48,7 +48,7 @@ export async function newQuoteWithDoor(page: Page, owner: Owner): Promise<string
 
 // 견적 화면은 저장이 끝나기 전에 나가면 확인 창(beforeunload)을 띄운다. 서명 받기 단추가 켜지면 저장이 끝난 것이다.
 export async function expectQuoteSaved(page: Page): Promise<void> {
-  await expect(page.getByRole('button', { name: '서명 받기', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '지금 서명받기', exact: true })).toBeEnabled()
 }
 
 export async function quoteJson(owner: Owner, quoteId: string): Promise<string> {

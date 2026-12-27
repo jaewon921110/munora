@@ -26,7 +26,7 @@ test('사장은 지난달을 마감하면 그 달을 못 바꾸고, 취소하면
   await signIn(page, owner)
   const consultId = await newConsult(page, CUSTOMER)
   await newQuoteWithDoor(page, owner)
-  await page.getByRole('button', { name: '서명 받기', exact: true }).click()
+  await page.getByRole('button', { name: '지금 서명받기', exact: true }).click()
   await page.getByLabel('서명자 이름', { exact: true }).fill(CUSTOMER)
   await drawSignature(page)
   await page.getByLabel('위 견적 내용과 합계에 동의합니다.').check()
@@ -48,7 +48,7 @@ test('사장은 지난달을 마감하면 그 달을 못 바꾸고, 취소하면
 
   // 3. 홈의 알림을 눌러 정산으로
   await page.goto('/')
-  const todo = page.getByRole('region', { name: '확인할 것', exact: true })
+  const todo = page.getByRole('region', { name: '챙겨 주세요', exact: true })
   await todo.getByRole('link', { name: `${name} 정산을 마감해 주세요` }).click()
   await page.waitForURL(`**/settlement?month=${month}`)
   const totals = page.getByRole('region', { name: '합계', exact: true })
@@ -93,7 +93,9 @@ test('사장은 지난달을 마감하면 그 달을 못 바꾸고, 취소하면
   })
   const other = await context.newPage()
   await signIn(other, counselor)
-  await expect(other.getByRole('link', { name: '상담', exact: true })).toBeVisible()
+  await expect(other.getByRole('link', { name: '손님', exact: true })).toBeVisible()
+  await other.getByRole('link', { name: '더보기', exact: true }).click()
+  await expect(other.getByRole('heading', { level: 1, name: '더보기' })).toBeVisible()
   await expect(other.getByRole('link', { name: '정산', exact: true })).toHaveCount(0)
   await other.goto('/settlement')
   await other.waitForURL((url) => url.pathname === '/')

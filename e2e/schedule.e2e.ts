@@ -21,7 +21,7 @@ test('일정을 잡아 시공팀에 배정하면 시공팀은 금액 없이 보�
   await signIn(page, owner)
   const consultId = await newConsult(page, CUSTOMER)
   await newQuoteWithDoor(page, owner)
-  await page.getByRole('button', { name: '서명 받기', exact: true }).click()
+  await page.getByRole('button', { name: '지금 서명받기', exact: true }).click()
   await page.getByLabel('서명자 이름', { exact: true }).fill(CUSTOMER)
   await drawSignature(page)
   await page.getByLabel('위 견적 내용과 합계에 동의합니다.').check()

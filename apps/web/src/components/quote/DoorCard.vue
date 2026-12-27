@@ -512,9 +512,9 @@ function moveBy(dir: -1 | 1): void {
 <style scoped>
 .door {
   box-sizing: border-box;
-  border: 1px solid #6b7280;
-  border-radius: 16px;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--card);
   overflow: hidden;
 }
 
@@ -533,7 +533,7 @@ function moveBy(dir: -1 | 1): void {
   padding: 12px 16px;
   border: 0;
   border-radius: 0;
-  color: #101c2e;
+  color: var(--ink);
   background: none;
   font: inherit;
   text-align: left;
@@ -548,7 +548,7 @@ function moveBy(dir: -1 | 1): void {
 
 .sub {
   grid-column: 1;
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
@@ -556,7 +556,7 @@ function moveBy(dir: -1 | 1): void {
 .draft-hint {
   grid-column: 1 / -1;
   margin: 0;
-  color: #b42318;
+  color: var(--bad);
   font-size: 14px;
   font-weight: 600;
 }
@@ -581,19 +581,19 @@ function moveBy(dir: -1 | 1): void {
 /* 편집 열로 옮겨 가면 카드 모양으로 감싼다 */
 .body.panel {
   padding: 16px;
-  border: 1px solid #6b7280;
-  border-radius: 16px;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--card);
 }
 
 .door.open {
-  border-color: #7d6451;
+  border-color: var(--main);
 }
 
 /* 새 가격표로 금액이 바뀐 문: 배경과 왼쪽 선으로 표시한다(글자는 낭독용 문장이 맡는다) */
 .door.repriced {
-  background: #f6e7d2;
-  box-shadow: inset 3px 0 0 #7d6451;
+  background: var(--soft);
+  box-shadow: inset 3px 0 0 var(--main);
 }
 
 .sr-only {
@@ -622,13 +622,13 @@ function moveBy(dir: -1 | 1): void {
 .field > label,
 legend {
   font-size: 14px;
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .req {
   margin-left: 6px;
   font-style: normal;
-  color: #7d6451;
+  color: var(--main);
   font-weight: 600;
 }
 
@@ -642,19 +642,19 @@ select,
   padding: 0 12px;
   font: inherit;
   font-size: 16px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
 }
 
 input[aria-invalid='true'] {
-  border-color: #b42318;
+  border-color: var(--bad);
 }
 
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid #7d6451;
+  outline: 2px solid var(--main);
   outline-offset: 2px;
 }
 
@@ -677,7 +677,7 @@ select:focus-visible {
 }
 
 .unit {
-  color: #4a5568;
+  color: var(--mut);
   white-space: nowrap;
 }
 
@@ -699,18 +699,18 @@ input[inputmode='numeric'] {
   min-height: 44px;
   margin: 0;
   padding: 0 12px;
-  border: 1px solid #6b7280;
-  border-radius: 10px;
-  color: #101c2e;
-  background: #fff;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
   font: inherit;
   cursor: pointer;
 }
 
 .chip[aria-pressed='true'],
 .chip:has(input:checked) {
-  background: #101c2e;
-  border-color: #101c2e;
+  background: var(--main);
+  border-color: var(--main);
   color: #fff;
 }
 
@@ -736,7 +736,7 @@ select:disabled {
 }
 
 .money dt {
-  color: #4a5568;
+  color: var(--mut);
 }
 
 .money dd {
@@ -749,12 +749,12 @@ select:disabled {
 .money dd:last-of-type {
   font-size: 18px;
   font-weight: 600;
-  color: #101c2e;
+  color: var(--ink);
 }
 
 .err {
   margin: 0;
-  color: #b42318;
+  color: var(--bad);
   font-size: 14px;
 }
 
@@ -769,7 +769,7 @@ select:disabled {
 
 .hint {
   margin: 0;
-  color: #4a5568;
+  color: var(--mut);
   font-size: 14px;
 }
 
@@ -788,7 +788,7 @@ select:disabled {
 }
 
 .danger {
-  color: #b42318;
-  border-color: #b42318;
+  color: var(--bad);
+  border-color: var(--bad);
 }
 </style>

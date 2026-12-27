@@ -14,7 +14,7 @@ const block = (page: Page) => page.route(server(), (r) => r.abort())
 const unblock = (page: Page) => page.unroute(server())
 
 const width = (page: Page) => page.getByLabel('폭', { exact: true })
-const signButton = (page: Page) => page.getByRole('button', { name: '서명 받기', exact: true })
+const signButton = (page: Page) => page.getByRole('button', { name: '지금 서명받기', exact: true })
 
 async function setWidth(page: Page, value: string): Promise<void> {
   await width(page).fill(value)
