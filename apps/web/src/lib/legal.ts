@@ -1,8 +1,8 @@
 // 이용약관·개인정보 처리방침 초안. 법률 검토 전이며, 문구를 바꾸면 TERMS_VERSION을 올린다.
-export const TERMS_VERSION = '2026-12-27'
+export const TERMS_VERSION = '2026-12-28'
 
-// 비어 있으면 화면이 "초안"이라고 알린다. 실제 업체를 받기 전에 채운다.
-export const OPERATOR = { name: '', email: '', officer: '' }
+// 하나라도 비면 화면이 "초안"이라고 알린다.
+export const OPERATOR = { name: '아네모네(Anemone)', email: 'anemone-door@naver.com', officer: '아네모네(Anemone)' }
 
 const who = (value: string) => value || '[입력 필요]'
 
