@@ -2,6 +2,7 @@ import type { Session } from '@supabase/supabase-js'
 import { PERMISSION_KEYS, ROLES, effectivePerm, type EffectiveInput, type PermissionKey, type Role } from '@munora/schema'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { TERMS_VERSION } from '../lib/legal'
 import { supabase } from '../lib/supabase'
 import { messageFor } from '../messages'
 
@@ -180,11 +181,31 @@ export const useSession = defineStore('session', () => {
   }
 
   async function signUp(email: string, password: string): Promise<void> {
-    const { data, error } = await supabase.auth.signUp({ email, password })
+    // 가입 화면에서 동의한 약관의 판본을 계정에 남긴다
+    const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { terms_version: TERMS_VERSION } } })
     if (error) throw new Error(messageFor(error))
     // 확인 메일이 켜진 환경에서 이미 있는 이메일은 오류 없이 session 없는 응답이 온다.
     // 새 이메일과 구분해 알리지 않는다(가입 여부 노출 방지).
     await applySession(data.session)
+  }
+
+  // 가입 여부와 관계없이 성공으로 끝난다(Supabase가 알려 주지 않는다)
+  async function requestPasswordReset(email: string): Promise<void> {
+    const { error } = await supabase.auth.resetPasswordForEmail(email)
+    if (error) throw new Error(messageFor(error))
+  }
+
+  async function verifyResetCode(email: string, token: string): Promise<void> {
+    const { data, error } = await supabase.auth.verifyOtp({ email, token, type: 'recovery' })
+    if (error) throw new Error(messageFor(error))
+    await applySession(data.session)
+  }
+
+  async function changePassword(password: string): Promise<void> {
+    const { error } = await supabase.auth.updateUser({ password })
+    if (error) throw new Error(messageFor(error))
+    // 다른 기기의 로그인은 끊는다. 실패해도 비밀번호는 이미 바뀌었다
+    await supabase.auth.signOut({ scope: 'others' })
   }
 
   async function signOut(): Promise<void> {
@@ -246,6 +267,9 @@ export const useSession = defineStore('session', () => {
     init,
     signIn,
     signUp,
+    requestPasswordReset,
+    verifyResetCode,
+    changePassword,
     signOut,
     acceptInvite,
     checkInvite,
