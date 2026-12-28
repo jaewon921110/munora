@@ -311,13 +311,15 @@ select set_config('t.sq1', pg_temp.new_quote(current_setting('t.s1')::uuid)::tex
 select set_config('t.tok_s1', pg_temp.approve(current_setting('t.c1')::uuid, current_setting('t.sq1')::uuid, 1)->>'token', true);
 select set_config('t.ap_s1', (select id::text from public.quote_approvals where quote_id = current_setting('t.sq1')::uuid), true);
 select lives_ok(
-  $$select public.quote_approval_approve(current_setting('t.tok_s1'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html>signed</html>')$$,
+  $$select public.quote_approval_approve(current_setting('t.tok_s1'), '김고객', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', '<html>signed</html>', '203.0.113.7', 'TestBrowser/1')$$,
   '온라인 승인 성공');
 select is((select status from public.quotes where id = current_setting('t.sq1')::uuid), 'signed', '승인 뒤 견적안 signed');
 select is((select status from public.consults where id = current_setting('t.s1')::uuid), 'signed', '승인 뒤 상담 signed');
 select is((select signed_quote_id from public.consults where id = current_setting('t.s1')::uuid), current_setting('t.sq1')::uuid, '승인 뒤 signed_quote_id는 승인한 견적안');
 select is((select status from public.quote_approvals where id = current_setting('t.ap_s1')::uuid), 'approved', '승인 뒤 승인 행 approved');
 select is((select channel from public.quote_signatures where quote_id = current_setting('t.sq1')::uuid), 'online', '승인 서명본 channel online');
+select is((select responded_ip || ' ' || responded_ua from public.quote_approvals where id = current_setting('t.ap_s1')::uuid), '203.0.113.7 TestBrowser/1', '승인 행에 접속 IP와 브라우저 정보');
+select ok(not has_column_privilege('authenticated', 'public.quote_approvals', 'responded_ip', 'SELECT'), 'authenticated는 고객 IP를 못 읽는다');
 select is((select signed_by from public.quote_signatures where quote_id = current_setting('t.sq1')::uuid), current_setting('t.c1')::uuid, '서명자 열은 링크 만든 사람');
 select is((select signer_name from public.quote_signatures where quote_id = current_setting('t.sq1')::uuid), '김고객', '서명 이름 저장');
 select is((select doc_html from public.quote_signatures where quote_id = current_setting('t.sq1')::uuid), '<html>signed</html>', '서명본 문서는 인자로 받은 HTML');
@@ -531,9 +533,9 @@ select is((select signed_quote_id from public.consults where id = current_settin
 select ok(not has_function_privilege('anon', 'public.quote_approval_view(text)', 'execute'), 'anon은 링크 조회를 못 부른다');
 select ok(not has_function_privilege('authenticated', 'public.quote_approval_view(text)', 'execute'), 'authenticated는 링크 조회를 못 부른다');
 select ok(has_function_privilege('service_role', 'public.quote_approval_view(text)', 'execute'), 'service_role은 링크 조회를 부른다');
-select ok(not has_function_privilege('anon', 'public.quote_approval_approve(text,text,text,text)', 'execute'), 'anon은 승인을 못 부른다');
-select ok(not has_function_privilege('authenticated', 'public.quote_approval_approve(text,text,text,text)', 'execute'), 'authenticated는 승인을 못 부른다');
-select ok(has_function_privilege('service_role', 'public.quote_approval_approve(text,text,text,text)', 'execute'), 'service_role은 승인을 부른다');
+select ok(not has_function_privilege('anon', 'public.quote_approval_approve(text,text,text,text,text,text)', 'execute'), 'anon은 승인을 못 부른다');
+select ok(not has_function_privilege('authenticated', 'public.quote_approval_approve(text,text,text,text,text,text)', 'execute'), 'authenticated는 승인을 못 부른다');
+select ok(has_function_privilege('service_role', 'public.quote_approval_approve(text,text,text,text,text,text)', 'execute'), 'service_role은 승인을 부른다');
 select ok(not has_function_privilege('anon', 'public.quote_approval_revise(text,text)', 'execute'), 'anon은 수정 요청을 못 부른다');
 select ok(not has_function_privilege('authenticated', 'public.quote_approval_revise(text,text)', 'execute'), 'authenticated는 수정 요청을 못 부른다');
 select ok(has_function_privilege('service_role', 'public.quote_approval_revise(text,text)', 'execute'), 'service_role은 수정 요청을 부른다');
