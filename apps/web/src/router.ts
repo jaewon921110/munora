@@ -136,6 +136,9 @@ const routes: RouteRecordRaw[] = [
 // 로그인·멤버십이 있어도 표시 이름이 비어 있으면 이 화면들은 /profile로 먼저 보낸다
 const NAME_GATED: readonly string[] = ['home', 'members', 'pricing', 'consults', 'consult', 'quote', 'quote-sign', 'quote-signed', 'company', 'vendors', 'vendor', 'settlement', 'schedule', 'more']
 
+// Chrome·Firefox·Safari의 동적 import 실패 문구와 Vite의 CSS 선로딩 실패 문구
+const CHUNK_ERROR = /dynamically imported module|Importing a module script failed|Unable to preload CSS/i
+
 export function createAppRouter(history: RouterHistory) {
   const router = createRouter({ history, routes })
 
@@ -192,6 +195,13 @@ export function createAppRouter(history: RouterHistory) {
       return session.membership?.can.settings === true ? true : '/'
     }
     return true
+  })
+
+  // 배포 뒤 옛 탭은 화면 코드 파일이 없어 이동에 실패한다. 그 주소를 새로 열어 새 버전을 받는다.
+  // 첫 화면(from.matched가 빔)에서 실패하면 새로 열어도 같으므로 되풀이하지 않는다. 끊긴 동안에는 지금 화면을 지킨다.
+  router.onError((error, to, from) => {
+    if (!CHUNK_ERROR.test(String(error)) || from.matched.length === 0 || !navigator.onLine) return
+    location.assign(router.resolve(to).href)
   })
 
   router.afterEach((to, from, failure) => {
