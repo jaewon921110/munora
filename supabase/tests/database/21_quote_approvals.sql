@@ -334,7 +334,13 @@ select throws_ok(
   'P0001', 'conflict', '같은 링크 두 번째 승인은 conflict');
 select is((select count(*) from public.quote_signatures where quote_id = current_setting('t.sq1')::uuid), 1::bigint, '두 번째 승인은 서명본을 더하지 않는다');
 select is(public.quote_approval_view(current_setting('t.tok_s1'))->>'state', 'approved', '승인 뒤 view는 approved');
-select is((select count(*) from jsonb_object_keys(public.quote_approval_view(current_setting('t.tok_s1')))), 1::bigint, 'approved view는 state만 준다');
+select is(public.quote_approval_view(current_setting('t.tok_s1'))->>'docHtml', '<html>signed</html>', '승인 뒤 30일 동안 view는 서명본을 준다');
+update public.quote_approvals set responded_at = now() - interval '31 days' where id = current_setting('t.ap_s1')::uuid;
+select is((select count(*) from jsonb_object_keys(public.quote_approval_view(current_setting('t.tok_s1')))), 1::bigint, '30일이 지난 approved view는 state만 준다');
+update public.quote_approvals set responded_at = now() where id = current_setting('t.ap_s1')::uuid;
+update public.consults set deleted_at = now() where id = current_setting('t.s1')::uuid;
+select is((select count(*) from jsonb_object_keys(public.quote_approval_view(current_setting('t.tok_s1')))), 1::bigint, '지워진 상담의 approved view는 state만 준다');
+update public.consults set deleted_at = null where id = current_setting('t.s1')::uuid;
 
 -- 14. 만료된 링크: expired, 서명본 0행, 행은 그대로
 select set_config('t.s2', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);

@@ -61,7 +61,8 @@ function readView(data: unknown): ViewResult {
   const body = (typeof data === 'object' && data !== null ? data : {}) as { state?: unknown; docHtml?: unknown; expiresAt?: unknown }
   if (typeof body.state !== 'string' || !STATES.includes(body.state)) return { state: 'error', code: 'internal' }
   const state = body.state as ApprovalState
-  if (state !== 'pending') return { state }
+  // 승인됨은 30일 동안만 서명본이 온다. 없으면 상태만 보인다.
+  if (state !== 'pending' && !(state === 'approved' && typeof body.docHtml === 'string')) return { state }
   if (typeof body.docHtml !== 'string') return { state: 'error', code: 'internal' }
   const out: { state: ApprovalState; docHtml?: string; expiresAt?: string } = { state, docHtml: body.docHtml }
   if (typeof body.expiresAt === 'string') out.expiresAt = body.expiresAt

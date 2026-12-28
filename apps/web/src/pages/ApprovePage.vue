@@ -44,6 +44,13 @@ const pendingView = computed(() => {
   return s !== null && s.state === 'pending' && typeof s.docHtml === 'string' ? { docHtml: s.docHtml, expiresAt: s.expiresAt } : null
 })
 
+// 승인 뒤 서명본(서버가 30일 동안만 준다)
+const copyView = computed(() => {
+  const s = screen.value
+  return s !== null && s.state === 'approved' && typeof s.docHtml === 'string' ? { docHtml: s.docHtml, expiresAt: s.expiresAt } : null
+})
+const copyFrame = ref<InstanceType<typeof DocFrame> | null>(null)
+
 const deadlineText = computed(() => {
   const p = pendingView.value
   return p === null || p.expiresAt === undefined ? '' : UI.approve.deadline(kstStamp(p.expiresAt))
@@ -125,6 +132,10 @@ async function approve(): Promise<void> {
   if (!alive || mine !== seq) return
   busy.value = false
   applyResult(result, 'approved')
+  if (result.kind !== 'done') return
+  // 서명본을 바로 보여 준다. 읽지 못하면 접수 문구만 남긴다.
+  const view = await viewApproval(t)
+  if (alive && mine === seq && view.state === 'approved') screen.value = view
 }
 
 async function sendRevise(): Promise<void> {
@@ -193,6 +204,32 @@ watch(
         {{ UI.approve.retry }}
       </button>
     </div>
+
+    <section
+      v-if="copyView !== null"
+      class="approve-copy"
+    >
+      <p
+        v-if="copyView.expiresAt !== undefined"
+        class="deadline"
+      >
+        {{ UI.approve.copyUntil(kstStamp(copyView.expiresAt)) }}
+      </p>
+      <button
+        type="button"
+        class="secondary inline"
+        @click="copyFrame?.print()"
+      >
+        {{ UI.approve.print }}
+      </button>
+      <div class="doc-stage">
+        <DocFrame
+          ref="copyFrame"
+          :html="copyView.docHtml"
+          :title="UI.approve.copyTitle"
+        />
+      </div>
+    </section>
 
     <section
       v-if="pendingView !== null"
@@ -375,6 +412,10 @@ h1 {
 .deadline {
   margin: 0 0 8px;
   color: var(--mut);
+}
+
+.approve-copy .inline {
+  margin-bottom: 12px;
 }
 
 /* 문서는 중립 바탕 위에 둔다. 문서 폭은 DocFrame이 794px까지로 제한한다 */
