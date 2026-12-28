@@ -112,6 +112,10 @@ test('승인: 링크 → 새 context에서 승인 → 직원 배지·서명본�
   await reopened.goto(link)
   await expect(reopened.getByText('이미 승인이 완료된 견적서입니다. 감사합니다.', { exact: true })).toBeVisible()
   await expect(reopened.locator('body')).not.toContainText('원가')
+  // 승인 뒤 30일 동안 서명본이 보인다. 서명자 이름이 있는지 먼저 봐서 빈 문서를 통과시키지 않는다
+  const copy = reopened.getByTitle('승인한 견적 문서').contentFrame()
+  await expect(copy.locator('body')).toContainText(CUSTOMER)
+  await expect(copy.locator('body')).not.toContainText('원가')
   expectNoUserToken(customer.bearers)
   await customer.context.close()
 

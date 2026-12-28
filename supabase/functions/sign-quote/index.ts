@@ -128,6 +128,8 @@ async function approvalApprove(args: Parameters<SignDeps['approvalApprove']>[0])
     p_signer_name: args.signerName,
     p_signature_png: args.signaturePng,
     p_doc_html: args.docHtml,
+    p_client_ip: args.clientIp,
+    p_client_ua: args.clientUa,
   })
   if (error) {
     logCode('approvalApprove', error)

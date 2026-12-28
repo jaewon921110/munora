@@ -261,6 +261,21 @@ describe('approval_view / approve / revise (링크 토큰, JWT 없음)', () => {
     expect(deps.verifyToken).not.toHaveBeenCalled()
   })
 
+  it('approve: 접속 IP와 브라우저 정보를 넘기고, Cloudflare가 붙인 IP를 앞세운다', async () => {
+    const send = async (headers: Record<string, string>) => {
+      const deps = fakeDeps()
+      const req = post(approveBody(), null)
+      for (const [k, v] of Object.entries(headers)) req.headers.set(k, v)
+      await signQuote(req, deps)
+      const { clientIp, clientUa } = vi.mocked(deps.approvalApprove).mock.calls[0][0]
+      return { clientIp, clientUa }
+    }
+    expect(await send({ 'cf-connecting-ip': '203.0.113.7', 'x-forwarded-for': '198.51.100.1', 'user-agent': 'TestBrowser/1' }))
+      .toEqual({ clientIp: '203.0.113.7', clientUa: 'TestBrowser/1' })
+    expect((await send({ 'x-forwarded-for': '198.51.100.1, 203.0.113.7' })).clientIp).toBe('198.51.100.1, 203.0.113.7')
+    expect(await send({})).toEqual({ clientIp: null, clientUa: null })
+  })
+
   it('approve: DB 오류 메시지 expired는 409 expired로 옮긴다', async () => {
     const deps = fakeDeps({ approvalApprove: vi.fn(async () => { throw { message: 'expired' } }) })
     const res = await signQuote(post(approveBody(), null), deps)
