@@ -24,6 +24,7 @@ vi.mock('./lib/supabase', () => ({
 }))
 
 // 화면 컴포넌트는 가드만 시험하므로 변환하지 않는다
+vi.mock('./pages/LegalPage.vue', () => ({ default: {} }))
 vi.mock('./pages/HomePage.vue', () => ({ default: {} }))
 vi.mock('./pages/LoginPage.vue', () => ({ default: {} }))
 vi.mock('./pages/InviteAcceptPage.vue', () => ({ default: {} }))
@@ -268,5 +269,33 @@ describe('거래처 화면 가드', () => {
     ['표시 이름이 빈 사장의 정산', '/settlement', SESSION, member('owner'), '', '/profile'],
   ])('%s: %s', async (_who, path, session, membership, name, expected) => {
     expect(await visit(path, session, membership, name)).toBe(expected)
+  })
+})
+
+describe('화면 코드를 받지 못할 때', () => {
+  const fail = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module: /assets/x.js'))
+  const assign = vi.fn()
+
+  async function visit(onLine: boolean, initial: boolean) {
+    assign.mockClear()
+    vi.stubGlobal('location', { assign })
+    vi.stubGlobal('navigator', { onLine })
+    const router = createAppRouter(createMemoryHistory())
+    router.addRoute({ path: '/broken', component: fail, meta: { title: '' } })
+    if (!initial) await router.push('/terms')
+    await router.push('/broken?a=1').catch(() => {})
+    vi.unstubAllGlobals()
+  }
+
+  it('이동 중이면 그 주소를 새로 연다', async () => {
+    await visit(true, false)
+    expect(assign).toHaveBeenCalledWith('/broken?a=1')
+  })
+
+  it('첫 화면이거나 끊겼으면 새로 열지 않는다', async () => {
+    await visit(true, true)
+    expect(assign).not.toHaveBeenCalled()
+    await visit(false, false)
+    expect(assign).not.toHaveBeenCalled()
   })
 })
