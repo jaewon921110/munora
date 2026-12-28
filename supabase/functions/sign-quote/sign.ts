@@ -46,7 +46,7 @@ export interface ApprovalCreateArgs {
   docHtml: string
   supplier: Supplier
 }
-export interface ApprovalApproveArgs { token: string; signerName: string; signaturePng: string; docHtml: string }
+export interface ApprovalApproveArgs { token: string; signerName: string; signaturePng: string; docHtml: string; clientIp: string | null; clientUa: string | null }
 
 export interface SignDeps {
   verifyToken(token: string): Promise<string | null>                 // 사용자 id
@@ -296,7 +296,7 @@ async function runCreate(req: Request, deps: SignDeps, envelope: Record<string, 
 }
 
 // 고객 쪽(링크 토큰만, JWT 없음): 조회·승인·수정 요청.
-async function runCustomer(deps: SignDeps, envelope: Record<string, unknown>): Promise<Response> {
+async function runCustomer(req: Request, deps: SignDeps, envelope: Record<string, unknown>): Promise<Response> {
   const body = parseCustomerRequest(envelope)
   switch (body.action) {
     case 'approval_view': {
@@ -325,6 +325,9 @@ async function runCustomer(deps: SignDeps, envelope: Record<string, unknown>): P
         signerName: body.signerName,
         signaturePng: body.signaturePng,
         docHtml,
+        // 분쟁 근거로 남긴다. cf-connecting-ip는 보낸 쪽이 바꿀 수 없고, 없으면 전달 경로 전체를 남긴다.
+        clientIp: req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for'),
+        clientUa: req.headers.get('user-agent'),
       }))
       return json(200, { ok: true })
     }
@@ -357,7 +360,7 @@ export async function signQuote(req: Request, deps: SignDeps): Promise<Response>
     const envelope = parseEnvelope(raw)
     if (envelope === null) return await run(req, deps, raw)
     if (envelope.action === 'approval_create') return await runCreate(req, deps, envelope)
-    return await runCustomer(deps, envelope)
+    return await runCustomer(req, deps, envelope)
   } catch (e) {
     if (e instanceof SignError) return fail(e.code, e.serverTotal)
     // 알 수 없는 오류는 이름만 남긴다(본문·토큰·서명은 남기지 않는다). 응답은 내부 오류 하나다.
