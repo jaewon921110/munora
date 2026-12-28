@@ -140,6 +140,15 @@ describe('viewApproval', () => {
     expect(await viewApproval(TOKEN)).toEqual({ state: 'approved' })
   })
 
+  it('승인됨에 서명본이 있으면 문서와 기한을 함께 돌려준다', async () => {
+    viewOk({ state: 'approved', docHtml: '<html>서명본</html>', expiresAt: '2027-01-20T00:00:00+00:00' })
+    expect(await viewApproval(TOKEN)).toEqual({
+      state: 'approved',
+      docHtml: '<html>서명본</html>',
+      expiresAt: '2027-01-20T00:00:00+00:00',
+    })
+  })
+
   it('알 수 없는 상태는 오류로 본다', async () => {
     viewOk({ state: 'surprise' })
     expect(await viewApproval(TOKEN)).toEqual({ state: 'error', code: 'internal' })
