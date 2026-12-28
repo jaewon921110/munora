@@ -55,6 +55,7 @@
 | 2026-12-24 | 스테이징 `munora` | `0030`·`0031` (업체 잠금 뒤 소속 확인, 상담·견적안·사진 저장 상한, 시드 없음) | 드라이런에서 두 개만 확인. 반영 뒤 읽기 전용 조회로 마이그레이션 31개와 새 트리거 3개 확인. 병합은 반영 뒤 |
 | 2026-12-27 | 스테이징 `munora` | `0032` (구성원 삭제 시 대기 승인 링크 취소, 시드 없음) | 드라이런에서 `0032` 하나 확인. 반영 뒤 `supabase migration list`에서 `0001`~`0032` 일치. 병합 뒤 반영 |
 | 2026-12-29 | 스테이징 `munora` | `0033` (승인한 고객이 30일 동안 서명본 다시 보기, 시드 없음) | 드라이런에서 `0033` 하나 확인. 반영 뒤 `supabase migration list --remote`에서 `0001`~`0033` 일치. 병합(PR #40) 뒤 반영. 화면에서의 확인은 아직 하지 않음 |
+| 2026-12-29 | 스테이징 `munora` | `0034` (온라인 승인의 접속 IP·브라우저 정보 기록, 시드 없음) | 드라이런에서 `0034` 하나 확인. 반영 뒤 `supabase migration list --remote`에서 `0034` 확인. 함수 배포와 병합(PR #42) 전에 반영 |
 
 `pnpm db:reset`과 `pnpm db:test`는 로컬 전용이다. 원격에 대해 실행하지 않는다.
 
@@ -114,6 +115,7 @@
 | 2026-12-11 | 스테이징 `munora` | `sign-quote` (`feat/p2a4b-sign` 8396c54, PR #9로 `main` 832b97a에 병합) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글. 2026-12-14 Pages 미리보기에서 로그인한 사용자의 실기기 서명 성공(사용자 확인) |
 | 2026-12-14 | 스테이징 `munora` | `sign-quote` (`feat/p2b-online-approval` f09c108, PR #11 병합 전. 0021 반영 뒤) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글, 가짜 링크 토큰 `approval_view` → 200 `{"state":"not_found"}`. 링크 만들기·승인 흐름은 미리보기 화면에서 확인 예정 |
 | 2026-12-23 | 스테이징 `munora` | `sign-quote` (`feat/p3a-schedule` eeaa293, PR #17 병합 전. 0024 반영 뒤) | 버전 4. 인증 없는 POST → 401 `{"code":"unauthorized"}`. 로그인한 사용자의 서명은 확인하지 않음 |
+| 2026-12-29 | 스테이징 `munora` | `sign-quote` (`feat/approval-evidence`, PR #42 병합 전. 0034 반영 뒤) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 링크 토큰 `approval_view` → 200 `{"state":"not_found"}`, OPTIONS → 204. 실제 승인에서 IP가 남는지는 확인하지 않음 |
 
 ## 9. E2E 시험 (로컬 실행 절차)
 
