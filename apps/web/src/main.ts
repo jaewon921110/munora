@@ -3,9 +3,12 @@ import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import { createWebHistory } from 'vue-router'
 import App from './App.vue'
+import { installErrorReport } from './lib/errorReport'
 import { createAppRouter } from './router'
 
 const app = createApp(App)
 app.use(createPinia())
-app.use(createAppRouter(createWebHistory()))
+const router = createAppRouter(createWebHistory())
+app.use(router)
+installErrorReport(app, router)
 app.mount('#app')
