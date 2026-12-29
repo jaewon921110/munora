@@ -19,6 +19,7 @@
 |---|---|---|
 | `VITE_SUPABASE_URL` | 웹(빌드 시점 주입) | 공개 값. 로컬은 루트 `.env.local`, 스테이징·운영은 Cloudflare Pages 환경 변수 |
 | `VITE_SUPABASE_ANON_KEY` | 웹(빌드 시점 주입) | 공개 anon 키. 로컬·스테이징·운영마다 다르다 |
+| `VITE_KAKAO_MAP_KEY` | 웹·앱(빌드 시점 주입) | 공개 값. 카카오 개발자 콘솔의 JavaScript 키. 콘솔에서 웹 도메인(앱은 `https://localhost`)을 등록해야 지도가 뜬다. 없으면 시공 사례는 목록만 보인다 |
 | `VITE_PUBLIC_WEB_URL` | 앱 빌드(`build:android`) | 승인·초대 링크에 쓰는 웹 주소. 루트 `.env.android` |
 | `SUPABASE_SERVICE_ROLE_KEY` | `pnpm tenant:create`만 | 운영자의 셸에만 임시로 넣는다. 파일·저장소·Pages 환경 변수에 넣지 않는다. 출력하지 않는다 |
 | `SUPABASE_URL` | Edge Function(`sign-quote`) | 함수 실행 환경이 자동으로 넣는다. 저장소에 쓰지 않는다 |

@@ -5,7 +5,7 @@ describe('PERMISSION_KEYS', () => {
   it('정해진 순서의 권한 키 14개를 노출한다', () => {
     expect(PERMISSION_KEYS).toEqual([
       'cost', 'sign', 'end_consult', 'end_done', 'reopen', 'delete', 'delete_signed',
-      'crew', 'view_all', 'edit_all', 'members', 'settings', 'stats', 'finance',
+      'crew', 'view_all', 'edit_all', 'members', 'settings', 'stats', 'finance', 'download',
     ])
   })
 })

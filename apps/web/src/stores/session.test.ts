@@ -427,7 +427,7 @@ describe('내 이름과 권한 플래그', () => {
 
     await session.init()
 
-    expect(Object.keys(session.membership?.can ?? {})).toHaveLength(14)
+    expect(Object.keys(session.membership?.can ?? {})).toHaveLength(15)
     expect(Object.values(session.membership?.can ?? {}).every((v) => v === true)).toBe(true)
   })
 

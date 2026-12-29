@@ -1,6 +1,6 @@
 import type { Role } from './roles.ts'
 
-// 권한 키 14개, 순서 고정. 마이그레이션 private.perm_keys()와 순서까지 같아야 한다(scripts/check-perm-keys.ts).
+// 권한 키 15개, 순서 고정. 마이그레이션 private.perm_keys()와 순서까지 같아야 한다(scripts/check-perm-keys.ts).
 export const PERMISSION_KEYS = [
   'cost',
   'sign',
@@ -16,6 +16,7 @@ export const PERMISSION_KEYS = [
   'settings',
   'stats',
   'finance',
+  'download',
 ] as const
 
 export type PermissionKey = typeof PERMISSION_KEYS[number]

@@ -223,3 +223,22 @@ end;
 $$;
 
 revoke all on function tests.make_composite_consult(uuid) from public, anon, authenticated, service_role;
+-- 시공을 마친 상담 한 건(AS 이력 격리 시험용). 트리거를 잠깐 끄고 완료일을 채운다.
+create or replace function tests.make_done_consult(p_tenant uuid)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_consult uuid;
+begin
+  v_consult := tests.make_consult(p_tenant);
+  alter table public.consults disable trigger user;
+  update public.consults set status = 'done', done_on = date '2026-01-01' where id = v_consult;
+  alter table public.consults enable trigger user;
+  return v_consult;
+end;
+$$;
+
+revoke all on function tests.make_done_consult(uuid) from public, anon, authenticated, service_role;

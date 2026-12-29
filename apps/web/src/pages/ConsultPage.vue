@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import ConsultForm from '../components/consult/ConsultForm.vue'
 import PhotoSection from '../components/consult/PhotoSection.vue'
+import ServiceSection from '../components/consult/ServiceSection.vue'
+import { downloadCases, readCase } from '../lib/cases'
 import ScheduleCard from '../components/schedule/ScheduleCard.vue'
 import ScheduleForm from '../components/schedule/ScheduleForm.vue'
 import { clock } from '../lib/clock'
@@ -82,6 +84,25 @@ function onBeforeUnload(e: BeforeUnloadEvent): void {
 }
 onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
 onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
+
+// 시공을 마친 상담의 사진을 ZIP으로 내려받는다(download 권한)
+const downloading = ref('')
+const downloadError = ref('')
+async function downloadPhotos(consultId: string): Promise<void> {
+  const tenant = session.membership?.tenantId
+  if (!tenant || downloading.value) return
+  downloadError.value = ''
+  downloading.value = UI.cases.loading
+  try {
+    const found = await readCase(consultId)
+    if (!found) downloadError.value = UI.cases.noPhotos
+    else await downloadCases(tenant, [found], (done, total) => (downloading.value = UI.cases.downloading(done, total)))
+  } catch {
+    downloadError.value = UI.cases.downloadFailed
+  } finally {
+    downloading.value = ''
+  }
+}
 
 const meId = computed(() => session.user?.id ?? '')
 const ability = computed(() => {
@@ -562,6 +583,33 @@ async function removeQuote(quoteId: string): Promise<void> {
         :can-write="ability.write && current.status !== 'closed'"
         :signed-quote-id="current.signedQuoteId"
       />
+
+      <template v-if="current.doneOn !== null">
+        <div
+          v-if="session.membership?.can.download"
+          class="actions"
+        >
+          <button
+            type="button"
+            class="secondary"
+            :disabled="downloading !== ''"
+            @click="downloadPhotos(current.id)"
+          >
+            {{ downloading || UI.cases.downloadConsult }}
+          </button>
+          <p
+            role="alert"
+            class="alert"
+          >
+            {{ downloadError }}
+          </p>
+        </div>
+        <ServiceSection
+          :key="current.id"
+          :consult-id="current.id"
+          :can-write="ability.write"
+        />
+      </template>
 
       <div
         v-if="!editing && (ability.close || ability.reopen || ability.remove)"
