@@ -172,3 +172,9 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   $p$select tests.make_photo_consult(%1$L)$p$,
   $i$insert into public.consult_photo_notes (tenant_id, consult_id, day, memo) values (%1$L, %2$L, (select p.day from public.consult_photos p where p.tenant_id = %1$L and p.consult_id = %2$L limit 1), 'iso')$i$
 );
+-- AS 이력(0038): 시공을 마친 상담에만 넣을 수 있다. 작성자는 내부 uuid 하나다.
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'consult_services',
+  $p$select tests.make_done_consult(%1$L)$p$,
+  $i$insert into public.consult_services (tenant_id, consult_id, served_on, content, created_by) values (%1$L, %2$L, date '2026-01-02', 'iso', gen_random_uuid())$i$
+);

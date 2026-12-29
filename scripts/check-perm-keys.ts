@@ -1,14 +1,16 @@
 // 권한 키 순서 검사: TS PERMISSION_KEYS와 마이그레이션의 perm-keys 구간이 같은지 확인한다.
 // 구간을 못 찾거나 키가 하나도 안 잡히면 실패한다(잘못된 파싱이 조용히 통과하지 않도록).
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { PERMISSION_KEYS } from '../packages/schema/src/permissions'
 
-const MIGRATION = new URL('../supabase/migrations/0002_permissions.sql', import.meta.url)
+const MIGRATIONS = new URL('../supabase/migrations/', import.meta.url)
 const BEGIN = '-- perm-keys:begin'
 const END = '-- perm-keys:end'
 
 function sqlKeys(): string[] {
-  const text = readFileSync(MIGRATION, 'utf8')
+  // 키를 다시 정의한 마이그레이션 가운데 마지막 것이 지금 값이다
+  const text = readdirSync(MIGRATIONS).sort().map((name) => readFileSync(new URL(name, MIGRATIONS), 'utf8'))
+    .filter((sql) => sql.includes(BEGIN)).at(-1) ?? ''
   const start = text.indexOf(BEGIN)
   const end = text.indexOf(END)
   if (start < 0 || end < 0 || end < start) {

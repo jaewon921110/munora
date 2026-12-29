@@ -112,6 +112,17 @@ async function applyRole(m: Member): Promise<void> {
   )
 }
 
+// 사진 일괄 내려받기 허용. 사장·관리자는 늘 가능해 체크 칸을 두지 않는다
+function canToggleDownload(m: Member): boolean {
+  return showControls(m) && (m.role === 'counselor' || m.role === 'staff') && session.membership?.can.download === true
+}
+onMounted(() => void store.readDownloaders())
+
+async function toggleDownload(m: Member, event: Event): Promise<void> {
+  const on = (event.target as HTMLInputElement).checked
+  await settle(() => store.setDownload(m.userId, on), UI.members.downloadChanged, null, roleId(m))
+}
+
 async function removeMember(m: Member): Promise<void> {
   if (!window.confirm(UI.members.confirmRemove(nameOf(m)))) return
   await settle(() => store.remove(m.userId), UI.members.removed, null, removeId(m))
@@ -284,6 +295,15 @@ onUnmounted(() => {
               >
                 {{ UI.members.roleApply }}
               </button>
+              <label v-if="canToggleDownload(m)">
+                <input
+                  type="checkbox"
+                  :checked="store.downloaders.has(m.userId)"
+                  :disabled="changesOff || !store.canEdit(m.role, m.userId)"
+                  @change="toggleDownload(m, $event)"
+                >
+                {{ UI.members.download }}
+              </label>
               <button
                 :id="removeId(m)"
                 type="button"

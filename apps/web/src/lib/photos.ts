@@ -8,7 +8,7 @@ const CHUNK_SIZE = 6291456 // 6MB 고정 조각(TUS 이어받기 실측 기준)
 const RETRY_DELAYS = [0, 3000, 5000, 10000, 20000]
 const URL_TTL = 3600
 
-export interface Photo { id: string; day: string; width: number; height: number; createdBy: string; createdAt: string }
+export interface Photo { id: string; day: string; width: number; height: number; createdBy: string; createdAt: string; serviceId?: string }
 export interface DayNote { day: string; memo: string; version: number }
 export interface DayGroup { day: string; note: DayNote | null; photos: Photo[] }
 
@@ -31,6 +31,8 @@ export interface UploadArgs {
   thumb: Blob
   width: number
   height: number
+  // AS 이력에 붙이는 사진
+  serviceId?: string
   onProgress: (percent: number) => void
 }
 export interface UploadHandle {
@@ -161,7 +163,7 @@ export function createPhotoUpload(args: UploadArgs): UploadHandle {
   async function insertRow(): Promise<void> {
     const error = await supabase
       .from('consult_photos')
-      .insert({ id: args.id, consult_id: args.consultId, width: args.width, height: args.height })
+      .insert({ id: args.id, consult_id: args.consultId, width: args.width, height: args.height, ...(args.serviceId && { service_id: args.serviceId }) })
       .then(
         (r) => r.error,
         (e: unknown) => e as { code?: string; message?: string },
@@ -256,15 +258,15 @@ export function groupByDay(photos: Photo[], notes: DayNote[]): DayGroup[] {
 // 상담 한 건의 사진과 날짜 메모
 export async function listPhotos(consultId: string): Promise<{ photos: Photo[]; notes: DayNote[] }> {
   const [photos, notes] = await Promise.all([
-    supabase.from('consult_photos').select('id, day, width, height, created_by, created_at').eq('consult_id', consultId).order('created_at'),
+    supabase.from('consult_photos').select('id, day, width, height, created_by, created_at, service_id').eq('consult_id', consultId).order('created_at'),
     supabase.from('consult_photo_notes').select('day, memo, version').eq('consult_id', consultId),
   ])
   if (photos.error) throw dbError(photos.error)
   if (notes.error) throw dbError(notes.error)
-  const photoRows = (photos.data ?? []) as { id: string; day: string; width: number; height: number; created_by: string; created_at: string }[]
+  const photoRows = (photos.data ?? []) as { id: string; day: string; width: number; height: number; created_by: string; created_at: string; service_id?: string | null }[]
   const noteRows = (notes.data ?? []) as { day: string; memo: string; version: number }[]
   return {
-    photos: photoRows.map((r) => ({ id: r.id, day: r.day, width: r.width, height: r.height, createdBy: r.created_by, createdAt: r.created_at })),
+    photos: photoRows.map((r) => ({ id: r.id, day: r.day, width: r.width, height: r.height, createdBy: r.created_by, createdAt: r.created_at, ...(r.service_id && { serviceId: r.service_id }) })),
     notes: noteRows.map((r) => ({ day: r.day, memo: r.memo, version: r.version })),
   }
 }
