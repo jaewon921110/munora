@@ -13,7 +13,8 @@ const { values } = parseArgs({
 const root = resolve(import.meta.dirname, '..')
 const where = values.local ? '' : '--remote'
 const workdir = values.workdir === undefined ? '' : ` --workdir "${resolve(values.workdir)}"`
-const yes = values.apply ? '--yes' : ''
+// 원격 대상은 --yes 없이는 SQL을 돌리지 않는다. --read-only의 읽기 역할은 private 함수를 부를 수 없다
+const yes = '--yes'
 const supabase = (args: string) =>
   execSync(`pnpm exec supabase${workdir} ${args}`, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
 
