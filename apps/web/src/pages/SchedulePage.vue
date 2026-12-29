@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import ScheduleCard from '../components/schedule/ScheduleCard.vue'
+import { clock } from '../lib/clock'
 import { offline } from '../lib/connection'
 import { byDate, dayHeading, monthDay, monthGrid, overdue, shiftDays, shiftMonth, today, withMember } from '../lib/schedule'
 import { useMedia } from '../lib/useMedia'
@@ -18,10 +19,10 @@ const consults = useConsults()
 const session = useSession()
 const wide = useMedia('(min-width: 768px)')
 
-const now = today()
-const month = ref({ year: Number(now.slice(0, 4)), month: Number(now.slice(5, 7)) })
-const selected = ref(now)
-const until = ref(shiftDays(now, SPAN))
+const now = computed(() => today(clock.value))
+const month = ref({ year: Number(now.value.slice(0, 4)), month: Number(now.value.slice(5, 7)) })
+const selected = ref(now.value)
+const until = ref(shiftDays(now.value, SPAN))
 const member = ref('')
 const notice = ref('')
 
@@ -30,8 +31,8 @@ const monthKey = computed(() => `${month.value.year}-${String(month.value.month)
 // 휴대폰은 오늘부터 전부와 지난 일정, 태블릿은 보이는 달력 칸만 읽는다
 const query = computed<ScheduleQuery>(() =>
   wide.value
-    ? { from: weeks.value[0]?.[0] ?? now, to: weeks.value.at(-1)?.at(-1) ?? now }
-    : { from: now, to: null, overdueBefore: now },
+    ? { from: weeks.value[0]?.[0] ?? now.value, to: weeks.value.at(-1)?.at(-1) ?? now.value }
+    : { from: now.value, to: null, overdueBefore: now.value },
 )
 
 const signedIn = () => session.user !== null && session.membership !== null
@@ -55,8 +56,8 @@ watch(() => `${who()}|${JSON.stringify(query.value)}`, load, { immediate: true }
 const showFilter = computed(() => !(session.membership?.role === 'staff' && session.membership.can.view_all !== true))
 const items = computed(() => withMember(store.items, member.value === '' ? null : member.value))
 
-const late = computed(() => overdue(items.value, now))
-const upcoming = computed(() => byDate(items.value.filter((s) => s.onDate >= now && s.onDate <= until.value)))
+const late = computed(() => overdue(items.value, now.value))
+const upcoming = computed(() => byDate(items.value.filter((s) => s.onDate >= now.value && s.onDate <= until.value)))
 const hasMore = computed(() => items.value.some((s) => s.onDate > until.value && s.cancelledAt === null))
 
 const days = computed(() => new Map(byDate(items.value).map((g) => [g.date, g.items])))
@@ -64,7 +65,7 @@ const countOn = (day: string) => days.value.get(day)?.length ?? 0
 
 function move(by: number): void {
   month.value = shiftMonth(month.value, by)
-  selected.value = now.startsWith(monthKey.value) ? now : `${monthKey.value}-01`
+  selected.value = now.value.startsWith(monthKey.value) ? now.value : `${monthKey.value}-01`
 }
 </script>
 

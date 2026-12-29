@@ -109,9 +109,9 @@ select is(pg_temp.get() #> '{data,byAssignee}',
 select is(pg_temp.get() #> '{data,byCrew}',
   '[{"name":"가시공","count":1},{"name":"나시공","count":1},{"name":"","count":1}]'::jsonb, '시공 담당은 각자 1건');
 select is(pg_temp.get() #> '{data,jobs}', jsonb_build_array(
-  jsonb_build_object('date', current_setting('t.d1'), 'customerName', '고객P', 'assigneeName', '이담당',
+  jsonb_build_object('consultId', current_setting('t.p'), 'date', current_setting('t.d1'), 'customerName', '고객P', 'assigneeName', '이담당',
     'crewNames', jsonb_build_array('가시공', '나시공'), 'total', 1100),
-  jsonb_build_object('date', current_setting('t.d'), 'customerName', '고객Q', 'assigneeName', '',
+  jsonb_build_object('consultId', current_setting('t.q'), 'date', current_setting('t.d'), 'customerName', '고객Q', 'assigneeName', '',
     'crewNames', '[]'::jsonb, 'total', 2200)), '완료일 순 상담 목록');
 select is(pg_temp.get() #>> '{data,month}', current_setting('t.m'), 'data의 달');
 select is(pg_temp.get() ->> 'today', current_setting('t.today'), '업체의 오늘');

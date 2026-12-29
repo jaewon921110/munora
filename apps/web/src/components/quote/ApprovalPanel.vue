@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
+import { clock } from '../../lib/clock'
 import {
   type ApprovalInfo,
   approvalLink,
@@ -37,7 +38,7 @@ const notice = ref('')
 // 버튼을 막는 조건. 만들기는 상위 화면이 이미 막아 두므로 busy만 본다.
 const locked = computed(() => busy.value || props.pending === true)
 
-const phase = computed(() => approvalPhase(props.status, info.value, new Date()))
+const phase = computed(() => approvalPhase(props.status, info.value, clock.value))
 const showRevision = computed(() => phase.value === 'revision' || info.value?.status === 'revision')
 const revisionNote = computed(() => info.value?.note ?? '')
 const deadline = computed(() => (info.value === null ? '' : stamp(info.value.expiresAt)))
@@ -68,7 +69,10 @@ async function refresh(): Promise<void> {
   const mine = ++seq
   try {
     const next = await readApproval(id)
-    if (id === props.quoteId && mine === seq) info.value = next
+    if (id === props.quoteId && mine === seq) {
+      clock.value = new Date()
+      info.value = next
+    }
   } catch {
     // 읽지 못하면 승인 정보를 비운다(오래된 상태를 보이지 않는다). 안내 문구는 작업 쪽이 쓴다.
     if (id === props.quoteId && mine === seq) info.value = null

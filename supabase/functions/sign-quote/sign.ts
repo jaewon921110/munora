@@ -26,6 +26,8 @@ import { approvedDocHtml, pendingDocHtml, viewBody, type ApprovalView } from './
 export interface Membership { tenantStatus: string; perms: EffectiveInput }
 export interface QuoteRow { id: string; consultId: string; version: number; status: string; quoteNo: string; priceListVersionId: string; input: unknown }
 export interface ConsultRow { status: string; customerName: string; customerPhone: string; siteAddress: string }
+// updatedAt은 DB가 준 문자열 그대로 되돌려 보낸다(Date로 바꾸면 마이크로초가 잘린다).
+export interface QuoteCosts { custom: (number | null)[]; updatedAt: string }
 export interface CommitArgs {
   userId: string
   quoteId: string
@@ -34,6 +36,7 @@ export interface CommitArgs {
   signaturePng: string
   snapshot: unknown
   costs: SignatureCosts
+  costsAt: string
   docHtml: string
   supplier: Supplier
 }
@@ -43,6 +46,7 @@ export interface ApprovalCreateArgs {
   version: number
   snapshot: unknown
   costs: SignatureCosts
+  costsAt: string
   docHtml: string
   supplier: Supplier
 }
@@ -54,7 +58,7 @@ export interface SignDeps {
   readQuote(token: string, id: string): Promise<QuoteRow | null>     // 사용자 JWT(RLS) — 안 보이면 null
   readConsult(token: string, id: string): Promise<ConsultRow | null> // 사용자 JWT(RLS)
   readPriceDoc(versionId: string): Promise<unknown>                  // 서버 키, 원가 포함
-  readQuoteCosts(quoteId: string): Promise<(number | null)[] | null> // 서버 키
+  readQuoteCosts(quoteId: string): Promise<QuoteCosts | null>         // 서버 키
   readSupplier(token: string): Promise<Supplier>                      // 사용자 JWT(구성원 읽기 허용), 행 없으면 빈 문자열들
   commit(args: CommitArgs): Promise<string>                           // quote_sign_commit, 실패는 { code, message } 그대로 throw
   approvalCreate(args: ApprovalCreateArgs): Promise<{ token: string; expiresAt: string }> // quote_approval_create(서버 키)
@@ -84,6 +88,9 @@ const STATUS: Record<SignErrorCode, number> = {
   method_not_allowed: 405,
   internal: 500,
 }
+
+// 서명할 수 있는 문의 최소 폭·높이(mm). 화면의 SIZE_RANGE.min과 같다. 저장한 초안을 읽고 보이는 데에는 쓰지 않는다.
+const MIN_DOOR_MM = 300
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000
 const DB_MESSAGE_CODES: readonly SignErrorCode[] = ['forbidden', 'not_found', 'conflict', 'consult_closed', 'consult_done', 'invalid_input', 'expired']
@@ -179,6 +186,7 @@ export interface Prepared {
   priced: ReturnType<typeof priceOf>
   snapshot: { input: QuoteInput; result: unknown }
   costs: SignatureCosts
+  costsAt: string
 }
 
 // 권한 확인부터 합계 비교·splitResult까지. 현장 서명(run)과 링크 만들기(runCreate)가 함께 쓴다.
@@ -207,11 +215,14 @@ export async function prepareQuote(
   const costRow = await deps.readQuoteCosts(quote.id)
   const supplier = await deps.readSupplier(token)
 
-  const priced = priceOf(quote, priceDoc, costRow)
+  const priced = priceOf(quote, priceDoc, costRow?.custom ?? null)
+  if (priced.input.doors.some((d) => d.context.widthMm < MIN_DOOR_MM || d.context.heightMm < MIN_DOOR_MM)) {
+    throw new SignError('invalid_input')
+  }
   if (priced.result.total !== ref.total) throw new SignError('amount_mismatch', priced.result.total)
 
   const { snapshot, costs } = splitResult(priced.input, priced.result, priced.customCosts)
-  return { quote, consult, supplier, priced, snapshot, costs }
+  return { quote, consult, supplier, priced, snapshot, costs, costsAt: costRow?.updatedAt ?? '-infinity' }
 }
 
 // DB 호출 오류를 응답 코드로 바꾼다.
@@ -256,6 +267,7 @@ async function run(req: Request, deps: SignDeps, raw: string): Promise<Response>
     signaturePng: body.signaturePng,
     snapshot: p.snapshot,
     costs: p.costs,
+    costsAt: p.costsAt,
     docHtml,
     supplier: p.supplier,
   }))
@@ -289,6 +301,7 @@ async function runCreate(req: Request, deps: SignDeps, envelope: Record<string, 
     version: body.version,
     snapshot: p.snapshot,
     costs: p.costs,
+    costsAt: p.costsAt,
     docHtml,
     supplier: p.supplier,
   }))

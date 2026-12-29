@@ -24,7 +24,7 @@ pnpm exec supabase link --project-ref <새 프로젝트 ref>
 pnpm exec supabase db push --remote
 (echo "SET session_replication_role = replica; DELETE FROM storage.buckets;"; cat data.sql) \
   | psql "<새 프로젝트의 연결 문자열>" --single-transaction -v ON_ERROR_STOP=1
-pnpm exec supabase storage cp -r <백업 폴더의 consult-photos 상대 경로> ss:///consult-photos --linked --experimental
+pnpm exec supabase storage cp -r <백업 폴더의 consult-photos 상대 경로> ss:///consult-photos --remote --experimental
 ```
 
 DB 덤프에는 사진 파일이 들어 있지 않아 따로 올려야 한다. Edge Function(`sign-quote`)과 인증 설정도 새로 해야 한다.

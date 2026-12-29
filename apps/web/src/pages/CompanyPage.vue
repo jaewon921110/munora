@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import HomeLink from '../components/HomeLink.vue'
 import { UI } from '../messages'
 import { useCompany, type CompanyForm } from '../stores/company'
@@ -19,6 +20,9 @@ watch(
   },
   { immediate: true },
 )
+
+// 저장하지 않은 변경이 있으면 나가기 전에 묻는다. 로그아웃 이동은 묻지 않는다.
+onBeforeRouteLeave(() => !company.dirty || session.user === null || window.confirm(UI.company.confirmLeave))
 
 async function save() {
   saved.value = false

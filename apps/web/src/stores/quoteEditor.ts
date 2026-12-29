@@ -828,7 +828,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
       return await enqueue(async () => {
       if (mine !== epoch || rec !== active || rec.conflict) return []
       try {
-        const res = await supabase.rpc('price_list_current')
+        const res = await bounded((s) => supabase.rpc('price_list_current').abortSignal(s))
         if (res.error) throw res.error
         const next = res.data as VersionRpc | null
         if (next === null) throw notFound()
@@ -850,12 +850,15 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         const snap = stripCost(nextInput)
         const json = JSON.stringify(snap)
         const custom = JSON.stringify(snap.custom)
-        const up = await supabase
-          .from('quotes')
-          .update({ input: snap, price_list_version_id: next.id })
-          .eq('id', rec.head.id)
-          .eq('version', rec.head.version)
-          .select('version')
+        const up = await bounded((s) =>
+          supabase
+            .from('quotes')
+            .update({ input: snap, price_list_version_id: next.id })
+            .eq('id', rec.head.id)
+            .eq('version', rec.head.version)
+            .select('version')
+            .abortSignal(s),
+        )
         if (up.error) throw up.error
         if (mine !== epoch || rec !== active) return []
         const rows = (up.data ?? []) as { version: number }[]

@@ -2,7 +2,7 @@
 import { createClient } from '@supabase/supabase-js'
 import type { EffectiveInput } from '../../../packages/schema/src/index.ts'
 import type { Supplier } from '../../../packages/pricing/src/index.ts'
-import { signQuote, type ConsultRow, type Membership, type QuoteRow, type SignDeps } from './sign.ts'
+import { signQuote, type ConsultRow, type Membership, type QuoteCosts, type QuoteRow, type SignDeps } from './sign.ts'
 import type { ApprovalView } from './approval.ts'
 
 // 웹 stores/session.ts와 같은 select. memberships_select는 같은 업체 구성원 전부를 돌려주므로 user_id 필터를 함께 쓴다.
@@ -81,10 +81,10 @@ async function readPriceDoc(versionId: string): Promise<unknown> {
   return data.doc
 }
 
-async function readQuoteCosts(quoteId: string): Promise<(number | null)[] | null> {
+async function readQuoteCosts(quoteId: string): Promise<QuoteCosts | null> {
   const { data, error } = await server
     .from('quote_costs')
-    .select('custom')
+    .select('custom, updated_at')
     .eq('quote_id', quoteId)
     .maybeSingle()
   if (error) {
@@ -92,7 +92,7 @@ async function readQuoteCosts(quoteId: string): Promise<(number | null)[] | null
     throw error
   }
   if (data === null) return null
-  return data.custom as (number | null)[]
+  return { custom: data.custom as (number | null)[], updatedAt: data.updated_at as string }
 }
 
 // 승인 링크 RPC(서버 키). 오류는 sign.ts의 dbErrorCode가 code와 message를 읽도록 그대로 던진다.
@@ -103,6 +103,7 @@ async function approvalCreate(args: Parameters<SignDeps['approvalCreate']>[0]): 
     p_quote_version: args.version,
     p_snapshot: args.snapshot,
     p_costs: args.costs,
+    p_costs_at: args.costsAt,
     p_doc_html: args.docHtml,
     p_supplier: args.supplier,
   })
@@ -154,6 +155,7 @@ async function commit(args: Parameters<SignDeps['commit']>[0]): Promise<string> 
     p_signature_png: args.signaturePng,
     p_snapshot: args.snapshot,
     p_costs: args.costs,
+    p_costs_at: args.costsAt,
     p_doc_html: args.docHtml,
     p_supplier: args.supplier,
   })

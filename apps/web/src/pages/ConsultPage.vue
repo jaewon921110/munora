@@ -5,6 +5,7 @@ import ConsultForm from '../components/consult/ConsultForm.vue'
 import PhotoSection from '../components/consult/PhotoSection.vue'
 import ScheduleCard from '../components/schedule/ScheduleCard.vue'
 import ScheduleForm from '../components/schedule/ScheduleForm.vue'
+import { clock } from '../lib/clock'
 import { offline } from '../lib/connection'
 import { consultAbility } from '../lib/consultAbility'
 import { installBadge, today } from '../lib/schedule'
@@ -128,7 +129,7 @@ watch(
   },
 )
 const consultSchedules = computed(() => schedules.items.filter((s) => s.consultId === consults.current?.id))
-const planned = computed(() => (consults.current === null ? null : installBadge(schedules.items, consults.current.id, today())))
+const planned = computed(() => (consults.current === null ? null : installBadge(schedules.items, consults.current.id, today(clock.value))))
 // 실측 담당자 기본값은 상담 담당자(배정 권한이 있을 때)
 const defaultCrew = computed(() => {
   const assignee = consults.current?.assigneeId ?? null
@@ -278,6 +279,15 @@ async function removeQuote(quoteId: string): Promise<void> {
       >
         {{ UI.consult.reload }}
       </button>
+      <button
+        v-else-if="current === null"
+        type="button"
+        class="secondary inline"
+        :disabled="consults.loading"
+        @click="reload"
+      >
+        {{ UI.consult.retryLoad }}
+      </button>
     </div>
 
     <template v-if="current !== null && ability !== null">
@@ -306,7 +316,13 @@ async function removeQuote(quoteId: string): Promise<void> {
           <dt>{{ UI.consult.fields.customerName }}</dt>
           <dd>{{ current.customerName }}</dd>
           <dt>{{ UI.consult.fields.customerPhone }}</dt>
-          <dd>{{ current.customerPhone }}</dd>
+          <dd>
+            <a
+              v-if="current.customerPhone"
+              class="sub-link"
+              :href="`tel:${current.customerPhone.replace(/[^0-9+*#]/g, '')}`"
+            >{{ current.customerPhone }}</a>
+          </dd>
           <dt>{{ UI.consult.fields.siteAddress }}</dt>
           <dd>{{ current.siteAddress }}</dd>
           <dt>{{ UI.consult.fields.memo }}</dt>

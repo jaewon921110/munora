@@ -113,13 +113,34 @@ function onName(kind: 'option_groups' | 'options', row: GroupRow | OptionRow, ev
     return
   }
   setError(key, null)
-  if (v !== row.name) void save(kind, row.id, { name: v })
+  if (v === row.name) return
+  // 실패하면 저장된 이름으로 되돌린다
+  void save(kind, row.id, { name: v }).then((ok) => {
+    const rows: { id: string; name: string }[] = kind === 'options' ? store.options : store.groups
+    if (!ok) input.value = rows.find((r) => r.id === row.id)?.name ?? row.name
+  })
 }
 
 // 규칙 종류를 바꿀 때는 단위와 수량 기준을 한 번에 보낸다. 실패하면 select를 원래 값으로 되돌린다.
 async function onUnit(g: GroupRow, event: Event): Promise<void> {
   const sel = event.target as HTMLSelectElement
-  const ok = await save('option_groups', g.id, unitPatch(sel.value as GroupRow['unit'], g.qty_basis))
+  const next = sel.value as GroupRow['unit']
+  // 비율 경계(비율 ↔ 그 밖)를 넘으면 옵션 금액의 뜻이 바뀐다. 묻고, 판매가·원가를 0·비움으로 먼저 저장한 뒤 규칙을 바꾼다.
+  // (중간에 실패해도 옛 금액이 새 단위로 읽히지 않는다)
+  const rows = (g.unit === 'percent') !== (next === 'percent') ? optionsOf(g.id) : []
+  if (rows.length > 0) {
+    if (!window.confirm(UI.pricing.confirmUnitReset(rows.length))) {
+      sel.value = g.unit
+      return
+    }
+    for (const o of rows) {
+      if (!(await store.update('options', o.id, { price: 0, cost: null }))) {
+        sel.value = g.unit
+        return
+      }
+    }
+  }
+  const ok = await save('option_groups', g.id, unitPatch(next, g.qty_basis))
   if (!ok) sel.value = g.unit
 }
 
@@ -141,8 +162,10 @@ async function onFlag(g: GroupRow, field: 'required' | 'hidden', event: Event): 
   if (!ok) input.checked = !input.checked
 }
 
+// 저장이 실패하면 칸을 다시 그려 저장된 값으로 되돌린다
+const rev = ref<Record<string, number>>({})
 async function savePrice(o: OptionRow, v: number | null): Promise<void> {
-  await save('options', o.id, { price: v })
+  if (!(await save('options', o.id, { price: v }))) rev.value = { ...rev.value, [o.id]: (rev.value[o.id] ?? 0) + 1 }
 }
 
 // 그룹 순서: 같은 버튼에 포커스를 되돌린다
@@ -500,6 +523,7 @@ function fieldLabel(f: string): string {
                 </th>
                 <td class="num">
                   <MoneyInput
+                    :key="`price-${o.id}-${rev[o.id] ?? 0}`"
                     :model-value="o.price"
                     :label="`${o.name} ${UI.pricing.colPrice}`"
                     :unit="unitOf(g)"

@@ -20,6 +20,14 @@ watch(
   },
 )
 
+// 끊긴 채 켜서 로그인 화면에 있다가 연결이 돌아와 세션이 살아나면 첫 화면으로 간다
+watch(
+  () => session.membership,
+  (membership) => {
+    if (membership !== null && route.name === 'login') void router.replace('/')
+  },
+)
+
 // 하단 메뉴는 업무 화면에만 둔다. 견적·서명 화면은 자체 하단 띠가 있다.
 const TAB_ROUTES = ['home', 'consults', 'consult', 'schedule', 'more', 'members', 'pricing', 'company', 'profile', 'vendors', 'vendor', 'settlement']
 const tabs = computed(() => (session.membership?.displayName ?? '') !== '' && TAB_ROUTES.includes(String(route.name)))

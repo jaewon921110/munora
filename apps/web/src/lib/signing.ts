@@ -1,5 +1,6 @@
 import { priceQuote, renderQuoteDoc, type PriceList, type QuoteInput, type Supplier } from '@munora/pricing'
 import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError } from '@supabase/supabase-js'
+import { within } from './connection'
 import { stripCost } from './quote'
 import { supabase } from './supabase'
 
@@ -9,6 +10,8 @@ export type SignFailure = { kind: 'amount'; serverTotal: number } | { kind: 'err
 export type SignOutcome = { kind: 'signed' } | SignFailure
 
 const SIGN_ERRORS: readonly string[] = ['conflict', 'consult_closed', 'consult_done', 'forbidden', 'not_found', 'invalid_input', 'unauthorized', 'network', 'internal', 'expired']
+// 넘으면 연결 끊김(network)으로 본다. 서버는 이미 서명했을 수 있어 아래에서 서명본을 확인한다(두 번째 서명은 서버가 막는다).
+const SIGN_TIMEOUT_MS = 15_000
 const INTERNAL: SignFailure = { kind: 'error', code: 'internal' }
 
 // 서버가 돌려준 오류를 화면용 결과로 옮긴다. 상태 번호가 아니라 본문의 code로 나눈다. 던지지 않는다.
@@ -28,7 +31,7 @@ export async function failure(error: unknown): Promise<SignFailure> {
 
 async function invokeSign(body: SignBody): Promise<SignOutcome> {
   try {
-    const { error } = await supabase.functions.invoke('sign-quote', { body })
+    const { error } = await supabase.functions.invoke('sign-quote', { body, timeout: SIGN_TIMEOUT_MS })
     return error ? await failure(error) : { kind: 'signed' }
   } catch (e) {
     return failure(e)
@@ -40,7 +43,7 @@ export async function submitSignature(body: SignBody): Promise<SignOutcome> {
   const outcome = await invokeSign(body)
   if (outcome.kind !== 'error' || !['conflict', 'network', 'internal'].includes(outcome.code)) return outcome
   try {
-    if ((await readSigned(body.quoteId)) !== null) return { kind: 'signed' }
+    if ((await within(readSigned(body.quoteId))) !== null) return { kind: 'signed' }
   } catch {
     // 확인도 실패하면 원래 결과를 그대로 보여 준다
   }

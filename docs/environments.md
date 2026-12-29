@@ -19,6 +19,7 @@
 |---|---|---|
 | `VITE_SUPABASE_URL` | 웹(빌드 시점 주입) | 공개 값. 로컬은 루트 `.env.local`, 스테이징·운영은 Cloudflare Pages 환경 변수 |
 | `VITE_SUPABASE_ANON_KEY` | 웹(빌드 시점 주입) | 공개 anon 키. 로컬·스테이징·운영마다 다르다 |
+| `VITE_PUBLIC_WEB_URL` | 앱 빌드(`build:android`) | 승인·초대 링크에 쓰는 웹 주소. 루트 `.env.android` |
 | `SUPABASE_SERVICE_ROLE_KEY` | `pnpm tenant:create`만 | 운영자의 셸에만 임시로 넣는다. 파일·저장소·Pages 환경 변수에 넣지 않는다. 출력하지 않는다 |
 | `SUPABASE_URL` | Edge Function(`sign-quote`) | 함수 실행 환경이 자동으로 넣는다. 저장소에 쓰지 않는다 |
 | `SUPABASE_PUBLISHABLE_KEYS` | Edge Function | JSON, `default` 키를 읽는다. 없으면 예전 이름 `SUPABASE_ANON_KEY`를 읽는다 |
@@ -189,8 +190,9 @@
 
 - 프로젝트는 `apps/web/android`다. 웹과 같은 코드를 앱 안에 담으며 Pages 배포에는 영향이 없다.
 - 필요한 것: Node 24 이상(Capacitor CLI), JDK 21, Android SDK 37. SDK 위치는 git에 넣지 않는 `apps/web/android/local.properties`의 `sdk.dir`이나 `ANDROID_HOME`으로 준다.
-- 빌드: `VITE_SUPABASE_URL`·`VITE_SUPABASE_ANON_KEY`를 셸이나 루트 `.env.local`로 넘긴 뒤 `pnpm -F @munora/web build:android`, 이어서 `apps/web/android`에서 `./gradlew assembleDebug`. 결과는 `app/build/outputs/apk/debug/app-debug.apk`.
+- 빌드: 원격 `VITE_SUPABASE_URL`·`VITE_SUPABASE_ANON_KEY`를 셸이나 루트 `.env.android`로 넘긴 뒤(`.env.local`의 로컬 주소면 빌드가 실패한다) `pnpm -F @munora/web build:android`, 이어서 `apps/web/android`에서 `./gradlew assembleDebug`. 결과는 `app/build/outputs/apk/debug/app-debug.apk`.
 - 승인·초대 링크의 주소는 루트 `.env.android`의 `VITE_PUBLIC_WEB_URL`이다.
 - 앱은 웹 화면을 안에 담으므로 웹을 배포해도 갱신되지 않는다. 앱을 다시 빌드해 설치해야 한다. **DB·Edge Function을 바꿀 때는 이미 설치된 옛 앱이 계속 동작하는지 확인한다.**
 - CSP는 `public/_headers`의 값을 앱 빌드의 `index.html`에 넣는다. 인쇄는 `PrintPlugin.java`, 공유·CSV 내보내기는 `src/lib/platform.ts`가 맡는다.
-- 지금 만드는 것은 시험용(debug) APK다. 배포용 서명과 Play 스토어 등록은 하지 않았다.
+- 지금 만드는 것은 시험용(debug) APK다. Play 스토어 등록은 하지 않았다.
+- 배포 빌드: `apps/web/android/keystore.properties`에 `storeFile`(`apps/web/android` 기준 경로)·`storePassword`·`keyAlias`·`keyPassword`를 적고 `./gradlew bundleRelease`. 키 파일과 이 파일은 git에 넣지 않고 따로 보관한다(잃으면 업데이트를 못 올린다). 올릴 때마다 `app/build.gradle`의 `versionCode`를 1 올린다.

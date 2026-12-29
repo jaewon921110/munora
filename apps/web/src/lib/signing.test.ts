@@ -43,7 +43,7 @@ describe('submitSignature', () => {
   it('200이면 signed', async () => {
     h.invoke.mockResolvedValue({ data: { signatureId: 's1' }, error: null })
     expect(await submitSignature(BODY)).toEqual({ kind: 'signed' })
-    expect(h.invoke).toHaveBeenCalledWith('sign-quote', { body: BODY })
+    expect(h.invoke).toHaveBeenCalledWith('sign-quote', { body: BODY, timeout: 15_000 })
   })
 
   it('amount_mismatch면 서버 합계를 돌려준다', async () => {

@@ -79,9 +79,9 @@ as $$
 $$;
 
 -- 1. 실행 권한과 표 권한
-select ok(not has_function_privilege('anon', 'public.quote_approval_create(uuid,uuid,integer,jsonb,jsonb,text,jsonb)', 'execute'), 'anon은 승인 요청 함수를 못 부른다');
-select ok(not has_function_privilege('authenticated', 'public.quote_approval_create(uuid,uuid,integer,jsonb,jsonb,text,jsonb)', 'execute'), 'authenticated는 승인 요청 함수를 못 부른다');
-select ok(has_function_privilege('service_role', 'public.quote_approval_create(uuid,uuid,integer,jsonb,jsonb,text,jsonb)', 'execute'), 'service_role만 승인 요청 함수를 부른다');
+select ok(not has_function_privilege('anon', 'public.quote_approval_create(uuid,uuid,integer,jsonb,jsonb,text,jsonb,timestamptz)', 'execute'), 'anon은 승인 요청 함수를 못 부른다');
+select ok(not has_function_privilege('authenticated', 'public.quote_approval_create(uuid,uuid,integer,jsonb,jsonb,text,jsonb,timestamptz)', 'execute'), 'authenticated는 승인 요청 함수를 못 부른다');
+select ok(has_function_privilege('service_role', 'public.quote_approval_create(uuid,uuid,integer,jsonb,jsonb,text,jsonb,timestamptz)', 'execute'), 'service_role만 승인 요청 함수를 부른다');
 select ok(has_function_privilege('authenticated', 'public.quote_approval_cancel(uuid)', 'execute'), 'authenticated는 승인 취소를 부른다');
 select ok(not has_function_privilege('anon', 'public.quote_approval_cancel(uuid)', 'execute'), 'anon은 승인 취소를 못 부른다');
 select ok(not has_function_privilege('service_role', 'public.quote_approval_cancel(uuid)', 'execute'), 'service_role은 승인 취소를 못 부른다');

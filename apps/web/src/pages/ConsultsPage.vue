@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ConsultPath from '../components/consult/ConsultPath.vue'
 import ConsultForm from '../components/consult/ConsultForm.vue'
+import { clock } from '../lib/clock'
 import { installBadge, today } from '../lib/schedule'
 import HomeLink from '../components/HomeLink.vue'
 import { UI } from '../messages'
@@ -65,7 +66,7 @@ function badgeOf(id: string): string | undefined {
 }
 
 // '시공 예정 M/D'. 일정을 못 읽어도 목록은 보인다(표시만 빠진다).
-const plannedOf = (id: string) => installBadge(schedules.items, id, today())
+const plannedOf = (id: string) => installBadge(schedules.items, id, today(clock.value))
 
 function nextLabel(c: Consult): string | null {
   if (c.status === 'closed') return null

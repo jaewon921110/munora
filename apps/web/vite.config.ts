@@ -24,6 +24,10 @@ export default defineConfig(({ mode }) => {
     for (const name of ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'VITE_PUBLIC_WEB_URL']) {
       if (!env[name]) throw new Error(`앱 빌드에 ${name}이 필요합니다`)
     }
+    // 루트 .env.local의 로컬 값이 그대로 담기면 폰에서는 로그인할 수 없다
+    if (!/^https:\/\/(?!localhost|127\.|10\.|192\.168\.)/.test(env.VITE_SUPABASE_URL ?? '')) {
+      throw new Error('앱 빌드의 VITE_SUPABASE_URL은 원격 https 주소여야 합니다')
+    }
   }
   return {
     // 루트 .env.local만 읽는다. VITE_ 접두사가 없는 값은 번들에 들어가지 않는다.
