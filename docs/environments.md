@@ -59,6 +59,8 @@
 | 2026-12-29 | 스테이징 `munora` | `0033` (승인한 고객이 30일 동안 서명본 다시 보기, 시드 없음) | 드라이런에서 `0033` 하나 확인. 반영 뒤 `supabase migration list --remote`에서 `0001`~`0033` 일치. 병합(PR #40) 뒤 반영. 화면에서의 확인은 아직 하지 않음 |
 | 2026-12-29 | 스테이징 `munora` | `0034` (온라인 승인의 접속 IP·브라우저 정보 기록, 시드 없음) | 드라이런에서 `0034` 하나 확인. 반영 뒤 `supabase migration list --remote`에서 `0034` 확인. 함수 배포와 병합(PR #42) 전에 반영 |
 | 2026-12-29 | 스테이징 `munora` | `0035` (보존 기간이 지난 상담 파기 함수, 시드 없음) | 드라이런에서 `0035` 하나 확인. 병합(PR #46) 뒤 반영, `supabase migration list --remote`에서 `0001`~`0035` 일치. `pnpm purge`로 대상 0건 확인, `--apply`는 실행하지 않음 |
+| 2026-12-29 | 스테이징 `munora` | `0036`·`0037` (화면 오류 기록, 전수 검사 수정, 시드 없음) | 병합(PR #48·#49) 뒤 반영. `supabase migration list`에서 `0001`~`0037` 일치 |
+| 2026-12-29 | 스테이징 `munora` | `0038` (AS 이력 `consult_services`, 사진의 `service_id`, `download` 권한, 시드 없음) | 드라이런에서 `0038` 하나 확인. 병합(PR #50) 전에 반영, `supabase migration list --linked`에서 `0038` 확인. 로그인한 화면은 확인하지 않음 |
 
 `pnpm db:reset`과 `pnpm db:test`는 로컬 전용이다. 원격에 대해 실행하지 않는다.
 
@@ -119,6 +121,7 @@
 | 2026-12-14 | 스테이징 `munora` | `sign-quote` (`feat/p2b-online-approval` f09c108, PR #11 병합 전. 0021 반영 뒤) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 토큰 → 401, OPTIONS → 204와 CORS 머리글, 가짜 링크 토큰 `approval_view` → 200 `{"state":"not_found"}`. 링크 만들기·승인 흐름은 미리보기 화면에서 확인 예정 |
 | 2026-12-23 | 스테이징 `munora` | `sign-quote` (`feat/p3a-schedule` eeaa293, PR #17 병합 전. 0024 반영 뒤) | 버전 4. 인증 없는 POST → 401 `{"code":"unauthorized"}`. 로그인한 사용자의 서명은 확인하지 않음 |
 | 2026-12-29 | 스테이징 `munora` | `sign-quote` (`feat/approval-evidence`, PR #42 병합 전. 0034 반영 뒤) | 인증 없는 POST → 401 `{"code":"unauthorized"}`, 가짜 링크 토큰 `approval_view` → 200 `{"state":"not_found"}`, OPTIONS → 204. 실제 승인에서 IP가 남는지는 확인하지 않음 |
+| 2026-12-29 | 스테이징 `munora` | `sign-quote` (PR #49 병합 `2b5a6cc`, 0036·0037 반영 뒤) | 버전 6. 인증 없는 POST → 401, OPTIONS → 204. 로그인한 사용자의 서명·승인은 확인하지 않음 |
 
 ## 9. E2E 시험 (로컬 실행 절차)
 
