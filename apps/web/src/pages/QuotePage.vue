@@ -47,7 +47,8 @@ const canWrite = computed(() => {
 const lockNote = computed(() => (current.value === null ? '' : (lockReason(current.value.status) ?? '')))
 
 // 합계 띠와 고객 보기
-const customer = ref(false)
+// 서명 화면에서 돌아올 때(customer=1)는 첫 그림부터 고객 보기다(원가가 잠깐이라도 보이지 않게)
+const customer = ref(route.query.customer === '1')
 const customerNotice = ref('')
 // 승인 요청 패널(링크 토큰은 패널 안에만 있다)
 const approvalPanel = ref<InstanceType<typeof ApprovalPanel> | null>(null)
@@ -192,6 +193,8 @@ async function openCustomer(): Promise<void> {
 }
 function closeCustomer(): void {
   customer.value = false
+  // 주소에 남은 customer=1이 다시 읽을 때 고객 보기를 열지 않게 지운다
+  if (route.query.customer !== undefined) void router.replace({ query: {} })
 }
 
 // 서명 받기: 고객 보기였다면 주소에 customer=1을 남겨 돌아올 때 같은 보기로 연다. 저장이 끝나야 서명 화면으로 간다.
@@ -394,7 +397,7 @@ watch(
     expanded.value = null
     dropUndo()
     priceChanged.value = []
-    customer.value = false
+    customer.value = route.query.customer === '1'
     customerNotice.value = ''
   },
 )
@@ -411,10 +414,7 @@ function onBeforeUnload(e: BeforeUnloadEvent): void {
 onMounted(() => {
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('beforeunload', onBeforeUnload)
-  // 서명 화면에서 돌아온 고객 보기(customer=1)는 읽은 뒤 연다
-  void store.load(quoteId.value).then(() => {
-    customer.value = route.query.customer === '1'
-  })
+  void store.load(quoteId.value)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibility)

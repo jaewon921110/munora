@@ -106,7 +106,7 @@ select is((public.price_list_publish() ->> 'seq')::int, 1, '첫 적용은 순번
 select is((select doc from public.price_list_versions where seq = 1), current_setting('t.doc')::jsonb, '저장된 문서가 같다');
 select is((select published_by from public.price_list_versions where seq = 1), current_setting('t.owner')::uuid, '적용한 사람이 남는다');
 select is((select count(*) from public.audit_log where action = 'price_list.publish'), 1::bigint, '적용은 감사 기록을 남긴다');
-select is((public.price_list_publish() ->> 'seq')::int, 2, '다시 적용하면 순번 2');
+select is((public.price_list_publish() ->> 'seq')::int, 1, '달라진 것이 없으면 최신 버전을 돌려준다');
 select throws_ok($$insert into public.price_list_versions (tenant_id, seq, doc) values (current_setting('t.co')::uuid, 9, '{}')$$, '42501', null, '버전은 RPC로만 만든다');
 
 select tests.as_service();
@@ -158,7 +158,7 @@ update public.options set hidden = false where id = '30000000-0000-0000-0000-000
 delete from public.options where id = '30000000-0000-0000-0000-000000000007';
 select tests.as_user(current_setting('t.owner')::uuid);
 select throws_ok($$select public.price_list_publish()$$, 'P0001', 'condition option missing', '조건이 쓰는 옵션을 지우면 거부');
-select is((select count(*) from public.price_list_versions), 2::bigint, '거부된 적용은 버전을 남기지 않는다');
+select is((select count(*) from public.price_list_versions), 1::bigint, '거부된 적용은 버전을 남기지 않는다');
 
 -- 5. 빈 업체와 중지 업체
 select tests.as_user(current_setting('t.empty_owner')::uuid);

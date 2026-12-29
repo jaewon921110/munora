@@ -225,7 +225,11 @@ beforeEach(() => {
   }
   setActivePinia(createPinia())
   h.from.mockImplementation((table: string) => builder(table))
-  h.rpc.mockImplementation(async (name: string, args: unknown) => h.rpcRespond(name, args))
+  h.rpc.mockImplementation((name: string, args: unknown) => {
+    // 실제 rpc 빌더처럼 abortSignal을 이어 부를 수 있다
+    const res = Promise.resolve(h.rpcRespond(name, args))
+    return Object.assign(res, { abortSignal: () => res })
+  })
 })
 
 afterEach(() => {

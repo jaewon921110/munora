@@ -43,6 +43,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   composite_limit: '이 사진과 견적의 문 배치는 30개까지입니다.',
   consult_limit: '상담은 24시간에 한 사람당 100건(업체 전체 1,000건)까지 만들 수 있습니다.',
   quote_limit: '견적안은 상담 1건에 50개, 24시간에 한 사람당 300개까지입니다.',
+  catalog_limit: '품목·옵션 목록이 저장할 수 있는 개수를 넘었습니다.',
+  publish_limit: '단가표 저장은 24시간에 200번까지입니다.',
   upload_denied: '사진을 올릴 수 없습니다. 권한이 없거나 저장 한도를 넘었습니다.',
   duplicate_name: '같은 이름의 거래처가 있습니다(사용 중지한 거래처 포함).',
   vendor_inactive: '사용 중지된 거래처입니다.',
@@ -132,13 +134,14 @@ export const UI = {
     terms: '이용약관',
     privacy: '개인정보 처리방침',
     agree: '이용약관과 개인정보 처리방침에 동의합니다',
-    back: '처음으로',
+    back: '뒤로',
   },
   path: {
     steps: ['상담', '견적', '계약', '시공'],
     label: (now: string, all: boolean) => (all ? '시공까지 마쳤습니다' : `지금 단계: ${now}`),
   },
   common: {
+    printFailed: '인쇄 창을 열지 못했습니다. 다시 시도해 주세요.',
     home: '홈',
     email: '이메일',
     password: '비밀번호',
@@ -203,6 +206,7 @@ export const UI = {
     saving: '저장 중…',
     cancel: '취소',
     reload: '새로 불러오기',
+    retryLoad: '다시 불러오기',
     fields: { customerName: '고객 이름', customerPhone: '연락처', siteAddress: '현장 주소', memo: '메모', assigneeId: '담당' },
     // 입력 칸 글자 수 상한(DB 상한과 같다)
     maxLength: { customerName: 60, customerPhone: 30, siteAddress: 200, memo: 2000 },
@@ -465,6 +469,7 @@ export const UI = {
       area: '출장 지역',
       areaNone: '없음',
       custom: '직접 입력',
+      confirmRemove: '이 줄을 삭제할까요?',
       customEmpty: '직접 입력 항목이 없습니다.',
       customAdd: '직접 입력 추가',
       customName: '이름',
@@ -517,7 +522,9 @@ export const UI = {
       amountChanged: (total: string) => `합계가 ${total}원으로 바뀌었습니다. 새 합계를 확인한 뒤 다시 동의해 주세요.`,
       amountUnconfirmed: '새 합계를 화면에서 확인할 수 없어 서명을 막았습니다. 고객 보기에서 합계를 확인한 뒤 다시 시도해 주세요.',
       unauthorized: '로그인 확인이 필요합니다. 다시 시도해 주세요.',
-      offline: '연결이 끊겼습니다. 서명은 이 화면에 남아 있습니다.',
+      offline: '연결이 끊겨 접수됐는지 확인하지 못했습니다. 서명은 이 화면에 남아 있고, 다시 시도해도 두 번 서명되지 않습니다.',
+      confirmClear: '그린 서명을 모두 지울까요?',
+      confirmLeave: '이 화면을 나가면 그린 서명이 사라집니다. 나갈까요?',
       heading: '견적 서명',
       companyFailed: '업체 정보를 불러오지 못해 서명할 수 없습니다.',
       companyRetry: '다시 불러오기',
@@ -557,6 +564,7 @@ export const UI = {
     approve: '좋아요, 서명할게요',
     approving: '보내는 중…',
     revise: '고치고 싶은 점이 있어요',
+    confirmClear: '그린 서명을 모두 지울까요?',
     reviseLabel: '수정 요청 내용',
     reviseSend: '수정 요청 보내기',
     reviseSending: '보내는 중…',
@@ -800,6 +808,7 @@ export const UI = {
   },
   company: {
     heading: '업체 정보',
+    confirmLeave: '저장하지 않은 변경이 있습니다. 나갈까요?',
     // 입력 순서이자 칸 이름. 글자 수 상한은 DB 상한과 같다(global constraints)
     fields: {
       name: '상호',
@@ -862,6 +871,8 @@ export const UI = {
   },
   pricing: {
     heading: '가격 설정',
+    retryLoad: '다시 불러오기',
+    confirmUnitReset: (n: number) => `계산 방식이 바뀌면 옵션 ${n}개의 판매가는 0, 원가는 비워집니다. 바꿀까요?`,
     suspended: '중지된 업체입니다. 지금은 조회만 할 수 있습니다.',
     loading: '불러오는 중…',
     tabGroup: '가격 설정 항목',

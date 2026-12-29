@@ -26,6 +26,33 @@ jobs:
       - run: pnpm verify
       - run: pnpm -F @munora/web build
 
+  android:
+    name: android (build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: pnpm install --frozen-lockfile
+      # 빌드가 되는지만 본다. 주소와 키는 자리 채우기 값이고 결과물은 버린다.
+      - run: pnpm -F @munora/web build:android
+        env:
+          VITE_SUPABASE_URL: https://ci.supabase.co
+          VITE_SUPABASE_ANON_KEY: ci-placeholder
+          VITE_PUBLIC_WEB_URL: https://ci.example.com
+      - run: bash ./gradlew assembleRelease
+        working-directory: apps/web/android
+
   db:
     name: db (reset, pgTAP)
     runs-on: ubuntu-latest

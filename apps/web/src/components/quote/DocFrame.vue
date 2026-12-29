@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { isApp, printHtml } from '../../lib/platform'
+import { UI } from '../../messages'
 
 // 견적 문서를 격리된 iframe에 넣는다. 스크립트는 막고(allow-scripts 없음), 인쇄 창만 허용한다.
 // html이 바뀌면 srcdoc이 바뀌어 load가 다시 일어나고, 그때 높이를 다시 맞춘다
@@ -19,7 +20,7 @@ function fit(): void {
 // 문서만 인쇄한다: 웹은 iframe 창의 print()를 부르고, 앱은 문서 HTML을 안드로이드 인쇄로 넘긴다
 function print(): void {
   if (isApp) {
-    void printHtml(props.html, props.title)
+    void printHtml(props.html, props.title).catch(() => window.alert(UI.common.printFailed))
     return
   }
   const win = frame.value?.contentWindow

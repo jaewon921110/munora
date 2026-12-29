@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import { clock } from '../../lib/clock'
 import { expiryText, upcoming, type DashboardTodo } from '../../lib/dashboard'
 import { monthDay, type Schedule } from '../../lib/schedule'
 import { monthName } from '../../lib/settlement'
@@ -28,7 +29,7 @@ const named = (name: string) => name || UI.schedule.unnamed
 
 const groups = computed(() => {
   const t = props.todo
-  const now = new Date()
+  const now = clock.value
   const list: { id: string; title: string; rows: Row[] }[] = [
     {
       id: 'overdue',

@@ -22,7 +22,7 @@ if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`)) {
 const out = join(resolve(target), new Date().toISOString().replace(/[:.]/g, '-'))
 mkdirSync(out, { recursive: true })
 
-const where = values.local ? '--local' : '--linked'
+const where = values.local ? '--local' : '--remote'
 const workdir = values.workdir === undefined ? '' : ` --workdir "${resolve(values.workdir)}"`
 const supabase = (args: string) =>
   execSync(`pnpm exec supabase${workdir} ${args}`, { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] })
@@ -33,7 +33,7 @@ supabase(`db dump ${where} -f "${join(out, 'schema.sql')}"`)
 supabase(`db dump ${where} --data-only --use-copy -x storage.buckets_vectors -x storage.vector_indexes -f "${data}"`)
 
 // 로그인 계정이 빠진 백업은 복원해도 아무도 들어올 수 없다
-if (!/"?auth"?\."?users"?/.test(readFileSync(data, 'utf8'))) {
+if (!/COPY "?auth"?\."?users"? [^\n]*\n(?!\\\.)/.test(readFileSync(data, 'utf8'))) {
   throw new Error('data.sql에 auth.users가 없습니다. 이 백업은 쓰지 마세요.')
 }
 

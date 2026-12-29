@@ -129,7 +129,7 @@ describe('signQuote 정상 흐름', () => {
   })
 
   it('원가 행이 있으면 merged, 없으면 missing이고 여전히 200', async () => {
-    const merged = fakeDeps({ readQuoteCosts: vi.fn(async () => [1234]) })
+    const merged = fakeDeps({ readQuoteCosts: vi.fn(async () => ({ custom: [1234], updatedAt: '2026-01-01T00:00:00.123456+00:00' })) })
     const r1 = await signQuote(post(body()), merged)
     expect(r1.status).toBe(200)
     expect(vi.mocked(merged.commit).mock.calls[0][0].costs.customCosts).toBe('merged')
@@ -265,6 +265,26 @@ describe('signQuote 견적 상태', () => {
     const res = await signQuote(post(body()), fakeDeps({ readQuote: vi.fn(async () => ({ ...quoteRow, input: {} })) }))
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ code: 'invalid_input' })
+  })
+
+  it('원가를 읽은 시각을 그대로 commit에 넘기고, 행이 없으면 -infinity', async () => {
+    const at = '2026-01-01T00:00:00.123456+00:00'
+    const withRow = fakeDeps({ readQuoteCosts: vi.fn(async () => ({ custom: [1], updatedAt: at })) })
+    await signQuote(post(body()), withRow)
+    expect(withRow.commit).toHaveBeenCalledWith(expect.objectContaining({ costsAt: at }))
+    const without = fakeDeps()
+    await signQuote(post(body()), without)
+    expect(without.commit).toHaveBeenCalledWith(expect.objectContaining({ costsAt: '-infinity' }))
+  })
+
+  it.each(['widthMm', 'heightMm'])('%s가 최소 치수보다 작으면 400 invalid_input, commit 미호출', async (key) => {
+    const input = golden()
+    Object.assign(input.doors[0]?.context ?? {}, { [key]: 0 })
+    const deps = fakeDeps({ readQuote: vi.fn(async () => ({ ...quoteRow, input })) })
+    const res = await signQuote(post(body()), deps)
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ code: 'invalid_input' })
+    expect(deps.commit).not.toHaveBeenCalled()
   })
 
   it('가격표가 깨졌으면 400 invalid_input', async () => {

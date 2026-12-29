@@ -90,6 +90,15 @@ function saveField(id: string, patch: Record<string, unknown>): Promise<boolean>
   return store.update('products', id, patch).then(done)
 }
 
+// 판매가·원가 저장이 실패하면 칸을 다시 그려 저장된 값으로 되돌린다(MoneyInput은 스스로 되돌리지 않는다)
+const rev = ref<Record<string, number>>({})
+function moneyKey(id: string, field: 'price' | 'cost'): string {
+  return `${field}-${id}-${rev.value[`${field}-${id}`] ?? 0}`
+}
+async function saveMoney(id: string, field: 'price' | 'cost', v: number | null): Promise<void> {
+  if (!(await saveField(id, { [field]: v }))) rev.value = { ...rev.value, [`${field}-${id}`]: (rev.value[`${field}-${id}`] ?? 0) + 1 }
+}
+
 function onName(p: ProductRow, event: Event): void {
   const input = event.target as HTMLInputElement
   const v = input.value.trim()
@@ -99,7 +108,11 @@ function onName(p: ProductRow, event: Event): void {
     return
   }
   setError(key, null)
-  if (v !== p.name) void saveField(p.id, { name: v })
+  if (v === p.name) return
+  // 실패하면 저장된 이름으로 되돌린다
+  void saveField(p.id, { name: v }).then((ok) => {
+    if (!ok) input.value = store.products.find((r) => r.id === p.id)?.name ?? p.name
+  })
 }
 
 function onLeaves(p: ProductRow, event: Event): void {
@@ -344,17 +357,19 @@ function expandId(id: string): string {
               </th>
               <td class="num">
                 <MoneyInput
+                  :key="moneyKey(p.id, 'price')"
                   :model-value="p.price"
                   :label="`${p.name} ${UI.pricing.colPrice}`"
                   unit="won"
                   :changed="isChanged(p.id, 'price')"
                   :disabled="store.readonly"
-                  @commit="(v) => saveField(p.id, { price: v })"
+                  @commit="(v) => saveMoney(p.id, 'price', v)"
                 />
               </td>
               <template v-if="!narrow">
                 <td class="num">
                   <MoneyInput
+                    :key="moneyKey(p.id, 'cost')"
                     :model-value="p.cost"
                     :label="`${p.name} ${UI.pricing.colCost}`"
                     unit="won"
@@ -362,7 +377,7 @@ function expandId(id: string): string {
                     :changed="isChanged(p.id, 'cost')"
                     :disabled="store.readonly"
                     :aria-describedby="p.cost === null ? `cost-hint-${p.id}` : undefined"
-                    @commit="(v) => saveField(p.id, { cost: v })"
+                    @commit="(v) => saveMoney(p.id, 'cost', v)"
                   />
                   <span
                     v-if="p.cost === null"
@@ -498,6 +513,7 @@ function expandId(id: string): string {
                   <div class="narrow-field">
                     <span class="field-name">{{ UI.pricing.colCost }}</span>
                     <MoneyInput
+                      :key="moneyKey(p.id, 'cost')"
                       :model-value="p.cost"
                       :label="`${p.name} ${UI.pricing.colCost}`"
                       unit="won"
@@ -505,7 +521,7 @@ function expandId(id: string): string {
                       :changed="isChanged(p.id, 'cost')"
                       :disabled="store.readonly"
                       :aria-describedby="p.cost === null ? `cost-hint-${p.id}` : undefined"
-                      @commit="(v) => saveField(p.id, { cost: v })"
+                      @commit="(v) => saveMoney(p.id, 'cost', v)"
                     />
                     <span
                       v-if="p.cost === null"

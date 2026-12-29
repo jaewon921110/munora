@@ -30,6 +30,9 @@ const saving = ref(false)
 const error = ref('')
 const overlaps = ref<string[]>([])
 
+// 서버가 받는 날짜 범위(0037). 끝은 서버의 current_date처럼 UTC로 센다.
+const maxDate = new Date(Date.now() + 1825 * 86_400_000).toISOString().slice(0, 10)
+
 const canAssign = computed(() => props.schedule?.canAssign ?? session.membership?.can.crew === true)
 
 // 연 때의 값과 버전으로만 저장한다. 그사이 다른 사람이 고쳤으면 충돌로 남고, 입력한 값은 지우지 않는다(상담 편집과 같은 방식).
@@ -120,6 +123,8 @@ async function save(): Promise<void> {
           :id="`${id}-date`"
           v-model="date"
           type="date"
+          min="2020-01-01"
+          :max="maxDate"
           required
           :disabled="saving"
         >

@@ -16,7 +16,7 @@
 pnpm exec supabase link --project-ref <ref>
 pnpm backup C:\Users\<이름>\munora-backup
 pnpm purge
-pnpm purge --apply
+pnpm purge --apply --project <ref>
 ```
 
 - `pnpm purge`는 대상 수만 센다. 수를 확인한 뒤 `--apply`를 붙인다. 되돌릴 수 없다.

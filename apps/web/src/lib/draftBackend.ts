@@ -59,16 +59,35 @@ export function idbBackend(): DraftBackend | null {
 
   // 트랜잭션 하나를 열고, 커밋된 뒤에 결과를 돌려준다.
   async function run<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => () => T): Promise<T> {
-    db ??= open()
-    const tx = (await db.catch((e: unknown) => {
-      db = null
+    const opening = (db ??= open())
+    // 끊긴 연결을 붙들고 있지 않게 버린다. 다음 작업이 새로 연다.
+    const forget = () => {
+      if (db === opening) db = null
+    }
+    const conn = await opening.catch((e: unknown) => {
+      forget()
       throw e
-    })).transaction(STORE, mode)
+    })
+    conn.onclose = forget
+    const fail = () => {
+      forget()
+      conn.close()
+    }
+    let tx: IDBTransaction
+    try {
+      tx = conn.transaction(STORE, mode)
+    } catch (e) {
+      fail()
+      throw e
+    }
     const result = work(tx.objectStore(STORE))
     return new Promise<T>((resolve, reject) => {
       tx.oncomplete = () => resolve(result())
       tx.onerror = () => reject(tx.error)
-      tx.onabort = () => reject(tx.error)
+      tx.onabort = () => {
+        fail()
+        reject(tx.error)
+      }
     })
   }
 

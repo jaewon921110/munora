@@ -146,7 +146,8 @@ export const useSession = defineStore('session', () => {
       supabase.auth.onAuthStateChange((event, session) => {
         if (event === 'SIGNED_OUT') {
           clearState()
-        } else if (event === 'SIGNED_IN' && session !== null) {
+          // 끊긴 채 켜면 만료된 세션을 갱신하지 못해 로그아웃처럼 보인다. 나중에 갱신되면 그때 자리 잡는다.
+        } else if ((event === 'SIGNED_IN' || (event === 'TOKEN_REFRESHED' && user.value === null)) && session !== null) {
           // 콜백 안에서 supabase를 기다리면 교착되므로 한 틱 뒤에 처리한다.
           // 예약한 뒤 로그아웃이 일어났으면 세션을 되살리지 않는다.
           const scheduled = epoch

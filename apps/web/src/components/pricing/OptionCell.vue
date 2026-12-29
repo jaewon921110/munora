@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { DEFAULT_LOOK, parseEffect, type Effect } from '../../lib/doorLook'
 import { lookPatch } from '../../lib/pricing'
 import { UI } from '../../messages'
@@ -70,8 +70,10 @@ function done(ok: boolean): boolean {
   return ok
 }
 
-function saveCost(v: number | null): void {
-  void store.update('options', id.value, { cost: v }).then(done)
+// 저장이 실패하면 칸을 다시 그려 저장된 값으로 되돌린다
+const rev = ref(0)
+async function saveCost(v: number | null): Promise<void> {
+  if (!done(await store.update('options', id.value, { cost: v }))) rev.value += 1
 }
 
 function saveLook(next: Effect | null): Promise<boolean> {
@@ -141,6 +143,7 @@ async function remove(): Promise<void> {
     class="cost-cell"
   >
     <MoneyInput
+      :key="rev"
       :model-value="option.cost"
       :label="`${option.name} ${UI.pricing.colCost}`"
       :unit="unit"

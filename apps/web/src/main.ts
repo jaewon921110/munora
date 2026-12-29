@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import { createWebHistory } from 'vue-router'
 import App from './App.vue'
+import { installBackButton } from './lib/backButton'
 import { installErrorReport } from './lib/errorReport'
 import { createAppRouter } from './router'
 
@@ -11,4 +12,5 @@ app.use(createPinia())
 const router = createAppRouter(createWebHistory())
 app.use(router)
 installErrorReport(app, router)
+installBackButton()
 app.mount('#app')

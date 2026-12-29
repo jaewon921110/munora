@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { promoKindPatch, unitPatch } from '../../lib/pricing'
 import { UI } from '../../messages'
 import { usePricing, type AutoItemRow, type PromoRow } from '../../stores/pricing'
@@ -83,9 +83,15 @@ async function onKind(event: Event): Promise<void> {
   if (!ok) sel.value = p.kind
 }
 
+// 저장이 실패하면 금액 칸을 다시 그려 저장된 값으로 되돌린다
+const rev = ref(0)
+async function saveMoney(patch: Record<string, unknown>): Promise<void> {
+  if (!(await save(patch))) rev.value += 1
+}
+
 function onMoney(v: number | null): void {
   if (v === null) return
-  void save({ [moneyKey.value]: v })
+  void saveMoney({ [moneyKey.value]: v })
 }
 
 // 규칙 종류를 바꿀 때는 단위와 수량 기준을 한 번에 보낸다. 실패하면 select를 원래 값으로 되돌린다.
@@ -170,6 +176,7 @@ async function remove(): Promise<void> {
 
   <MoneyInput
     v-else-if="field === 'value' || field === 'price'"
+    :key="rev"
     :model-value="moneyValue"
     :label="moneyLabel"
     :unit="moneyUnit"
@@ -224,6 +231,7 @@ async function remove(): Promise<void> {
     class="cost-cell"
   >
     <MoneyInput
+      :key="rev"
       :model-value="auto.cost"
       :label="`${auto.name} ${UI.pricing.colCost}`"
       :unit="auto.unit === 'percent' ? 'pct' : 'won'"
@@ -231,7 +239,7 @@ async function remove(): Promise<void> {
       :changed="on('cost')"
       :disabled="store.readonly"
       :aria-describedby="auto.cost === null ? `rule-cost-hint-${auto.id}` : undefined"
-      @commit="(v) => save({ cost: v })"
+      @commit="(v) => saveMoney({ cost: v })"
     />
     <span
       v-if="auto.cost === null"

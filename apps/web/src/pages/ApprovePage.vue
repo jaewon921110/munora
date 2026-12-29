@@ -84,6 +84,9 @@ const canApprove = computed(() => !busy.value && reason.value === '')
 function onPad(signed: boolean): void {
   padSigned.value = signed
 }
+function clearPad(): void {
+  if (!padSigned.value || window.confirm(UI.approve.confirmClear)) pad.value?.clear()
+}
 
 // 링크 상태를 다시 읽는다. 대기 중 입력(이름·서명·동의)은 그대로 둔다.
 async function load(): Promise<void> {
@@ -291,7 +294,7 @@ watch(
                 type="button"
                 class="secondary"
                 :disabled="busy"
-                @click="pad?.clear()"
+                @click="clearPad"
               >
                 {{ UI.approve.clear }}
               </button>

@@ -102,6 +102,15 @@ onMounted(() => {
       >
         {{ store.loadError }}
       </p>
+      <button
+        v-if="store.loadError"
+        type="button"
+        class="secondary"
+        :disabled="store.loading"
+        @click="store.load()"
+      >
+        {{ UI.pricing.retryLoad }}
+      </button>
       <p
         v-if="store.publishError"
         class="alert"
