@@ -184,6 +184,28 @@ export const useMembers = defineStore('members', () => {
     return canShowControls(me, { role, userId }, session.user?.id)
   }
 
+  // 사진 내려받기를 따로 허용한 구성원. 사장·관리자는 역할로 이미 가능하다
+  const downloaders = ref(new Set<string>())
+  async function readDownloaders(): Promise<void> {
+    const { data, error: failed } = await supabase.from('memberships').select('user_id, perms')
+    if (failed) return
+    const rows = (data ?? []) as { user_id: string; perms: Record<string, unknown> | null }[]
+    downloaders.value = new Set(rows.filter((r) => r.perms?.download === true).map((r) => r.user_id))
+  }
+
+  // member_set_perms는 권한 덮어쓰기 전체를 바꾸므로 지금 값을 읽어 download만 고친다
+  function setDownload(userId: string, on: boolean): Promise<void> {
+    return run(async () => {
+      const { data, error: failed } = await supabase.from('memberships').select('perms').eq('user_id', userId).single()
+      if (failed) throw failed
+      const perms = { ...((data as { perms: Record<string, boolean> | null }).perms ?? {}) }
+      if (on) perms.download = true
+      else delete perms.download
+      await callRpc('member_set_perms', { p_user: userId, p_perms: perms })
+      await readDownloaders()
+    })
+  }
+
   function setRole(userId: string, role: Role): Promise<void> {
     return run(async () => {
       await callRpc('member_set_role', { p_user: userId, p_role: role })
@@ -226,6 +248,9 @@ export const useMembers = defineStore('members', () => {
     busy,
     error,
     inviteLink,
+    downloaders,
+    readDownloaders,
+    setDownload,
     canEdit,
     load,
     setRole,

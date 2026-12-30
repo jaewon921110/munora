@@ -8,7 +8,7 @@ const OTHER = 'u2'
 
 function perms(...on: PermissionKey[]): Record<PermissionKey, boolean> {
   const all: Record<string, boolean> = {}
-  for (const key of ['cost', 'sign', 'end_consult', 'end_done', 'reopen', 'delete', 'delete_signed', 'crew', 'view_all', 'edit_all', 'members', 'settings', 'stats', 'finance']) {
+  for (const key of ['cost', 'sign', 'end_consult', 'end_done', 'reopen', 'delete', 'delete_signed', 'crew', 'view_all', 'edit_all', 'members', 'settings', 'stats', 'finance', 'download']) {
     all[key] = (on as string[]).includes(key)
   }
   return all as Record<PermissionKey, boolean>

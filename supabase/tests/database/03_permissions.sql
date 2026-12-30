@@ -71,10 +71,10 @@ select ok(
 );
 select is(
   private.perm_keys(),
-  array['cost', 'sign', 'end_consult', 'end_done', 'reopen', 'delete', 'delete_signed', 'crew', 'view_all', 'edit_all', 'members', 'settings', 'stats', 'finance']::text[],
+  array['cost', 'sign', 'end_consult', 'end_done', 'reopen', 'delete', 'delete_signed', 'crew', 'view_all', 'edit_all', 'members', 'settings', 'stats', 'finance', 'download']::text[],
   '권한 키는 고정된 순서의 14개다'
 );
-select is(cardinality(private.perm_keys()), 14, '권한 키는 14개다');
+select is(cardinality(private.perm_keys()), 15, '권한 키는 15개다');
 
 -- 역할 × 키 기본값 표 (56칸). TS 시험(permissions.test.ts)과 같은 표다.
 select is(private.role_perm(t.r, t.k), t.e, format('기본값 %s/%s', t.r, t.k))
@@ -82,19 +82,19 @@ from (values
   ('owner', 'cost', true), ('owner', 'sign', true), ('owner', 'end_consult', true), ('owner', 'end_done', true),
   ('owner', 'reopen', true), ('owner', 'delete', true), ('owner', 'delete_signed', true), ('owner', 'crew', true),
   ('owner', 'view_all', true), ('owner', 'edit_all', true), ('owner', 'members', true), ('owner', 'settings', true),
-  ('owner', 'stats', true), ('owner', 'finance', true),
+  ('owner', 'stats', true), ('owner', 'finance', true), ('owner', 'download', true),
   ('admin', 'cost', true), ('admin', 'sign', true), ('admin', 'end_consult', true), ('admin', 'end_done', true),
   ('admin', 'reopen', true), ('admin', 'delete', true), ('admin', 'delete_signed', true), ('admin', 'crew', true),
   ('admin', 'view_all', true), ('admin', 'edit_all', true), ('admin', 'members', true), ('admin', 'settings', true),
-  ('admin', 'stats', true), ('admin', 'finance', true),
+  ('admin', 'stats', true), ('admin', 'finance', true), ('admin', 'download', true),
   ('counselor', 'cost', true), ('counselor', 'sign', true), ('counselor', 'end_consult', true), ('counselor', 'end_done', false),
   ('counselor', 'reopen', true), ('counselor', 'delete', true), ('counselor', 'delete_signed', false), ('counselor', 'crew', true),
   ('counselor', 'view_all', false), ('counselor', 'edit_all', false), ('counselor', 'members', false), ('counselor', 'settings', false),
-  ('counselor', 'stats', false), ('counselor', 'finance', false),
+  ('counselor', 'stats', false), ('counselor', 'finance', false), ('counselor', 'download', false),
   ('staff', 'cost', false), ('staff', 'sign', false), ('staff', 'end_consult', false), ('staff', 'end_done', false),
   ('staff', 'reopen', false), ('staff', 'delete', false), ('staff', 'delete_signed', false), ('staff', 'crew', false),
   ('staff', 'view_all', false), ('staff', 'edit_all', false), ('staff', 'members', false), ('staff', 'settings', false),
-  ('staff', 'stats', false), ('staff', 'finance', false)
+  ('staff', 'stats', false), ('staff', 'finance', false), ('staff', 'download', false)
 ) as t(r, k, e);
 
 -- 1-b. 효과 우선순위와 null 안전 (세션 역할)

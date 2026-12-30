@@ -82,7 +82,7 @@ function argsOf(call: { ops: Op[] }, method: string): unknown[] {
 }
 
 const ALL = Object.fromEntries(
-  ['cost', 'sign', 'end_consult', 'end_done', 'reopen', 'delete', 'delete_signed', 'crew', 'view_all', 'edit_all', 'members', 'settings', 'stats', 'finance'].map(
+  ['cost', 'sign', 'end_consult', 'end_done', 'reopen', 'delete', 'delete_signed', 'crew', 'view_all', 'edit_all', 'members', 'settings', 'stats', 'finance', 'download'].map(
     (k) => [k, true],
   ),
 )

@@ -20,6 +20,7 @@ interface Job {
   file: File
   tenantId: string
   userId: string
+  serviceId?: string
   handle: UploadHandle | null
 }
 
@@ -93,6 +94,7 @@ export const usePhotoUploads = defineStore('photoUploads', () => {
         userId: job.userId,
         tenantId: job.tenantId,
         consultId: job.consultId,
+        serviceId: job.serviceId,
         id,
         full: p.full,
         thumb: p.thumb,
@@ -136,14 +138,14 @@ export const usePhotoUploads = defineStore('photoUploads', () => {
     }
   }
 
-  function add(consultId: string, files: File[]): void {
+  function add(consultId: string, files: File[], serviceId?: string): void {
     if (!session.membership || !session.user) return
     const tenantId = session.membership.tenantId
     const userId = session.user.id
     for (const file of files) {
       const id = crypto.randomUUID()
       items.value.push({ id, consultId, status: 'waiting', progress: 0, error: '', retryable: true })
-      jobs.set(id, { consultId, file, tenantId, userId, handle: null })
+      jobs.set(id, { consultId, file, tenantId, userId, serviceId, handle: null })
     }
     pump()
   }

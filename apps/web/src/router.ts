@@ -95,6 +95,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: UI.titles.settlement, requiresAuth: true },
   },
   {
+    path: '/cases',
+    name: 'cases',
+    component: () => import('./pages/CasesPage.vue'),
+    meta: { title: UI.titles.cases, requiresAuth: true },
+  },
+  {
     path: '/schedule',
     name: 'schedule',
     component: () => import('./pages/SchedulePage.vue'),

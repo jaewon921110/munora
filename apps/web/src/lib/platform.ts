@@ -77,20 +77,29 @@ function download(name: string, blob: Blob): void {
 // 공유 창을 그냥 닫으면 거절되는데, 오류가 아니다
 const cancelled = (e: unknown) => e instanceof Error && (e.name === 'AbortError' || /cancel/i.test(e.message))
 
+// 파일 저장. 앱에는 내려받기가 없어 캐시에 만든 뒤 공유 창(파일 앱·드라이브·카카오톡)으로 넘긴다
+export async function saveBlob(name: string, blob: Blob): Promise<void> {
+  if (!isApp) {
+    download(name, blob)
+    return
+  }
+  const data = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1])
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+  // encoding 없이 쓰면 base64를 그대로 파일로 만든다
+  const { uri } = await Filesystem.writeFile({ path: await sharePath(name), data, directory: Directory.Cache, recursive: true })
+  await Share.share({ files: [uri] }).catch((e: unknown) => {
+    if (!cancelled(e)) throw e
+  })
+}
+
 // 그림을 공유 창(카카오톡·문자)으로 넘긴다. 공유할 수 없는 브라우저에서는 내려받는다
 export async function shareImage(name: string, blob: Blob): Promise<void> {
   if (isApp) {
-    const data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result).split(',')[1])
-      reader.onerror = () => reject(reader.error)
-      reader.readAsDataURL(blob)
-    })
-    // encoding 없이 쓰면 base64를 그대로 파일로 만든다
-    const { uri } = await Filesystem.writeFile({ path: await sharePath(name), data, directory: Directory.Cache, recursive: true })
-    await Share.share({ files: [uri] }).catch((e: unknown) => {
-      if (!cancelled(e)) throw e
-    })
+    await saveBlob(name, blob)
     return
   }
   const file = new File([blob], name, { type: blob.type })

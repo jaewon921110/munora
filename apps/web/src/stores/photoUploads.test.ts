@@ -92,7 +92,7 @@ function file(name: string): File {
 const PREPARED = { full: new Blob(['f']), thumb: new Blob(['t']), width: 10, height: 20 }
 
 const ALL = Object.fromEntries(
-  ['cost', 'sign', 'end_consult', 'end_done', 'reopen', 'delete', 'delete_signed', 'crew', 'view_all', 'edit_all', 'members', 'settings', 'stats', 'finance'].map(
+  ['cost', 'sign', 'end_consult', 'end_done', 'reopen', 'delete', 'delete_signed', 'crew', 'view_all', 'edit_all', 'members', 'settings', 'stats', 'finance', 'download'].map(
     (k) => [k, true],
   ),
 )
