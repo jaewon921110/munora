@@ -4,6 +4,7 @@ import { RouterView, useRoute, useRouter } from 'vue-router'
 import TabBar from './components/TabBar.vue'
 import { isNavigatorOffline, isNetworkError, offline, reportNetwork, within } from './lib/connection'
 import { supabase } from './lib/supabase'
+import { UI } from './messages'
 import { useDrafts } from './stores/drafts'
 import { useQuoteEditor } from './stores/quoteEditor'
 import { useSession } from './stores/session'
@@ -68,6 +69,14 @@ onUnmounted(() => {
 
 <template>
   <div :class="{ 'with-tabs': tabs }">
+    <!-- 첫 화면이 정해지기 전(끊긴 채 켜면 몇 초 걸린다)에는 빈 화면 대신 알린다 -->
+    <p
+      v-if="route.matched.length === 0"
+      role="status"
+      class="booting"
+    >
+      {{ UI.common.loading }}
+    </p>
     <RouterView />
   </div>
   <TabBar v-if="tabs" />
@@ -147,6 +156,13 @@ body {
   align-items: center;
   justify-content: center;
   gap: 20px;
+}
+
+.booting {
+  margin: 0;
+  padding: 40vh 16px;
+  text-align: center;
+  color: var(--mut);
 }
 
 .logo {

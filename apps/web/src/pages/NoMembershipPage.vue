@@ -2,9 +2,11 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { UI, errorText } from '../messages'
+import { useQuoteEditor } from '../stores/quoteEditor'
 import { useSession } from '../stores/session'
 
 const session = useSession()
+const editor = useQuoteEditor()
 const router = useRouter()
 const busy = ref(false)
 const error = ref('')
@@ -28,7 +30,7 @@ async function logout() {
   busy.value = true
   error.value = ''
   try {
-    await session.signOut()
+    await editor.signOutSafely()
   } catch (e) {
     error.value = errorText(e)
   } finally {
@@ -47,7 +49,7 @@ async function logout() {
     >
     <section class="card">
       <h1 tabindex="-1">
-        {{ UI.noMembership.heading }}
+        {{ session.loadError ? UI.noMembership.loadFailed : UI.noMembership.heading }}
       </h1>
       <template v-if="session.loadError">
         <p

@@ -2,9 +2,10 @@
 // 사용: pnpm backup <폴더> [--local] [--workdir <supabase 프로젝트 폴더>]
 // 기본 대상은 `supabase link`한 원격 프로젝트다. 결과에는 고객 개인정보가 들어 있다.
 import { execSync } from 'node:child_process'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
+import { missingPhotos } from './backup-check.ts'
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -41,4 +42,8 @@ if (!/COPY "?auth"?\."?users"? [^\n]*\n(?!\\\.)/.test(readFileSync(data, 'utf8')
 const photos = relative(root, join(out, 'consult-photos')).replaceAll(sep, '/')
 if (isAbsolute(photos)) throw new Error('사진 백업은 저장소와 같은 드라이브의 폴더를 지정하세요.')
 supabase(`storage cp -r ss:///consult-photos "${photos}" ${where} --experimental`)
+const missing = missingPhotos(readFileSync(data, 'utf8'), (path) => existsSync(join(out, 'consult-photos', path)))
+if (missing.length > 0) {
+  throw new Error(`사진 ${missing.length}개가 빠졌습니다(예: ${missing[0]}). 백업 중에 사진이 지워졌을 수 있으니 다시 백업하세요.`)
+}
 console.log(`백업 완료: ${out}`)

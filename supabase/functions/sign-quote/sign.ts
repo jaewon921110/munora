@@ -1,4 +1,6 @@
 import {
+  docDigest,
+  SNAPSHOT_MAX_BYTES,
   PricingError,
   parseQuoteInput,
   parsePriceList,
@@ -37,6 +39,7 @@ export interface CommitArgs {
   snapshot: unknown
   costs: SignatureCosts
   costsAt: string
+  signedAt: string
   docHtml: string
   supplier: Supplier
 }
@@ -86,6 +89,8 @@ const STATUS: Record<SignErrorCode, number> = {
   amount_mismatch: 409,
   expired: 409,
   method_not_allowed: 405,
+  too_large: 413,
+  date_mismatch: 409,
   internal: 500,
 }
 
@@ -157,13 +162,13 @@ function priceOf(quote: QuoteRow, priceDoc: unknown, costRow: (number | null)[] 
 function buildDoc(args: {
   quoteNo: string
   date: string
-  time: string
   supplier: Supplier
   customer: ConsultRow
   input: QuoteInput
   result: QuoteResult
   vatDisplay: 'exclusive' | 'inclusive'
-  signature?: { signerName: string; signaturePng: string }
+  // signedAt은 서버가 서명을 받은 때다. 견적 날짜(date)는 고객이 본 것이라 하루 다를 수 있다.
+  signature?: { signerName: string; signaturePng: string; signedAt: string }
 }): string {
   return guard(() => renderQuoteDoc({
     quoteNo: args.quoteNo,
@@ -175,7 +180,7 @@ function buildDoc(args: {
     vatDisplay: args.vatDisplay,
     signature: args.signature === undefined
       ? undefined
-      : { signerName: args.signature.signerName, signedAt: `${args.date} ${args.time}`, imagePng: args.signature.signaturePng },
+      : { signerName: args.signature.signerName, signedAt: args.signature.signedAt, imagePng: args.signature.signaturePng },
   }))
 }
 
@@ -234,6 +239,13 @@ async function viaDb<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+// DB 상한(스냅샷 1MiB, 승인 문서 768,000바이트, 서명 문서 1MiB)을 넘으면 원인을 알리고 저장하지 않는다.
+// jsonb 텍스트는 JSON.stringify보다 조금 길어 스냅샷에는 여유를 둔다.
+function assertFits(html: string, maxHtml: number, snapshot: unknown): void {
+  const bytes = (s: string) => new TextEncoder().encode(s).length
+  if (bytes(html) > maxHtml || bytes(JSON.stringify(snapshot)) > SNAPSHOT_MAX_BYTES) throw new SignError('too_large')
+}
+
 // 현장 서명 본체. 순서가 곧 오류 우선순위다. 실패는 SignError로 던진다.
 async function run(req: Request, deps: SignDeps, raw: string): Promise<Response> {
   const token = bearer(req)
@@ -246,18 +258,23 @@ async function run(req: Request, deps: SignDeps, raw: string): Promise<Response>
   if (!(await hasInk(body.signaturePng))) throw new SignError('invalid_input')
 
   const p = await prepareQuote(deps, token, body)
-  const stamp = kstStamp(deps.now())
-  const docHtml = buildDoc({
+  const now = deps.now()
+  const stamp = kstStamp(now)
+  // 견적 날짜는 고객이 본 것을 찍는다. 자정을 넘기거나 기기 시계가 조금 달라도 되지만, 하루보다 어긋나면 받지 않는다.
+  if (!(Math.abs(Date.parse(body.quoteDate) - Date.parse(stamp.date)) <= 86_400_000)) throw new SignError('date_mismatch')
+  const doc = {
     quoteNo: p.quote.quoteNo,
-    date: stamp.date,
-    time: stamp.time,
+    date: body.quoteDate,
     supplier: p.supplier,
     customer: p.consult,
     input: p.priced.input,
     result: p.priced.result,
     vatDisplay: p.priced.vatDisplay,
-    signature: { signerName: body.signerName, signaturePng: body.signaturePng },
-  })
+  }
+  // 고객이 본 미리보기와 지금 만든 문서가 한 글자라도 다르면 새 내용을 보여 주고 다시 서명받는다.
+  if ((await docDigest(buildDoc(doc))) !== body.docHash) throw new SignError('conflict')
+  const docHtml = buildDoc({ ...doc, signature: { signerName: body.signerName, signaturePng: body.signaturePng, signedAt: `${stamp.date} ${stamp.time}` } })
+  assertFits(docHtml, 1_048_576, p.snapshot)
 
   const signatureId = await viaDb(() => deps.commit({
     userId,
@@ -268,6 +285,7 @@ async function run(req: Request, deps: SignDeps, raw: string): Promise<Response>
     snapshot: p.snapshot,
     costs: p.costs,
     costsAt: p.costsAt,
+    signedAt: now.toISOString(),
     docHtml,
     supplier: p.supplier,
   }))
@@ -287,13 +305,13 @@ async function runCreate(req: Request, deps: SignDeps, envelope: Record<string, 
   const docHtml = buildDoc({
     quoteNo: p.quote.quoteNo,
     date: stamp.date,
-    time: stamp.time,
     supplier: p.supplier,
     customer: p.consult,
     input: p.priced.input,
     result: p.priced.result,
     vatDisplay: p.priced.vatDisplay,
   })
+  assertFits(docHtml, 768_000, p.snapshot)
 
   const created = await viaDb(() => deps.approvalCreate({
     userId,

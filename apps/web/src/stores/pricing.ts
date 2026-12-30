@@ -273,11 +273,22 @@ export const usePricing = defineStore('pricing', () => {
     return lists[kind] as Ref<Sortable[]>
   }
 
+  // 서버는 한 번에 1,000행까지만 준다. 바뀌지 않는 키(id, 연결 표는 두 키) 다음부터 이어 읽어,
+  // 읽는 사이 앞에서 지우거나 더하거나 순서를 바꿔도 행이 빠지거나 겹치지 않는다. 표시 순서는 다 읽고 맞춘다.
   async function selectRows<T>(table: string, cols: string, sorted: boolean): Promise<T[]> {
-    const res = sorted
-      ? await supabase.from(table).select(cols).order('sort_order').order('id')
-      : await supabase.from(table).select(cols)
-    return (unwrap(res) ?? []) as T[]
+    const [a, b] = sorted ? ['id'] : cols.split(', ')
+    const rows: Record<string, string>[] = []
+    for (;;) {
+      let q = supabase.from(table).select(cols).order(a)
+      if (b !== undefined) q = q.order(b)
+      const last = rows.at(-1)
+      if (last) q = b === undefined ? q.gt(a, last[a]) : q.or(`${a}.gt.${last[a]},and(${a}.eq.${last[a]},${b}.gt.${last[b]})`)
+      const page = (unwrap(await q) ?? []) as unknown as Record<string, string>[]
+      if (page.length === 0) break
+      rows.push(...page)
+    }
+    if (sorted) (rows as unknown as Sortable[]).sort((x, y) => x.sort_order - y.sort_order || (x.id < y.id ? -1 : 1))
+    return rows as unknown as T[]
   }
 
   // 업체 행 하나를 읽는다. tenantId를 주면 그 업체로 거른다(없으면 RLS에 맡긴다).
@@ -386,12 +397,56 @@ export const usePricing = defineStore('pricing', () => {
 
   function update(kind: CatalogKind, id: string, patch: Record<string, unknown>): Promise<boolean> {
     const mine = epoch
+    // 옵션 금액은 입력할 때 본 단위(비율인지)가 그대로일 때만 저장한다. 부른 순간에 잡는다.
+    let percent: boolean | null = null
+    if (kind === 'options' && ('price' in patch || 'cost' in patch)) {
+      const groupId = (listOf('options').value as OptionRow[]).find((o) => o.id === id)?.group_id
+      const unit = (listOf('option_groups').value as GroupRow[]).find((g) => g.id === groupId)?.unit
+      if (unit !== undefined) percent = unit === 'percent'
+    }
     return queued(`${kind}:${id}`, async () => {
-      const { error } = await supabase.from(kind).update(patch).eq('id', id)
+      let write = supabase.from(kind).update(patch).eq('id', id)
+      if (percent !== null) write = write.eq('option_is_percent', percent)
+      const { data, error } = await write.select('id')
       if (error) throw error
+      // 0행이면 저장된 것이 없다(다른 곳에서 지웠거나 단위를 바꿨거나 권한을 잃었다). data가 없으면 응답 모양을 알 수 없으니 넘긴다.
+      if (Array.isArray(data) && data.length === 0) {
+        if (percent !== null) {
+          await readAll(mine)
+          if (listOf(kind).value.some((r) => r.id === id)) throw Object.assign(new Error('conflict'), { code: 'P0001' })
+        }
+        throw Object.assign(new Error('not_found'), { code: 'not_found' })
+      }
       if (mine === epoch) {
         const row = listOf(kind).value.find((r) => r.id === id)
         if (row) Object.assign(row, patch)
+      }
+      return true
+    })
+  }
+
+  // 단위 변경. 비율 경계를 넘으면 옵션 금액 초기화까지 서버가 한 번에 한다(하나만 적용되지 않는다).
+  // 화면이 본 단위를 같이 보내, 다른 곳에서 먼저 바꿨으면 거절하고 다시 읽는다.
+  function switchGroupUnit(id: string, unit: string, qtyBasis: string | null): Promise<boolean> {
+    const mine = epoch
+    // 확인 창이 본 단위와 금액을 부른 순간에 잡는다. 화면은 idle() 뒤에 묻고 곧바로 부른다.
+    const from = (listOf('option_groups').value.find((r) => r.id === id) as GroupRow | undefined)?.unit
+    const seen = (listOf('options').value as OptionRow[])
+      .filter((o) => o.group_id === id)
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((o) => [o.id, o.price, o.cost])
+    return queued(`option_groups:${id}`, async () => {
+      const { error } = await supabase.rpc('option_group_set_unit', { p_group: id, p_from: from, p_unit: unit, p_qty_basis: qtyBasis, p_seen: seen })
+      if (error) {
+        if (error.message === 'conflict') await readAll(mine)
+        throw error
+      }
+      if (mine === epoch) {
+        if ((from === 'percent') !== (unit === 'percent')) {
+          for (const o of listOf('options').value) if ((o as OptionRow).group_id === id) Object.assign(o, { price: 0, cost: null })
+        }
+        const g = listOf('option_groups').value.find((r) => r.id === id)
+        if (g) Object.assign(g, { unit, qty_basis: qtyBasis })
       }
       return true
     })
@@ -516,8 +571,9 @@ export const usePricing = defineStore('pricing', () => {
       try {
         for (const r of changes) {
           const sort_order = values.get(r.id) ?? 0
-          const { error } = await supabase.from(kind).update({ sort_order }).eq('id', r.id)
+          const { data, error } = await supabase.from(kind).update({ sort_order }).eq('id', r.id).select('id')
           if (error) throw error
+          if ((data ?? []).length === 0) throw Object.assign(new Error('not_found'), { code: 'not_found' })
           r.sort_order = sort_order
         }
       } catch (e) {
@@ -562,8 +618,9 @@ export const usePricing = defineStore('pricing', () => {
           settings.value = { ...DEFAULT_SETTINGS, ...patch }
         }
       } else {
-        const { error } = await supabase.from('pricing_settings').update(patch).eq('tenant_id', tenantId)
+        const { data, error } = await supabase.from('pricing_settings').update(patch).eq('tenant_id', tenantId).select('tenant_id')
         if (error) throw error
+        if ((data ?? []).length === 0) throw Object.assign(new Error('not_found'), { code: 'not_found' })
         if (mine === epoch && settings.value !== null) settings.value = { ...settings.value, ...patch }
       }
       return true
@@ -654,6 +711,7 @@ export const usePricing = defineStore('pricing', () => {
     setDisabled,
     move,
     saveSettings,
+    switchGroupUnit,
     publish,
     idle,
   }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { When } from '@munora/pricing'
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
+import { useMedia } from '../../lib/useMedia'
 import { UI } from '../../messages'
 import { usePricing, type AutoItemRow, type PromoRow } from '../../stores/pricing'
 import CondEditor from './CondEditor.vue'
@@ -42,20 +43,7 @@ const HEAD: Record<Col, string> = {
   delete: UI.pricing.colDelete,
 }
 
-const NARROW = '(max-width: 639px)'
-const narrow = ref(false)
-let media: MediaQueryList | null = null
-function onMedia(e: MediaQueryListEvent): void {
-  narrow.value = e.matches
-}
-onMounted(() => {
-  media = window.matchMedia(NARROW)
-  narrow.value = media.matches
-  media.addEventListener('change', onMedia)
-})
-onUnmounted(() => {
-  media?.removeEventListener('change', onMedia)
-})
+const narrow = useMedia('(max-width: 639px)')
 
 const visibleCols = computed<Col[]>(() => (narrow.value ? [MONEY] : COLS))
 const colCount = computed(() => (narrow.value ? 2 : COLS.length + 1))
@@ -144,7 +132,7 @@ function addDefaults(): Record<string, unknown> {
         price: 0,
         unit: 'fixed',
         // 빈 조건은 항상 적용과 같아 모든 견적에 붙으므로 현장 표시 줄 하나로 시작한다
-        when: { match: 'all', conds: [{ type: 'context_flag', flag: '새 표시' }] },
+        when: { match: 'all', conds: [{ type: 'context_flag', flag: UI.pricing.newFlagName }] },
       }
 }
 

@@ -13,6 +13,22 @@ describe('fitWithin', () => {
 })
 
 describe('prepareImage', () => {
+  it('파일 자체를 못 읽으면 형식 문제로 보지 않는다(다시 시도할 수 있게)', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('decode')))
+    const file = new Blob(['x'])
+    const unreadable = new Error('NotReadableError')
+    file.slice = () => ({ arrayBuffer: () => Promise.reject(unreadable) }) as unknown as Blob
+    await expect(prepareImage(file)).rejects.toBe(unreadable)
+  })
+  it('디코드가 한 번만 실패하면 다시 풀어 올린다', async () => {
+    const decode = vi.fn().mockRejectedValueOnce(new Error('decode')).mockResolvedValue({ width: 10, height: 10, close: vi.fn() })
+    vi.stubGlobal('createImageBitmap', decode)
+    vi.stubGlobal('OffscreenCanvas', class {
+      getContext = () => ({ fillRect: vi.fn(), drawImage: vi.fn() })
+      convertToBlob = () => Promise.resolve(new Blob())
+    })
+    await expect(prepareImage(new Blob(['x']))).resolves.toMatchObject({ width: 10, height: 10 })
+  })
   it('읽을 수 없는 파일은 UnsupportedImageError', async () => {
     vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('decode')))
     await expect(prepareImage(new Blob(['x']))).rejects.toBeInstanceOf(UnsupportedImageError)

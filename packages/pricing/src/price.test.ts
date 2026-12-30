@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PricingError, price, type Context, type PriceList, type Selection } from './index.ts'
+import { customLines, fillPercent, type LineItem } from './price.ts'
 
 function doc(): PriceList {
   return {
@@ -215,5 +216,21 @@ describe('price: 최종 리뷰 수정', () => {
     const d = doc()
     d.products[0].groupIds = ['color', 'color']
     expect(codeOf(() => price(d, sel(), ctx()))).toBe('invalid_doc')
+  })
+})
+
+describe('추정 원가 반올림', () => {
+  it('정확히 0.5원이 되는 비율 항목의 추정 원가는 올린다(250 × 68% × 95% = 161.5)', () => {
+    const line: LineItem = { kind: 'option', refId: 'x', name: 'x', quantity: 1, amount: 0, cost: 0, costEstimated: true }
+    const rule = { price: 68 } as Parameters<typeof fillPercent>[1][number]['rule']
+    fillPercent([{ ...line, refId: 'base', amount: 250 }, line], [{ line, rule }], 95)
+    expect(line).toMatchObject({ amount: 170, cost: 162 })
+  })
+})
+
+describe('큰 금액의 추정 원가', () => {
+  it('중간 곱이 2^53을 넘어도 1원이 틀리지 않는다', () => {
+    const [line] = customLines([{ name: 'x', qty: 999, price: 999_999_998_428 }], 95)
+    expect(line.cost).toBe(949_049_998_508_093)
   })
 })

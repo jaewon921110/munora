@@ -178,3 +178,40 @@ test('문 합성: 문을 올리고 옮겨 저장하면 다시 열어도 위치�
   // 확인 창은 한 번도 뜨지 않아야 한다
   expect(dialogs).toEqual([])
 })
+
+test('가격 설정: 입력하는 사이 옵션 그룹이 비율로 바뀌면 치던 원 금액은 버린다', async ({ page }) => {
+  const owner = await prepareOwner()
+  await signIn(page, owner)
+  await page.goto('/settings/pricing')
+  await page.getByRole('tab', { name: '옵션', exact: true }).click()
+  await page.getByRole('button', { name: '옵션 추가', exact: true }).click()
+  type Row = { id: string; group_id: string; name: string; price: number; cost: number | null }
+  const rows = async () => (await owner.get('/rest/v1/options?select=id,group_id,name,price,cost&order=id')) as Row[]
+  await expect.poll(async () => (await rows()).length).toBe(2)
+  const added = (await rows()).find((o) => o.price === 0) as Row
+
+  // 앞선 저장이 서버에 닿기 전에 다른 칸에 원 금액을 치고, 그 사이 다른 화면이 단위를 비율로 바꾼다
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/rest\/v1\/options\?/, async (route) => {
+    if (route.request().method() === 'PATCH') await held
+    await route.continue()
+  })
+  const first = page.getByLabel(`${OPTION} 판매가`, { exact: true })
+  await first.fill('40000')
+  await first.press('Tab')
+  const second = page.getByLabel(`${added.name} 판매가`, { exact: true })
+  await second.fill('50')
+  await owner.rpc('option_group_set_unit', {
+    p_group: added.group_id, p_from: 'fixed', p_unit: 'percent', p_qty_basis: null,
+    p_seen: (await rows()).map((o) => [o.id, o.price, o.cost]),
+  })
+  release()
+
+  await expect(first).toHaveValue('0')
+  await expect(second).toHaveValue('0')
+  await second.blur()
+  await second.fill('7')
+  await second.press('Tab')
+  await expect.poll(async () => (await rows()).find((o) => o.id === added.id)?.price).toBe(7)
+})

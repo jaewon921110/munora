@@ -86,6 +86,17 @@ function builder(table: string, op: string, args: unknown[]) {
     },
     order: (col: string) => {
       h.order(col)
+      args.push({ order: col })
+      return c
+    },
+    gt: (col: string, val: unknown) => {
+      args.push({ after: [[col, val]] })
+      return c
+    },
+    or: (expr: string) => {
+      // 'a.gt.X,and(a.eq.X,b.gt.Y)'
+      const m = /^(\w+)\.gt\.([^,]+),and\(\w+\.eq\.[^,]+,(\w+)\.gt\.([^)]+)\)$/.exec(expr)
+      args.push({ after: m ? [[m[1], m[2]], [m[3], m[4]]] : [] })
       return c
     },
     select: () => c,
@@ -128,10 +139,23 @@ beforeEach(() => {
   h.exec.mockImplementation(async (table: string, op: string, args: unknown[], mode: string) => {
     if (table === 'memberships') return { data: h.membershipRow, error: null }
     if (op === 'select') {
-      const rows = h.tables[table] ?? []
+      // 서버처럼 주어진 키로 줄 세워 키 다음부터, 한 번에 1,000행까지만 준다(max_rows)
+      const parts = args as { order?: string; after?: [string, unknown][] }[]
+      const keys = parts.flatMap((x) => (x?.order ? [x.order] : []))
+      const after = parts.find((x) => x?.after)?.after ?? []
+      const compare = (row: Record<string, unknown>, key: [string, unknown][]) => {
+        for (const [col, val] of key) if (row[col] !== val) return String(row[col]) < String(val) ? -1 : 1
+        return 0
+      }
+      const rows = [...(h.tables[table] ?? [])]
+        .sort((x, y) => compare(x, keys.map((k) => [k, y[k]] as [string, unknown])))
+        .filter((row) => after.length === 0 || compare(row, after) > 0)
+        .slice(0, 1000)
       return { data: mode === 'maybeSingle' ? (rows[0] ?? null) : rows, error: null }
     }
     if (op === 'insert' && mode === 'single') return { data: { id: 'new1', ...(args[0] as object) }, error: null }
+    // 갱신은 바뀐 행을 돌려준다(0행이면 저장되지 않은 것이다)
+    if (op === 'update') return { data: [{ id: 'x' }], error: null }
     return { data: null, error: null }
   })
   h.rpc.mockImplementation(async (name: string) => {
@@ -155,6 +179,16 @@ describe('usePricing', () => {
     expect(h.eq).toHaveBeenCalledWith('id', 'p1')
     expect(store.products[0].price).toBe(1_300_000)
     expect(store.status['products:p1']).toBe('saved')
+  })
+
+  it('다른 곳에서 지운 행을 고치면(0행) 저장 실패로 알린다', async () => {
+    const store = await setup({ products: [P1] })
+    h.exec.mockResolvedValueOnce({ data: [], error: null })
+
+    await expect(store.update('products', 'p1', { price: 1 })).resolves.toBe(false)
+
+    expect(store.products[0].price).toBe(1_000_000)
+    expect(store.status['products:p1']).toBe('error')
   })
 
   it('쓰기 뒤 변경 수를 서버에서 다시 읽는다', async () => {
@@ -361,8 +395,8 @@ describe('usePricing', () => {
     expect(store.pending).toBe(4)
     expect(store.published).toEqual(doc)
     expect(store.products).toHaveLength(1)
-    // 표 여섯 개는 sort_order, id 순으로 읽는다
-    expect(h.order.mock.calls.slice(0, 2)).toEqual([['sort_order'], ['id']])
+    // 표는 바뀌지 않는 id 순으로 이어 읽는다
+    expect(h.order.mock.calls[0]).toEqual(['id'])
   })
 
   it('적용 번호는 불러올 때와 적용 뒤에 현재 seq로 맞춘다', async () => {
@@ -553,5 +587,124 @@ describe('usePricing', () => {
     await expect(store.move('options', 'o2', -1)).resolves.toBe(false)
 
     expect(store.status['options:o2']).toBe('error')
+  })
+})
+
+describe('목록과 단위', () => {
+  it('옵션이 1,000개를 넘어도 모두 읽는다', async () => {
+    const options = Array.from({ length: 1500 }, (_, i) => ({ ...O2, id: `o${i}`, sort_order: i }))
+    const store = await setup({ option_groups: [G1], options })
+
+    expect(store.options).toHaveLength(1500)
+  })
+
+  it('읽는 사이 앞의 옵션이 지워져도 뒤의 옵션이 빠지지 않는다', async () => {
+    const serve = h.exec.getMockImplementation() as (...a: unknown[]) => Promise<unknown>
+    let removed = false
+    h.exec.mockImplementation(async (table: string, op: string, args: unknown[], mode: string) => {
+      const res = await serve(table, op, args, mode)
+      if (table === 'options' && !removed) {
+        removed = true
+        h.tables.options = h.tables.options.slice(1)
+      }
+      return res
+    })
+    const options = Array.from({ length: 1500 }, (_, i) => ({ ...O2, id: `o${String(i).padStart(4, '0')}`, sort_order: i }))
+    const store = await setup({ option_groups: [G1], options })
+
+    expect(new Set(store.options.map((o) => o.id)).size).toBe(1500)
+  })
+
+  it('키로 이어 읽고 sort_order, id 순으로 보여 준다', async () => {
+    const products = [{ ...P1, id: 'b', sort_order: 1 }, { ...P1, id: 'c', sort_order: 0 }, { ...P1, id: 'a', sort_order: 1 }]
+    const store = await setup({ products })
+
+    expect(store.products.map((p) => p.id)).toEqual(['c', 'a', 'b'])
+  })
+
+  it('판매가·원가 저장은 화면이 본 단위(비율인지)를 조건으로 건다', async () => {
+    const store = await setup({ option_groups: [G1], options: [{ ...O2 }] })
+
+    await store.update('options', 'o2', { price: 50 })
+
+    expect(h.eq).toHaveBeenCalledWith('option_is_percent', false)
+  })
+
+  it('그 사이 단위가 바뀌어 저장되지 않으면 충돌로 알리고 다시 읽는다', async () => {
+    const store = await setup({ option_groups: [G1], options: [{ ...O2 }] })
+    h.from.mockClear()
+    h.exec.mockResolvedValueOnce({ data: [], error: null })
+
+    await expect(store.update('options', 'o2', { price: 50 })).resolves.toBe(false)
+
+    expect(h.from).toHaveBeenCalledWith('option_groups')
+    expect(store.options[0].price).toBe(10_000)
+  })
+})
+
+describe('비율 경계를 넘는 단위 전환', () => {
+  it('서버 함수 한 번으로 바꾸고, 성공하면 옵션 금액을 0·비움으로 맞춘다', async () => {
+    const store = await setup({ option_groups: [G1], options: [O2] })
+
+    await expect(store.switchGroupUnit('g1', 'percent', null)).resolves.toBe(true)
+
+    expect(h.rpc).toHaveBeenCalledWith('option_group_set_unit', { p_group: 'g1', p_from: 'fixed', p_unit: 'percent', p_qty_basis: null, p_seen: [['o2', 10_000, null]] })
+    expect(h.update).not.toHaveBeenCalled()
+    expect(store.groups[0].unit).toBe('percent')
+    expect(store.options[0]).toMatchObject({ price: 0, cost: null })
+  })
+
+  it('읽은 뒤 옵션이 늘어 거절되면 다시 읽어, 다음 시도는 그 옵션까지 보낸다', async () => {
+    const store = await setup({ option_groups: [G1], options: [{ ...O2 }] })
+    h.tables.options = [{ ...O1 }, { ...O2 }]
+    h.rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'conflict' } })
+
+    await expect(store.switchGroupUnit('g1', 'percent', null)).resolves.toBe(false)
+    expect(store.options.map((o) => o.id)).toEqual(['o1', 'o2'])
+
+    await expect(store.switchGroupUnit('g1', 'percent', null)).resolves.toBe(true)
+    const sent = h.rpc.mock.calls.filter((c) => c[0] === 'option_group_set_unit').at(-1)?.[1]
+    expect(sent).toMatchObject({ p_seen: [['o1', 0, null], ['o2', 10_000, null]] })
+  })
+
+  it('부른 때 화면에 있던 단위와 금액을 보낸다(대기하는 사이 다시 읽혀도 그대로)', async () => {
+    const store = await setup({ option_groups: [G1], options: [{ ...O2 }] })
+
+    const switching = store.switchGroupUnit('g1', 'percent', null)
+    // 앞선 쓰기의 충돌 처리가 표를 다시 읽어 금액이 바뀐 상황
+    store.options[0].price = 20_000
+    await switching
+
+    expect(h.rpc).toHaveBeenCalledWith('option_group_set_unit', expect.objectContaining({ p_seen: [['o2', 10_000, null]] }))
+  })
+
+  it('비율 경계를 넘지 않으면 옵션 금액을 그대로 둔다', async () => {
+    const store = await setup({ option_groups: [G1], options: [O2] })
+
+    await expect(store.switchGroupUnit('g1', 'per_length', null)).resolves.toBe(true)
+
+    expect(store.groups[0].unit).toBe('per_length')
+    expect(store.options[0].price).toBe(10_000)
+  })
+
+  it('다른 곳에서 먼저 바꿨으면 실패를 알리고 다시 읽는다', async () => {
+    const store = await setup({ option_groups: [G1], options: [O2] })
+    h.rpcResult.option_group_set_unit = { data: null, error: { code: 'P0001', message: 'conflict' } }
+    h.from.mockClear()
+
+    await expect(store.switchGroupUnit('g1', 'percent', null)).resolves.toBe(false)
+
+    expect(h.from).toHaveBeenCalledWith('option_groups')
+    expect(store.status['option_groups:g1']).toBe('error')
+  })
+
+  it('실패하면 옵션 금액과 단위를 그대로 둔다', async () => {
+    const store = await setup({ option_groups: [G1], options: [O2] })
+    h.rpcResult.option_group_set_unit = { data: null, error: { code: '42501' } }
+
+    await expect(store.switchGroupUnit('g1', 'percent', null)).resolves.toBe(false)
+
+    expect(store.groups[0].unit).toBe('fixed')
+    expect(store.options[0].price).toBe(10_000)
   })
 })

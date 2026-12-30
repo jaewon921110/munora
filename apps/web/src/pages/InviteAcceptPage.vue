@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { UI, errorText } from '../messages'
+import { useQuoteEditor } from '../stores/quoteEditor'
 import { useSession } from '../stores/session'
 import LegalLinks from '../components/LegalLinks.vue'
 
@@ -10,6 +11,7 @@ type Mode = 'signup' | 'signin'
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
+const editor = useQuoteEditor()
 
 // 토큰은 라우트 파라미터에서만 읽는다. 로그·제목·문구에 넣지 않는다.
 const token = computed(() => String(route.params.token))
@@ -87,7 +89,7 @@ async function useOtherAccount() {
   busy.value = true
   error.value = ''
   try {
-    await session.signOut()
+    await editor.signOutSafely()
   } catch (e) {
     error.value = errorText(e)
   } finally {

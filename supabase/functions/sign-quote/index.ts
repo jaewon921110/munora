@@ -156,6 +156,7 @@ async function commit(args: Parameters<SignDeps['commit']>[0]): Promise<string> 
     p_snapshot: args.snapshot,
     p_costs: args.costs,
     p_costs_at: args.costsAt,
+    p_signed_at: args.signedAt,
     p_doc_html: args.docHtml,
     p_supplier: args.supplier,
   })

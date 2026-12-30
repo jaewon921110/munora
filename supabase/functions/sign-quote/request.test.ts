@@ -27,6 +27,8 @@ function valid(over: Record<string, unknown> = {}): Record<string, unknown> {
     signerName: '홍길동',
     signaturePng: sig(OK_TOTAL),
     agreed: true,
+    docHash: 'a'.repeat(64),
+    quoteDate: '2027-01-01',
     ...over,
   }
 }
@@ -58,7 +60,19 @@ describe('parseSignRequest', () => {
       total: 1234,
       signerName: '홍길동',
       signaturePng: sig(OK_TOTAL),
+      docHash: 'a'.repeat(64),
+      quoteDate: '2027-01-01',
     })
+  })
+
+  it('문서 지문이 없거나 형식이 다르면 invalid_input', () => {
+    expect(codeOf(body({ docHash: undefined }))).toBe('invalid_input')
+    expect(codeOf(body({ docHash: 'xyz' }))).toBe('invalid_input')
+  })
+
+  it('달력에 없는 견적 날짜는 invalid_input', () => {
+    expect(codeOf(body({ quoteDate: '2026-02-29' }))).toBe('invalid_input')
+    expect(codeOf(body({ quoteDate: '2028-02-29' }))).toBeNull()
   })
 
   it('정상 본문에서 실패 상황이 없으면 SignError를 던지지 않는다', () => {

@@ -38,6 +38,15 @@ watch(
   },
 )
 
+// 단위가 바뀌면 치던 값은 뜻이 달라지므로 버리고 새 단위의 저장값을 보인다.
+watch(
+  () => props.unit,
+  () => {
+    invalid.value = false
+    text.value = show(props.modelValue)
+  },
+)
+
 const message = computed(() => (props.unit === 'won' ? UI.pricing.moneyInvalidWon : UI.pricing.moneyInvalidPct))
 
 const describedby = computed(() => {

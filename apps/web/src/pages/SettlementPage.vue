@@ -355,8 +355,8 @@ async function download(): Promise<void> {
             <label for="close-note">{{ t.note }}</label>
             <input
               id="close-note"
-              name="note"
               v-model="note"
+              name="note"
               maxlength="200"
               autocomplete="off"
             >

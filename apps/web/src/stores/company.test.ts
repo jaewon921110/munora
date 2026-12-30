@@ -15,7 +15,18 @@ vi.mock('../lib/supabase', () => ({
     from: () => ({
       select: () => ({ maybeSingle: () => h.read() }),
       insert: (values: unknown) => h.insert(values),
-      update: (values: unknown) => ({ eq: (col: string, val: unknown) => h.update(values, col, val) }),
+      // 첫 eq는 tenant_id, 뒤의 eq는 '읽은 값 그대로일 때만' 조건이다
+      update: (values: unknown) => {
+        const filters: [string, unknown][] = []
+        const query = {
+          eq: (col: string, val: unknown) => {
+            filters.push([col, val])
+            return query
+          },
+          select: () => h.update(values, filters[0][0], filters[0][1], Object.fromEntries(filters.slice(1))),
+        }
+        return query
+      },
     }),
   },
 }))
@@ -53,10 +64,23 @@ beforeEach(() => {
   setActivePinia(createPinia())
   h.read.mockResolvedValue({ data: null, error: null })
   h.insert.mockResolvedValue({ error: null })
-  h.update.mockResolvedValue({ error: null })
+  h.update.mockResolvedValue({ data: [{ tenant_id: 't1' }], error: null })
 })
 
 describe('useCompany', () => {
+  it('응답이 없으면 기다리기를 끝내고 오류를 알린다', async () => {
+    vi.useFakeTimers()
+    signIn()
+    const store = useCompany()
+    h.read.mockReturnValue(new Promise(() => undefined))
+    const loading = store.load()
+    await vi.advanceTimersByTimeAsync(8_000)
+    await loading
+    expect(store.busy).toBe(false)
+    expect(store.error).not.toBe('')
+    vi.useRealTimers()
+  })
+
   it('행이 없으면 insert한다(update는 부르지 않는다)', async () => {
     signIn()
     const store = useCompany()
@@ -78,8 +102,26 @@ describe('useCompany', () => {
 
     await expect(store.save()).resolves.toBe(true)
 
-    expect(h.update).toHaveBeenCalledWith({ ...FILLED, name: '새 상호' }, 'tenant_id', 't1')
+    expect(h.update).toHaveBeenCalledWith({ name: '새 상호' }, 'tenant_id', 't1', { name: '옛 상호' })
     expect(h.insert).not.toHaveBeenCalled()
+  })
+
+  it('그 사이 다른 곳에서 같은 칸을 고쳤으면 덮어쓰지 않고 알리고, 다시 저장하면 바꾼다', async () => {
+    h.read.mockResolvedValueOnce({ data: { ...FILLED }, error: null })
+    signIn()
+    const store = useCompany()
+    await store.load()
+    store.form.phone = '02-1111-1111'
+    h.update.mockResolvedValueOnce({ data: [], error: null })
+    h.read.mockResolvedValue({ data: { ...FILLED, phone: '02-2222-2222', footer: '남이 고침' }, error: null })
+
+    await expect(store.save()).resolves.toBe(false)
+    expect(store.form.phone).toBe('02-1111-1111')
+    expect(store.form.footer).toBe('남이 고침')
+    expect(store.error).toContain('다시 저장')
+
+    await expect(store.save()).resolves.toBe(true)
+    expect(h.update).toHaveBeenLastCalledWith({ phone: '02-1111-1111' }, 'tenant_id', 't1', { phone: '02-2222-2222' })
   })
 
   it('저장해서 행이 생기면 다음 저장은 update한다', async () => {
@@ -93,7 +135,7 @@ describe('useCompany', () => {
     await store.save()
 
     expect(h.insert).toHaveBeenCalledTimes(1)
-    expect(h.update).toHaveBeenCalledWith({ ...FILLED, phone: '02-0000-0000' }, 'tenant_id', 't1')
+    expect(h.update).toHaveBeenCalledWith({ phone: '02-0000-0000' }, 'tenant_id', 't1', { phone: FILLED.phone })
   })
 
   it('insert가 23505면 update로 이어서 저장한다', async () => {
@@ -105,7 +147,9 @@ describe('useCompany', () => {
 
     await expect(store.save()).resolves.toBe(true)
 
-    expect(h.update).toHaveBeenCalledWith(FILLED, 'tenant_id', 't1')
+    // 30일은 새 행의 기본값이라 바꾼 칸이 아니다
+    const changed = Object.fromEntries(Object.entries(FILLED).filter(([key]) => key !== 'approval_valid_days'))
+    expect(h.update).toHaveBeenCalledWith(changed, 'tenant_id', 't1', expect.any(Object))
     expect(store.error).toBe('')
   })
 
@@ -195,7 +239,7 @@ describe('useCompany', () => {
 
     await expect(store.save()).resolves.toBe(true)
 
-    expect(h.update).toHaveBeenCalledWith({ ...FILLED, approval_valid_days: 14 }, 'tenant_id', 't1')
+    expect(h.update).toHaveBeenCalledWith({ approval_valid_days: 14 }, 'tenant_id', 't1', expect.any(Object))
   })
 
   it('업체가 바뀌면 불러온 상태를 버리고 저장하지 않는다', async () => {
@@ -211,5 +255,19 @@ describe('useCompany', () => {
     await expect(store.save()).resolves.toBe(false)
 
     expect(h.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('useCompany 동시 편집', () => {
+  it('바꾼 칸만 보낸다(다른 곳에서 고친 칸을 옛 값으로 되돌리지 않는다)', async () => {
+    signIn()
+    h.read.mockResolvedValue({ data: FILLED, error: null })
+    const store = useCompany()
+    await store.load()
+    store.form.phone = '02-0000-0000'
+
+    await expect(store.save()).resolves.toBe(true)
+
+    expect(h.update).toHaveBeenCalledWith({ phone: '02-0000-0000' }, 'tenant_id', 't1', expect.any(Object))
   })
 })

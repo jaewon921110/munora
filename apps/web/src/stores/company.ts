@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { within } from '../lib/connection'
 import { supabase } from '../lib/supabase'
 import { messageFor, UI } from '../messages'
 import { useSession } from './session'
@@ -77,13 +78,14 @@ export const useCompany = defineStore('company', () => {
   )
 
   // 업체 행을 읽어 입력칸과 기준값에 채운다. 행이 없으면 빈 칸으로 둔다.
-  async function load(): Promise<void> {
+  async function load(keepShown = false): Promise<void> {
     const mine = epoch
     busy.value = true
-    loaded.value = false
+    if (!keepShown) loaded.value = false
     error.value = ''
     try {
-      const res = await supabase.from('tenant_profiles').select(COLS).maybeSingle()
+      // 응답이 없으면 끊긴 것으로 본다. 서명 화면이 이 읽기가 끝나기를 기다리며 잠긴다.
+      const res = await within(supabase.from('tenant_profiles').select(COLS).maybeSingle())
       if (res.error) throw res.error
       if (mine !== epoch) return
       const row = res.data as CompanyForm | null
@@ -99,9 +101,30 @@ export const useCompany = defineStore('company', () => {
     }
   }
 
-  async function writeRow(values: CompanyForm, tenantId: string): Promise<void> {
-    const { error: updateError } = await supabase.from('tenant_profiles').update(values).eq('tenant_id', tenantId)
-    if (updateError) throw updateError
+  // 바꾼 칸만 보낸다. 폼 전체를 보내면 다른 사람이 고친 칸을 옛 값으로 되돌린다.
+  // 바꾼 칸이 내가 읽은 값 그대로일 때만 쓴다. 그 사이 다른 곳에서 같은 칸을 고쳤으면 'changed'.
+  async function writeRow(values: CompanyForm, tenantId: string, mine: number): Promise<'written' | 'changed'> {
+    const keys = FIELD_KEYS.filter((k) => values[k] !== base.value[k])
+    if (keys.length === 0) return 'written'
+    let query = supabase.from('tenant_profiles').update(Object.fromEntries(keys.map((k) => [k, values[k]]))).eq('tenant_id', tenantId)
+    for (const k of keys) query = query.eq(k, base.value[k])
+    const res = await query.select('tenant_id')
+    if (res.error) throw res.error
+    if (((res.data ?? []) as unknown[]).length > 0) return 'written'
+    // 0행: 응답만 잃은 내 저장인지, 누가 고쳤는지, 권한·행이 없는지 다시 읽어 가른다
+    const read = await supabase.from('tenant_profiles').select(COLS).maybeSingle()
+    if (read.error) throw read.error
+    const row = read.data as CompanyForm | null
+    if (row !== null && keys.every((k) => row[k] === values[k])) return 'written'
+    if (row === null || keys.every((k) => row[k] === base.value[k])) throw Object.assign(new Error('not_found'), { code: 'not_found' })
+    // 기준값을 새로 읽은 값으로 바꾼다. 입력한 칸은 남기고 손대지 않은 칸만 새 값을 보인다.
+    if (mine === epoch) {
+      const next = { ...EMPTY, ...row }
+      form.value = { ...next, ...Object.fromEntries(keys.map((k) => [k, values[k]])) }
+      base.value = next
+      exists.value = true
+    }
+    return 'changed'
   }
 
   // 행이 없으면 insert하고, 다른 탭이 먼저 만들어 23505가 나면 같은 값으로 update한다(pricing의 saveSettings와 같다).
@@ -124,14 +147,19 @@ export const useCompany = defineStore('company', () => {
     busy.value = true
     error.value = ''
     try {
+      let written: 'written' | 'changed' = 'written'
       if (exists.value) {
-        await writeRow(values, tenantId)
+        written = await writeRow(values, tenantId, mine)
       } else {
         const { error: insertError } = await supabase.from('tenant_profiles').insert(values)
         if (insertError) {
           if (insertError.code !== '23505') throw insertError
-          await writeRow(values, tenantId)
+          written = await writeRow(values, tenantId, mine)
         }
+      }
+      if (written === 'changed') {
+        if (mine === epoch) error.value = UI.company.changed
+        return false
       }
       if (mine === epoch) {
         exists.value = true

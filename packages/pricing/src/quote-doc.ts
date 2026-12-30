@@ -6,6 +6,12 @@ import { groupDigits } from './format.ts'
 
 export interface Supplier { name: string; owner: string; bizNo: string; address: string; phone: string; footer: string }
 
+// 고객이 본 미리보기와 서버가 만든 문서가 같은지 비교하는 값: 서명 칸 없는 renderQuoteDoc 결과의 SHA-256(16진수).
+export async function docDigest(html: string): Promise<string> {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(html)))
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
 // result는 같은 input으로 만든 priceQuote(doc, input)이어야 한다. 문 수·문 이름이 어긋나면 invalid_input을 던진다.
 export interface DocSignature { signerName: string; signedAt: string; imagePng: string; online?: boolean }
 
@@ -36,10 +42,12 @@ const STYLE = [
   '.meta{color:#555;margin-bottom:4px}',
   'table{width:100%;border-collapse:collapse;margin-bottom:6px}',
   'th,td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:left}',
-  'th.num,td.num{text-align:right;white-space:nowrap}',
+  // 수량·금액 칸 너비를 고정해 문 표와 추가 항목 표의 칸을 맞춘다
+  'th.num,td.num{text-align:right;white-space:nowrap;width:3em}',
+  'th.num:last-child,td.num:last-child{width:7em}',
   'tr.sum td{font-weight:bold}',
   '.info{width:100%;border-collapse:collapse}',
-  '.info th{width:90px;color:#555;font-weight:normal;vertical-align:top}',
+  '.info th{width:7.5em;white-space:nowrap;color:#555;font-weight:normal;vertical-align:top}',
   '.head{font-size:16px;font-weight:bold;text-align:center;border:1px solid #111;padding:8px;margin:12px 0}',
   '.foot{margin-top:12px;color:#555}',
   '.sign{margin-top:16px}',

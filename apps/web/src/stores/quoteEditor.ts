@@ -7,10 +7,11 @@ import type { Draft, DraftData } from '../lib/draftBackend'
 import { changedDoors, emptyInput, fitDoor, quoteView, stripCost, toInput, type Costs } from '../lib/quote'
 import { QUOTE_COLS, type QuoteDbRow, type VersionRpc } from '../lib/quoteRows'
 import { supabase } from '../lib/supabase'
-import { ERROR_MESSAGES, messageFor } from '../messages'
+import { ERROR_MESSAGES, messageFor, UI } from '../messages'
 import { CONSULT_COLS, toConsult, type Consult, type ConsultRow } from './consults'
-import { useDrafts } from './drafts'
+import { useDrafts, type DraftMark } from './drafts'
 import { useOfflineCache, type QuoteSource } from './offlineCache'
+import { usePhotoUploads } from './photoUploads'
 import { useSession } from './session'
 
 export type SaveState = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict'
@@ -24,7 +25,6 @@ export interface QuoteHead {
   version: number
   priceListVersionId: string
 }
-
 
 // 편집 중인 견적 한 건. 다른 견적을 열면 새로 만들고, 이전 것은 대기열에 남은 저장만 끝낸다.
 // 저장 작업은 이 객체와 그 안의 id·version을 붙잡고 가므로, 견적을 바꿔도 다른 견적에 쓰지 않는다.
@@ -40,6 +40,8 @@ interface Rec {
   conflict: boolean
   // 이 기록이 기기에 초안을 남겼거나 초안에서 왔다. 그런 기록만 초안을 지운다(다른 탭의 초안을 지우지 않게).
   drafted: boolean
+  // 이 기록이 마지막으로 남긴(또는 이어받은) 초안의 번호
+  mark: DraftMark
   // 상담이 완료·종료돼 서버가 거부했다. 초안에 막힘으로 남긴다.
   locked?: boolean
 }
@@ -126,18 +128,14 @@ function notFound(): Error {
   return Object.assign(new Error('not_found'), { code: 'not_found' })
 }
 
-// 원가 행을 쓴다. 행이 없으면(갱신 0행) 새로 넣는다. upsert는 권한이 없어 쓰지 않는다.
-// 갱신과 넣기 사이에 alive()가 거짓이면(사용자·업체가 바뀌었으면) 넣지 않는다. 넣었으면 true.
-async function writeCosts(quoteId: string, custom: Costs, alive: () => boolean): Promise<boolean> {
+// 원가를 쓴다. 견적안 버전과 원가가 읽은 값 그대로일 때만 서버가 한 번에 쓴다. 아니면 'changed'.
+async function writeCosts(quoteId: string, version: number, expected: Costs, custom: Costs): Promise<'written' | 'changed'> {
   const res = await bounded((s) =>
-    supabase.from('quote_costs').update({ custom }).eq('quote_id', quoteId).select('quote_id').abortSignal(s),
+    supabase.rpc('quote_costs_save', { p_quote: quoteId, p_version: version, p_expected: expected, p_custom: custom }).abortSignal(s),
   )
+  if (res.error?.message === 'conflict') return 'changed'
   if (res.error) throw res.error
-  if (((res.data ?? []) as unknown[]).length > 0) return true
-  if (!alive()) return false
-  const ins = await bounded((s) => supabase.from('quote_costs').insert({ quote_id: quoteId, custom }).abortSignal(s))
-  if (ins.error) throw ins.error
-  return true
+  return 'written'
 }
 
 export const useQuoteEditor = defineStore('quoteEditor', () => {
@@ -311,7 +309,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     rec.drafted = true
     const mark = active === rec ? ++edits : 0
     if (active === rec) draftSafe.value = false
-    const res = await drafts.put(data)
+    const res = await drafts.put(data, rec.mark)
     if (res === 'stale') markConflict(rec)
     else if (res === 'ok' && active === rec && mark === edits) draftSafe.value = true
   }
@@ -325,7 +323,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
       edits += 1
       draftSafe.value = true
     }
-    void drafts.remove(userId, rec.head.id)
+    void drafts.removeIfUnchanged(userId, rec.head.id, rec.mark)
   }
 
   function remember(rec: SaveRec): void {
@@ -344,7 +342,8 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         const custom = JSON.stringify(snap.custom)
         setCosts(rec, fitCosts(rec.costs, snap.custom.length))
         const inputDirty = json !== rec.savedJson
-        const customDirty = custom !== rec.savedCustom
+        // 서버(jsonb)는 키 순서를 바꿔 돌려주므로 문자열이 아니라 내용으로 비교한다
+        const customDirty = canon(snap.custom) !== canon(JSON.parse(rec.savedCustom))
         // 직접 입력이 바뀌면 DB가 그 견적안의 원가 행을 지운다. 그래서 마지막 저장 원가를 전부 null로 본다.
         const base = customDirty ? nulls(snap.custom.length) : rec.savedCosts
         const costsNow = rec.costs.slice()
@@ -361,11 +360,14 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         if (active === rec) state.value = 'saving'
 
         if (inputDirty) {
+          // 읽은 원가. 있으면 서버가 저장하는 순간에도 그대로인지 확인한다
+          let seen: Costs | null = null
           // 직접 입력이 바뀐 저장은 DB가 원가 행을 지운다. 지우기 전에 다른 기기가 원가를 바꿨는지 본다.
           // 전부 null인 것은 응답을 잃은 내 저장이 지운 것일 수 있어 넘어간다.
           if (customDirty && canCost()) {
             const n = (JSON.parse(rec.savedCustom) as unknown[]).length
-            const stored = fitCosts(await readCosts(rec.head.id), n)
+            seen = await readCosts(rec.head.id)
+            const stored = fitCosts(seen, n)
             if (mine !== epoch) return false
             if (!sameCosts(stored, nulls(n)) && !sameCosts(stored, fitCosts(rec.savedCosts, n)) && !sameCosts(stored, costsNow)) {
               markConflict(rec)
@@ -373,15 +375,18 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
             }
           }
           if (mine !== epoch) return false
+          const expected = seen
           const res = await bounded((s) =>
-            supabase
-              .from('quotes')
-              .update({ input: snap })
-              .eq('id', rec.head.id)
-              .eq('version', rec.head.version)
-              .select('version')
-              .abortSignal(s),
+            expected === null
+              ? supabase.from('quotes').update({ input: snap }).eq('id', rec.head.id).eq('version', rec.head.version).select('version').abortSignal(s)
+              : supabase
+                  .rpc('quote_input_update', { p_quote: rec.head.id, p_version: rec.head.version, p_input: snap, p_expected_costs: expected })
+                  .abortSignal(s),
           )
+          if (res.error?.message === 'conflict') {
+            if (mine === epoch) markConflict(rec)
+            return false
+          }
           if (res.error) throw res.error
           // 쓰는 동안 사용자나 업체가 바뀌었으면 여기서 끝낸다(아래 초안 쓰기가 새 사용자 이름으로 남지 않게)
           if (mine !== epoch) return false
@@ -415,16 +420,19 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         if (costsDirty) {
           if (mine !== epoch) return false
           // 원가는 version을 올리지 않으므로, 쓰기 전에 다른 기기가 바꾸지 않았는지 본다.
-          // 직접 입력을 방금 바꿨으면 DB가 행을 지웠으니 보지 않는다. 내 값과 같으면 응답만 잃은 내 쓰기다.
-          if (!customDirty) {
-            const stored = fitCosts(await readCosts(rec.head.id), snap.custom.length)
-            if (mine !== epoch) return false
-            if (!sameCosts(stored, base) && !sameCosts(stored, costsNow)) {
-              markConflict(rec)
-              return false
-            }
+          // 직접 입력을 방금 바꿨으면 DB가 행을 지웠으니 비어 있어야 한다(base). 내 값과 같으면 응답만 잃은 내 쓰기다.
+          const expected = await readCosts(rec.head.id)
+          const stored = fitCosts(expected, snap.custom.length)
+          if (mine !== epoch) return false
+          if (!sameCosts(stored, base) && !sameCosts(stored, costsNow)) {
+            markConflict(rec)
+            return false
           }
-          if (!(await writeCosts(rec.head.id, costsNow, () => mine === epoch))) return false
+          if (mine !== epoch) return false
+          if ((await writeCosts(rec.head.id, rec.head.version, expected, costsNow)) === 'changed') {
+            if (mine === epoch) markConflict(rec)
+            return false
+          }
           rec.savedCosts = costsNow
           wrote = true
           reportNetwork(null)
@@ -574,6 +582,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
           savedCosts: [...cur],
           conflict: false,
           drafted: false,
+          mark: { rev: found?.rev },
         }
         if (found !== null && found.tenantId === session.membership?.tenantId) applied = applyDraft(rec, found, src.consult.status !== 'done' && src.consult.status !== 'closed')
       }
@@ -653,6 +662,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         savedCosts: canCost() ? d.savedCosts : [],
         conflict: false,
         drafted: true,
+        mark: { rev: d.rev },
       }
       if (stored.version !== d.head.version) {
         // 그 사이 version이 올랐어도 내용이 내 것과 같으면 내 쓰기다(응답 유실)
@@ -726,6 +736,14 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     await drafts.removeAll(userId)
     return true
   }
+  // 화면의 로그아웃은 모두 이것을 쓴다. 기기에만 있는 것(대기 중 사진, 못 올린 견적)은 확인받고 버린다.
+  async function signOutSafely(): Promise<void> {
+    const photos = usePhotoUploads().items.length
+    if (photos > 0 && !window.confirm(UI.photos.confirmLogout(photos))) return
+    if (!(await prepareSignOut((n) => window.confirm(UI.offline.confirmLogout(n))))) return
+    await session.signOut()
+  }
+
   // 서버에서 읽은 기록(rec) 위에 기기의 초안을 얹는다. rec을 고치고, 화면이 알아야 할 것을 돌려준다.
   function applyDraft(rec: Rec, d: Draft, open: boolean): { dirty: boolean; conflict: null | 'conflict' | 'locked'; priceMoved: boolean } {
     const server = rec.input
@@ -826,73 +844,73 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     try {
       if (!(await flush())) return []
       return await enqueue(async () => {
-      if (mine !== epoch || rec !== active || rec.conflict) return []
-      try {
-        const res = await bounded((s) => supabase.rpc('price_list_current').abortSignal(s))
-        if (res.error) throw res.error
-        const next = res.data as VersionRpc | null
-        if (next === null) throw notFound()
-        if (mine !== epoch || rec !== active) return []
-        latestVersionId.value = next.id
-        if (next.id === rec.head.priceListVersionId) return []
-
-        const latest = next.doc
-        const before = quoteView(rec.doc, rec.input, rec.costs)
-        const doors = rec.input.doors.map((d) =>
-          latest.products.some((p) => p.id === d.productId) ? fitDoor(latest, d, d.productId) : d,
-        )
-        const areaId =
-          rec.input.areaId !== null && !latest.areas.some((a) => a.id === rec.input.areaId) ? null : rec.input.areaId
-        const nextInput: QuoteInput = { ...rec.input, doors, areaId }
-        const changed = changedDoors(before, quoteView(latest, nextInput, rec.costs))
-
-        // 쓰는 동안 편집은 막혀 있다(repricing). 서버 쓰기가 성공한 뒤에만 화면과 기록을 바꾼다.
-        const snap = stripCost(nextInput)
-        const json = JSON.stringify(snap)
-        const custom = JSON.stringify(snap.custom)
-        const up = await bounded((s) =>
-          supabase
-            .from('quotes')
-            .update({ input: snap, price_list_version_id: next.id })
-            .eq('id', rec.head.id)
-            .eq('version', rec.head.version)
-            .select('version')
-            .abortSignal(s),
-        )
-        if (up.error) throw up.error
-        if (mine !== epoch || rec !== active) return []
-        const rows = (up.data ?? []) as { version: number }[]
-        let version: number
-        if (rows.length > 0) {
-          version = rows[0].version
-        } else {
-          // 0행: 응답이 유실됐을 수 있다. 서버의 입력과 가격표가 이 쓰기와 같으면 우리 쓰기로 보고 이어 간다.
-          const matched = await matchStored(rec.head.id, snap, next.id)
+        if (mine !== epoch || rec !== active || rec.conflict) return []
+        try {
+          const res = await bounded((s) => supabase.rpc('price_list_current').abortSignal(s))
+          if (res.error) throw res.error
+          const next = res.data as VersionRpc | null
+          if (next === null) throw notFound()
           if (mine !== epoch || rec !== active) return []
-          if (matched === null) {
-            markConflict(rec)
-            return []
+          latestVersionId.value = next.id
+          if (next.id === rec.head.priceListVersionId) return []
+
+          const latest = next.doc
+          const before = quoteView(rec.doc, rec.input, rec.costs)
+          const doors = rec.input.doors.map((d) =>
+            latest.products.some((p) => p.id === d.productId) ? fitDoor(latest, d, d.productId) : d,
+          )
+          const areaId =
+            rec.input.areaId !== null && !latest.areas.some((a) => a.id === rec.input.areaId) ? null : rec.input.areaId
+          const nextInput: QuoteInput = { ...rec.input, doors, areaId }
+          const changed = changedDoors(before, quoteView(latest, nextInput, rec.costs))
+
+          // 쓰는 동안 편집은 막혀 있다(repricing). 서버 쓰기가 성공한 뒤에만 화면과 기록을 바꾼다.
+          const snap = stripCost(nextInput)
+          const json = JSON.stringify(snap)
+          const custom = JSON.stringify(snap.custom)
+          const up = await bounded((s) =>
+            supabase
+              .from('quotes')
+              .update({ input: snap, price_list_version_id: next.id })
+              .eq('id', rec.head.id)
+              .eq('version', rec.head.version)
+              .select('version')
+              .abortSignal(s),
+          )
+          if (up.error) throw up.error
+          if (mine !== epoch || rec !== active) return []
+          const rows = (up.data ?? []) as { version: number }[]
+          let version: number
+          if (rows.length > 0) {
+            version = rows[0].version
+          } else {
+            // 0행: 응답이 유실됐을 수 있다. 서버의 입력과 가격표가 이 쓰기와 같으면 우리 쓰기로 보고 이어 간다.
+            const matched = await matchStored(rec.head.id, snap, next.id)
+            if (mine !== epoch || rec !== active) return []
+            if (matched === null) {
+              markConflict(rec)
+              return []
+            }
+            version = matched
           }
-          version = matched
+          rec.input = nextInput
+          input.value = nextInput
+          rec.savedJson = json
+          rec.savedCustom = custom
+          rec.doc = latest
+          patchHead(rec, { version, priceListVersionId: next.id })
+          doc.value = latest
+          savedAt.value = new Date()
+          remember(rec)
+          await saveRec(rec, mine)
+          return changed
+        } catch (e) {
+          if (rec === active) {
+            state.value = 'error'
+            error.value = messageFor(e)
+          }
+          return []
         }
-        rec.input = nextInput
-        input.value = nextInput
-        rec.savedJson = json
-        rec.savedCustom = custom
-        rec.doc = latest
-        patchHead(rec, { version, priceListVersionId: next.id })
-        doc.value = latest
-        savedAt.value = new Date()
-        remember(rec)
-        await saveRec(rec, mine)
-        return changed
-      } catch (e) {
-        if (rec === active) {
-          state.value = 'error'
-          error.value = messageFor(e)
-        }
-        return []
-      }
       })
     } finally {
       if (mine === epoch) repricing.value = false
@@ -934,6 +952,6 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
     resolveTheirs,
     syncDrafts,
     discardDraft,
-    prepareSignOut,
+    prepareSignOut, signOutSafely,
   }
 })

@@ -43,10 +43,6 @@ export interface QuoteRow {
   note: string | null
 }
 
-// 상담 목록 배지 문구(승인 대기·만료·수정 요청)
-export type ApprovalBadge = string
-
-
 export interface Member {
   userId: string
   name: string
@@ -103,7 +99,7 @@ type ApprovalPhase = 'sent' | 'expired' | 'revision'
 // 배지 우선순위: 수정 요청 > 만료 > 승인 대기
 const PHASE_RANK: Record<ApprovalPhase, number> = { revision: 3, expired: 2, sent: 1 }
 
-function badgeLabel(phase: ApprovalPhase): ApprovalBadge {
+function badgeLabel(phase: ApprovalPhase): string {
   if (phase === 'revision') return UI.consult.quoteStatus.revision
   if (phase === 'expired') return UI.consult.quoteStatus.expired
   return UI.consult.quoteStatus.sent
@@ -230,7 +226,7 @@ export const useConsults = defineStore('consults', () => {
   const quotes = ref<QuoteRow[]>([])
   const members = ref<Member[]>([])
   // 상담 id → 목록에 붙일 승인 배지(상담의 견적안 중 가장 급한 것 하나)
-  const approvalBadges = ref<Map<string, ApprovalBadge>>(new Map())
+  const approvalBadges = ref<Map<string, string>>(new Map())
   const loading = ref(false)
   const error = ref('')
   // 사용자나 업체가 바뀔 때마다 올라간다. 바뀌기 전에 시작한 읽기는 상태를 건드리지 못한다(pricing 스토어와 같은 방식).
@@ -354,17 +350,26 @@ export const useConsults = defineStore('consults', () => {
   }
 
   // 승인 배지: 진행 중 견적안(sent·revision_requested)과 최신 승인 요청만 읽어 상담별로 가장 급한 배지를 고른다.
-  // ponytail: 첫 1,000행만 읽는다. 진행 중 견적안이 그보다 많아지면 페이지를 넘겨 읽어야 한다.
-  async function readBadges(): Promise<Map<string, ApprovalBadge>> {
-    const res = await supabase
-      .from('quotes')
-      .select('consult_id, status, quote_approvals(status, expires_at, created_at, note)')
-      .in('status', ['sent', 'revision_requested'])
-      .range(0, 999)
-    if (res.error) throw res.error
+  async function readBadges(): Promise<Map<string, string>> {
+    type Row = { consult_id: string; status: string; quote_approvals?: ApprovalDbRow[] | null }
+    const found: Row[] = []
+    // 서버는 한 번에 1,000행까지만 준다. 앞쪽 행이 빠져도 건너뛰지 않게 위치가 아니라 마지막 id 뒤를 읽는다.
+    let last = ''
+    for (;;) {
+      const all = supabase
+        .from('quotes')
+        .select('id, consult_id, status, quote_approvals(status, expires_at, created_at, note)')
+        .in('status', ['sent', 'revision_requested'])
+      const res = await (last === '' ? all : all.gt('id', last)).order('id').limit(1000)
+      if (res.error) throw res.error
+      const page = (res.data ?? []) as (Row & { id: string })[]
+      found.push(...page)
+      if (page.length < 1000) break
+      last = page[page.length - 1].id
+    }
     const now = new Date()
     const best = new Map<string, ApprovalPhase>()
-    for (const r of (res.data ?? []) as { consult_id: string; status: string; quote_approvals?: ApprovalDbRow[] | null }[]) {
+    for (const r of found) {
       const phase = approvalPhase(r.status, latestApproval(r.quote_approvals), now)
       if (phase === null) continue
       const prev = best.get(r.consult_id)
@@ -398,7 +403,7 @@ export const useConsults = defineStore('consults', () => {
       const [rows, mem, badges] = await Promise.all([
         readAllConsults(),
         readMembers(),
-        readBadges().catch(() => new Map<string, ApprovalBadge>()),
+        readBadges().catch(() => new Map<string, string>()),
       ])
       if (!newest()) return
       list.value = rows

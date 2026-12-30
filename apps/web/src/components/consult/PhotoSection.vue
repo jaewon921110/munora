@@ -316,7 +316,7 @@ onUnmounted(() => {
         role="alert"
         class="alert"
       >
-        {{ store.error || UI.photos.loadFailed }}
+        {{ store.error }}
       </p>
       <button
         type="button"

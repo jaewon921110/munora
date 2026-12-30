@@ -94,6 +94,15 @@ export function matches(w: When, options: Record<string, string[]>, product: Pro
   return w.match === 'all' ? w.conds.every(test) : w.conds.some(test)
 }
 
+// 원가 = 단가 × times ÷ per. 원가가 없으면 판매가의 estimatePct%로 추정하되 나눗셈은 마지막에 한 번만 한다
+// (먼저 100으로 나누면 0.5원 경계가 내려가고, 있는 원가에 100을 곱하면 큰 값에서 정밀도를 잃는다).
+function costOf(price: number, cost: number | undefined, estimatePct: number, times: number, per: number): number {
+  const [a, b, d] = cost === undefined ? [price * estimatePct, times, 100 * per] : [cost, times, per]
+  if (Number.isSafeInteger(a * b) || !Number.isInteger(a) || !Number.isInteger(b)) return Math.round((a * b) / d)
+  // 곱이 2^53을 넘으면 부동소수점이 1원을 틀리므로 정수로 반올림한다
+  return Number((2n * BigInt(a) * BigInt(b) + BigInt(d)) / (2n * BigInt(d)))
+}
+
 // 문 하나의 선택 → 상품·옵션·자동 항목 줄. 비율 줄은 fillPercent로 채운다.
 export function itemLines(doc: PriceList, picked: Picked, ctx: Context): Built {
   const product = doc.products.find((p) => p.id === picked.productId)
@@ -103,7 +112,6 @@ export function itemLines(doc: PriceList, picked: Picked, ctx: Context): Built {
   const percent: PercentLine[] = []
 
   const push = (kind: LineItem['kind'], refId: string, name: string, rule: Rule) => {
-    const costPrice = rule.cost ?? (rule.price * estimatePct) / 100
     const line: LineItem = { kind, refId, name, quantity: 1, amount: 0, cost: 0, costEstimated: rule.cost === undefined }
     if (rule.unit === 'percent') {
       percent.push({ line, rule })
@@ -111,12 +119,12 @@ export function itemLines(doc: PriceList, picked: Picked, ctx: Context): Built {
       // 정수 곱을 먼저 하고 한 번만 나눈다(500 × 1.001 같은 소수 오차 방지).
       line.quantity = ctx.widthMm / 1000
       line.amount = Math.round((rule.price * ctx.widthMm) / 1000)
-      line.cost = Math.round((costPrice * ctx.widthMm) / 1000)
+      line.cost = costOf(rule.price, rule.cost, estimatePct, ctx.widthMm, 1000)
     } else {
       const q = quantityOf(rule, product, ctx)
       line.quantity = q
       line.amount = Math.round(rule.price * q)
-      line.cost = Math.round(costPrice * q)
+      line.cost = costOf(rule.price, rule.cost, estimatePct, q, 1)
     }
     lines.push(line)
   }
@@ -166,10 +174,9 @@ export function areaLine(doc: PriceList, areaId: string | null): LineItem | null
 // 직접 입력 줄. 원가가 없으면 costEstimatePct로 추정한다.
 export function customLines(custom: Selection['custom'], estimatePct: number): LineItem[] {
   return custom.map((c) => {
-    const costPrice = c.cost ?? (c.price * estimatePct) / 100
     return {
       kind: 'custom', refId: null, name: c.name, quantity: c.qty,
-      amount: c.price * c.qty, cost: Math.round(costPrice * c.qty), costEstimated: c.cost === undefined,
+      amount: c.price * c.qty, cost: costOf(c.price, c.cost, estimatePct, c.qty, 1), costEstimated: c.cost === undefined,
     }
   })
 }
@@ -178,9 +185,8 @@ export function customLines(custom: Selection['custom'], estimatePct: number): L
 export function fillPercent(lines: LineItem[], percent: PercentLine[], estimatePct: number): void {
   const base = lines.filter((l) => !percent.some((p) => p.line === l)).reduce((s, l) => s + l.amount, 0)
   for (const { line, rule } of percent) {
-    const costPct = rule.cost ?? (rule.price * estimatePct) / 100
     line.amount = Math.round((base * rule.price) / 100)
-    line.cost = Math.round((base * costPct) / 100)
+    line.cost = costOf(rule.price, rule.cost, estimatePct, base, 100)
   }
 }
 

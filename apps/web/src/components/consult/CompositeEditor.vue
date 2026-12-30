@@ -1022,7 +1022,7 @@ onUnmounted(() => {
             role="alert"
             class="alert"
           >
-            {{ error || UI.composite.loadFailed }}
+            {{ error }}
           </p>
           <template v-else>
             <p

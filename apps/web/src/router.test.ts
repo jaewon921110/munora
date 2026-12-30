@@ -299,3 +299,15 @@ describe('화면 코드를 받지 못할 때', () => {
     expect(assign).not.toHaveBeenCalled()
   })
 })
+
+vi.mock('./pages/SchedulePage.vue', () => ({ default: {} }))
+
+describe('일정 화면 가드', () => {
+  it('비로그인은 /schedule에서 /login으로 보낸다', async () => {
+    expect(await visit('/schedule', null, null)).toBe('/login')
+  })
+
+  it('멤버십이 없으면 /schedule은 /no-membership으로 보낸다', async () => {
+    expect(await visit('/schedule', SESSION, null)).toBe('/no-membership')
+  })
+})

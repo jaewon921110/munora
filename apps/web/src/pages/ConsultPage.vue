@@ -680,6 +680,7 @@ h2 {
 .summary {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
+  align-items: baseline;
   gap: 8px 12px;
   margin: 0;
 }

@@ -45,9 +45,6 @@ function onProblem(): void {
 const fmt = (n: number) => `${n.toLocaleString('ko-KR')}${UI.pricing.unitWon}`
 const total = computed(() => props.view.total)
 const totalText = computed(() => (total.value === null ? UI.quote.total.none : fmt(total.value.total)))
-const vatLabel = computed(() =>
-  props.doc.settings.vatDisplay === 'inclusive' ? UI.quote.total.totalInclusive : UI.quote.total.totalExclusive,
-)
 
 // 원가 추정 줄 수(원가가 보이는 자리에서만 쓴다)
 const estimated = computed(() => total.value?.warnings.find((w) => w.code === 'cost_estimated')?.count ?? 0)
@@ -162,7 +159,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
             <dt>{{ UI.quote.total.vat }}</dt>
             <dd>{{ fmt(total.vat) }}</dd>
             <dt class="grand">
-              {{ vatLabel }}
+              {{ UI.quote.total.totalWithVat }}
             </dt>
             <dd class="grand">
               {{ fmt(total.total) }}

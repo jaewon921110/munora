@@ -20,6 +20,8 @@ export type SignErrorCode =
   | 'consult_closed'
   | 'consult_done'
   | 'amount_mismatch'
+  | 'too_large'
+  | 'date_mismatch'
   | 'expired'
   | 'method_not_allowed'
   | 'internal'
@@ -37,6 +39,10 @@ export interface SignRequest {
   total: number
   signerName: string
   signaturePng: string
+  // 고객이 본 미리보기 문서의 지문(docDigest). 없으면 받지 않는다.
+  docHash: string
+  // 고객이 본 미리보기의 견적 날짜. 저장 문서에도 이 날짜를 찍는다.
+  quoteDate: string
 }
 
 function isSignature(s: string): boolean {
@@ -55,6 +61,8 @@ const body = z.strictObject({
   signerName: z.string().trim().min(1).max(60),
   signaturePng: signature,
   agreed: z.literal(true),
+  docHash: z.string().regex(/^[0-9a-f]{64}$/),
+  quoteDate: z.iso.date(),
 })
 
 // 요청 본문을 상한까지만 읽는다. UTF-8에서 UTF-16 글자 수는 바이트 수를 넘지 않고, 글자 하나는 최대 3바이트다.
@@ -97,8 +105,8 @@ export function parseSignRequest(raw: string): SignRequest {
   }
   const parsed = body.safeParse(json)
   if (!parsed.success) throw new SignError('invalid_input')
-  const { quoteId, version, total, signerName, signaturePng } = parsed.data
-  return { quoteId, version, total, signerName, signaturePng }
+  const { quoteId, version, total, signerName, signaturePng, docHash, quoteDate } = parsed.data
+  return { quoteId, version, total, signerName, signaturePng, docHash, quoteDate }
 }
 
 // ── 승인 링크 요청 ──────────────────────────────────────────────────────────

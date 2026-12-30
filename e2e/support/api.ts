@@ -13,6 +13,8 @@ export interface Owner {
   // 사장 권한으로 읽는다(RLS). 서버 키는 쓰지 않는다.
   get(path: string): Promise<unknown>
   rpc(name: string, args?: Record<string, unknown>): Promise<unknown>
+  // 화면 밖에서 다른 사람이 고친 상황을 만든다
+  patch(path: string, body: Record<string, unknown>): Promise<unknown>
 }
 
 interface RequestOptions {
@@ -207,6 +209,7 @@ export async function prepareOwner(): Promise<Owner> {
     areaId,
     get: (path) => call('조회', path, { key: publishable, token }),
     rpc: (name, args = {}) => call(`호출 ${name}`, `/rest/v1/rpc/${name}`, { key: publishable, token, method: 'POST', body: args }),
+    patch: (path, body) => call('고치기', path, { key: publishable, token, method: 'PATCH', body, prefer: 'return=minimal' }),
   }
 }
 

@@ -13,9 +13,6 @@ const props = defineProps<{
 
 const fmt = (n: number) => `${n.toLocaleString('ko-KR')}${UI.pricing.unitWon}`
 const total = computed(() => props.view.total)
-const vatLabel = computed(() =>
-  props.doc.settings.vatDisplay === 'inclusive' ? UI.quote.total.totalInclusive : UI.quote.total.totalExclusive,
-)
 const areaFee = computed(() => total.value?.extras.find((e) => e.kind === 'area')?.amount ?? null)
 const customLines = computed(() => (total.value?.extras ?? []).filter((e) => e.kind === 'custom'))
 
@@ -84,7 +81,7 @@ function optionNames(door: QuoteInput['doors'][number]): string {
       <dt>{{ UI.quote.total.vat }}</dt>
       <dd>{{ fmt(total.vat) }}</dd>
       <dt class="grand">
-        {{ vatLabel }}
+        {{ UI.quote.total.totalWithVat }}
       </dt>
       <dd class="grand">
         {{ fmt(total.total) }}

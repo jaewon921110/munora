@@ -209,7 +209,7 @@ html {
   gap: 8px 12px;
   box-sizing: border-box;
   min-height: 56px;
-  padding: 8px 0;
+  padding: 8px 12px;
   background: var(--card);
   border-bottom: 1px solid var(--line);
 }
@@ -374,6 +374,11 @@ html {
 
 .cond-editor input[type="text"] {
   width: 12em;
+}
+
+/* 금액 조건은 단위 '원'이 같은 줄에 남게 좁힌다 */
+.cond-editor input[inputmode="numeric"] {
+  width: 8em;
 }
 
 .cond-editor input[aria-invalid="true"],

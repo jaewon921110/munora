@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { changedFields, docOptionVisible, templatePatch, templateValue } from '../../lib/pricing'
+import { useMedia } from '../../lib/useMedia'
 import { UI } from '../../messages'
 import { usePricing, type ProductRow } from '../../stores/pricing'
 import MoneyInput from './MoneyInput.vue'
@@ -8,20 +9,7 @@ import MoneyInput from './MoneyInput.vue'
 // 상품 탭: 한 표(모든 폭). 640px 미만에서는 이름·판매가·펼침 버튼만 보이고, 나머지 입력은 펼침 줄에 둔다.
 const store = usePricing()
 
-const NARROW = '(max-width: 639px)'
-const narrow = ref(false)
-let media: MediaQueryList | null = null
-function onMedia(e: MediaQueryListEvent): void {
-  narrow.value = e.matches
-}
-onMounted(() => {
-  media = window.matchMedia(NARROW)
-  narrow.value = media.matches
-  media.addEventListener('change', onMedia)
-})
-onUnmounted(() => {
-  media?.removeEventListener('change', onMedia)
-})
+const narrow = useMedia('(max-width: 639px)')
 
 const colCount = computed(() => (narrow.value ? 2 : 10))
 
@@ -607,8 +595,12 @@ function expandId(id: string): string {
                       class="sr-only"
                     >{{ UI.pricing.changedSr }}</span>
                   </label>
-                  <span :class="statusClass(p.id)">{{ statusOf(p.id) }}</span>
+                  <span
+                    :class="statusClass(p.id)"
+                    aria-hidden="true"
+                  >{{ statusOf(p.id) }}</span>
                   <button
+                    :id="`product-delete-${p.id}`"
                     type="button"
                     class="secondary"
                     :aria-label="`${p.name} ${UI.pricing.deleteRow}`"

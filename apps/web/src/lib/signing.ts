@@ -1,15 +1,15 @@
-import { priceQuote, renderQuoteDoc, type PriceList, type QuoteInput, type Supplier } from '@munora/pricing'
+import { parseQuoteInput, priceQuote, quoteSnapshot, renderQuoteDoc, SNAPSHOT_MAX_BYTES, type PriceList, type QuoteInput, type Supplier } from '@munora/pricing'
 import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError } from '@supabase/supabase-js'
 import { within } from './connection'
 import { stripCost } from './quote'
 import { supabase } from './supabase'
 
-export interface SignBody { quoteId: string; version: number; total: number; signerName: string; signaturePng: string; agreed: true }
-export type SignError = 'conflict' | 'consult_closed' | 'consult_done' | 'forbidden' | 'not_found' | 'invalid_input' | 'unauthorized' | 'network' | 'internal' | 'expired'
+export interface SignBody { quoteId: string; version: number; total: number; signerName: string; signaturePng: string; agreed: true; docHash: string; quoteDate: string }
+export type SignError = 'conflict' | 'consult_closed' | 'consult_done' | 'forbidden' | 'not_found' | 'invalid_input' | 'unauthorized' | 'network' | 'internal' | 'expired' | 'too_large' | 'date_mismatch'
 export type SignFailure = { kind: 'amount'; serverTotal: number } | { kind: 'error'; code: SignError }
 export type SignOutcome = { kind: 'signed' } | SignFailure
 
-const SIGN_ERRORS: readonly string[] = ['conflict', 'consult_closed', 'consult_done', 'forbidden', 'not_found', 'invalid_input', 'unauthorized', 'network', 'internal', 'expired']
+const SIGN_ERRORS: readonly string[] = ['conflict', 'consult_closed', 'consult_done', 'forbidden', 'not_found', 'invalid_input', 'unauthorized', 'network', 'internal', 'expired', 'too_large', 'date_mismatch']
 // 넘으면 연결 끊김(network)으로 본다. 서버는 이미 서명했을 수 있어 아래에서 서명본을 확인한다(두 번째 서명은 서버가 막는다).
 const SIGN_TIMEOUT_MS = 15_000
 const INTERNAL: SignFailure = { kind: 'error', code: 'internal' }
@@ -79,6 +79,11 @@ export async function readSigned(quoteId: string): Promise<SignedCopy | null> {
   }
 }
 
+// 서명본 PNG는 서버가 273,090자 이하만 받는다
+export const PNG_MAX = 273090
+// 미리보기 상한(바이트). 서버는 서명 그림을 담은 문서를 1,048,576바이트까지 저장한다
+const PREVIEW_MAX = 1_048_576 - PNG_MAX - 5_000
+
 // 서명 전 미리보기. 원가 인자가 없고, 입력은 stripCost로 복사해 원가를 뺀 뒤 쓴다. 서명 칸은 없다.
 export function previewDoc(args: {
   doc: PriceList
@@ -87,17 +92,22 @@ export function previewDoc(args: {
   supplier: Supplier
   customer: { name: string; phone: string; address: string }
   now: Date
-}): { html: string; total: number } {
-  const input = stripCost(args.input)
+}): { html: string; total: number; quoteDate: string; oversize: boolean } {
+  // 서버와 같게 읽는다(글자 앞뒤 공백을 자른다). 다르면 문서가 달라진다.
+  const input = parseQuoteInput(stripCost(args.input))
   const result = priceQuote(args.doc, input)
+  const quoteDate = kstDate(args.now)
   const html = renderQuoteDoc({
     quoteNo: args.quoteNo,
-    date: kstDate(args.now),
+    date: quoteDate,
     supplier: args.supplier,
     customer: args.customer,
     input,
     result,
     vatDisplay: args.doc.settings.vatDisplay,
   })
-  return { html, total: result.total }
+  // 서명을 받은 뒤에 거절되지 않게, 서버가 저장하지 못할 크기인지 미리 본다
+  const bytes = (s: string) => new TextEncoder().encode(s).length
+  const oversize = bytes(html) > PREVIEW_MAX || bytes(JSON.stringify(quoteSnapshot(input, result))) > SNAPSHOT_MAX_BYTES
+  return { html, total: result.total, quoteDate, oversize }
 }

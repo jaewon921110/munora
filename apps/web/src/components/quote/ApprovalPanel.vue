@@ -12,7 +12,7 @@ import {
   smsHref,
 } from '../../lib/approval'
 import { canShare, shareLink, webOrigin } from '../../lib/platform'
-import type { SignError } from '../../lib/signing'
+import { kstStamp, type SignError } from '../../lib/signing'
 import { DEFAULT_ERROR, ERROR_MESSAGES, NETWORK_ERROR, UI, errorText } from '../../messages'
 
 // 상담자 승인 요청 패널. 승인 대기·기한 만료·고객 수정 요청을 보이고, 링크를 만들거나 다시 보내거나 취소한다.
@@ -41,16 +41,9 @@ const locked = computed(() => busy.value || props.pending === true)
 const phase = computed(() => approvalPhase(props.status, info.value, clock.value))
 const showRevision = computed(() => phase.value === 'revision' || info.value?.status === 'revision')
 const revisionNote = computed(() => info.value?.note ?? '')
-const deadline = computed(() => (info.value === null ? '' : stamp(info.value.expiresAt)))
+const deadline = computed(() => (info.value === null ? '' : kstStamp(info.value.expiresAt)))
 const url = computed(() => (link.value === null ? '' : approvalLink(webOrigin(), link.value.token)))
 const visible = computed(() => phase.value !== null || showRevision.value || link.value !== null || notice.value !== '')
-
-// 기한 글자: 월·일 시:분(지역 시간)
-function stamp(iso: string): string {
-  const d = new Date(iso)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getMonth() + 1}월 ${d.getDate()}일 ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 
 // 서버 오류 코드를 상담자 화면 문구로. 원문 메시지는 화면에 보이지 않는다.
 function codeText(code: SignError): string {

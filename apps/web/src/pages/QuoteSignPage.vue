@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { docDigest } from '@munora/pricing'
 import { RouterLink, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import DocFrame from '../components/quote/DocFrame.vue'
 import SignaturePad from '../components/quote/SignaturePad.vue'
 import { lockReason } from '../lib/approval'
 import { signBlocker } from '../lib/quote'
-import { previewDoc, submitSignature, type SignError } from '../lib/signing'
+import { PNG_MAX, previewDoc, submitSignature, type SignError } from '../lib/signing'
 import { ERROR_MESSAGES, UI } from '../messages'
 import { useCompany } from '../stores/company'
 import { useQuoteEditor } from '../stores/quoteEditor'
 import { useSession } from '../stores/session'
 
-// 서명본 PNG는 서버가 273,090자 이하만 받는다
-const PNG_MAX = 273090
 // 이 오류가 오면 서명 칸과 입력을 잠그고 견적으로 돌아가게 한다
 const LOCKING: readonly string[] = ['consult_closed', 'consult_done', 'forbidden', 'not_found']
 
@@ -50,9 +49,6 @@ const unconfirmed = ref(false)
 const ready = computed(
   () => store.quote !== null && store.quote.id === quoteId.value && store.doc !== null && store.consult !== null,
 )
-const locked = computed(
-  () => busy.value || store.loading || (failure.value !== null && LOCKING.includes(failure.value)),
-)
 
 // 서명을 막는 이유. 있으면 이유와 '견적으로 돌아가기'만 보인다.
 // 승인 대기(sent)·수정 요청 중이면 견적 화면과 같은 잠김 이유를 먼저 보인다.
@@ -89,17 +85,47 @@ const preview = computed(() => {
   })
 })
 
+// 화면의 문서 틀이 실제로 읽어 낸 문서
+const loadedHtml = ref('')
+// 문서 틀을 새로 만드는 횟수(load가 안 왔을 때의 다시 띄우기)
+const frameTry = ref(0)
+const locked = computed(
+  // 업체 정보를 다시 읽는 중이거나 읽지 못했거나, 새 문서가 아직 화면에 뜨지 않았으면 서명을 받지 않는다
+  () =>
+    busy.value ||
+    store.loading ||
+    company.busy ||
+    company.error !== '' ||
+    (preview.value?.oversize ?? false) ||
+    (preview.value !== null && preview.value.html !== loadedHtml.value) ||
+    (failure.value !== null && LOCKING.includes(failure.value)),
+)
+
+// 서명과 동의는 화면에 보인 그 문서에 대한 것이다. 어떤 이유로든 문서가 바뀌면 둘 다 버린다.
+let shownHtml: string | undefined
+watch(
+  () => preview.value?.html,
+  (html) => {
+    // 앞서 확인한 load는 새 문서에 쓰지 않는다(A → B → A로 돌아와도 다시 뜰 때까지 잠근다)
+    loadedHtml.value = ''
+    if (html === undefined) return
+    if (shownHtml !== undefined && html !== shownHtml) {
+      agreed.value = false
+      pad.value?.discard()
+    }
+    shownHtml = html
+  },
+)
+
 const totalText = computed(() =>
   preview.value === null ? UI.quote.total.none : `${preview.value.total.toLocaleString('ko-KR')}${UI.pricing.unitWon}`,
-)
-const totalLabel = computed(() =>
-  store.doc?.settings.vatDisplay === 'inclusive' ? UI.quote.total.totalInclusive : UI.quote.total.totalExclusive,
 )
 const headNo = computed(() => (store.quote !== null && store.quote.id === quoteId.value ? store.quote.quoteNo : ''))
 
 // 제출 버튼이 꺼진 이유 한 줄. 잠긴 상태의 이유는 오류 문구가 맡는다.
 const submitReason = computed(() => {
   if (store.loading) return UI.quote.loading
+  if (preview.value?.oversize) return ERROR_MESSAGES.too_large
   if (locked.value) return ''
   if (name.value.trim() === '') return UI.quote.sign.needName
   if (!padSigned.value) return UI.quote.sign.needSign
@@ -130,13 +156,15 @@ function onName(): void {
   nameEdited.value = true
 }
 
-// 새로 불러오기: 같은 견적을 다시 읽는다. 동의는 풀고, 이름과 서명은 그대로 둔다.
+// 새로 불러오기: 같은 견적을 다시 읽는다. 동의는 풀고 이름은 둔다. 문서가 바뀐 경우의 서명은 위에서 이미 버렸다.
 function reload(): void {
   if (!alive) return
   agreed.value = false
   failure.value = null
   errorText.value = ''
   void store.load(quoteId.value)
+  // 업체 정보도 다시 읽는다. 서명 칸이 사라지지 않게 폼은 그대로 둔다.
+  void company.load(true)
 }
 
 // 보내기. 두 번 눌러도 요청은 한 번만 간다. 응답이 옛 견적·사용자의 것이면 버린다.
@@ -153,14 +181,27 @@ async function submit(): Promise<void> {
     return
   }
   const mine = seq
+  const signerName = name.value.trim()
   busy.value = true
+  // 지문을 못 만들면(보안 연결이 아닌 주소 등) 잠근 채로 멈추지 않고 알린다
+  const docHash = await docDigest(p.html).catch(() => null)
+  // 지문을 만드는 동안 화면을 떠났거나 견적·사용자가 바뀌었으면 보내지 않는다(서명을 버리겠다고 확인한 뒤다)
+  if (!alive || mine !== seq) return
+  if (docHash === null) {
+    busy.value = false
+    failure.value = 'internal'
+    errorText.value = ERROR_MESSAGES.internal
+    return
+  }
   const outcome = await submitSignature({
     quoteId: id,
     version,
     total: p.total,
-    signerName: name.value.trim(),
+    signerName,
     signaturePng: png,
     agreed: true,
+    docHash,
+    quoteDate: p.quoteDate,
   })
   // 응답이 오기 전에 화면을 떠났거나 견적·사용자가 바뀌었으면 결과를 쓰지 않는다(다른 견적을 읽거나 이동하지 않는다)
   if (!alive || mine !== seq) return
@@ -170,8 +211,9 @@ async function submit(): Promise<void> {
     return
   }
   if (outcome.kind === 'amount') {
-    // 합계가 바뀌었다: 새 합계를 알리고, 견적을 다시 읽어 미리보기를 고친다
+    // 합계가 바뀌었다: 새 합계를 알리고, 견적을 다시 읽어 미리보기를 고친다. 옛 문서에 그린 서명은 버린다.
     agreed.value = false
+    pad.value?.discard()
     failure.value = 'amount'
     errorText.value = UI.quote.sign.amountChanged(outcome.serverTotal.toLocaleString('ko-KR'))
     if (alive && mine === seq) await store.load(id)
@@ -183,7 +225,11 @@ async function submit(): Promise<void> {
     }
     return
   }
-  if (outcome.code === 'conflict') agreed.value = false
+  // 문서가 바뀌었다: 새 문서를 보고 다시 동의하고 다시 서명한다
+  if (outcome.code === 'conflict') {
+    agreed.value = false
+    pad.value?.discard()
+  }
   failure.value = outcome.code
   errorText.value = textFor(outcome.code)
 }
@@ -331,15 +377,31 @@ watch(
     >
       <div class="doc-col">
         <p class="sum">
-          <span class="label">{{ totalLabel }}</span>
+          <span class="label">{{ UI.quote.total.totalWithVat }}</span>
           <span class="amount">{{ totalText }}</span>
         </p>
         <div class="doc-stage">
           <DocFrame
+            :key="frameTry"
             :html="preview?.html ?? ''"
             :title="UI.quote.sign.frameTitle"
+            @load="loadedHtml = $event"
           />
         </div>
+        <!-- 틀의 load가 끝내 안 오면 서명이 잠긴 채로 남는다. 5초 뒤에 나타난다. -->
+        <p
+          v-if="preview !== null && preview.html !== loadedHtml"
+          :key="frameTry"
+          class="frame-retry"
+        >
+          <button
+            type="button"
+            class="secondary inline"
+            @click="frameTry++"
+          >
+            {{ UI.quote.sign.reframe }}
+          </button>
+        </p>
       </div>
 
       <form
@@ -364,7 +426,7 @@ watch(
             {{ UI.quote.sign.backToQuote }}
           </RouterLink>
           <button
-            v-if="failure === 'conflict'"
+            v-if="failure === 'conflict' || failure === 'date_mismatch'"
             type="button"
             class="secondary inline"
             :disabled="store.loading"
@@ -388,6 +450,26 @@ watch(
           >
             {{ UI.quote.sign.backToQuote }}
           </RouterLink>
+        </div>
+
+        <div
+          v-if="company.error"
+          class="alert-box"
+        >
+          <p
+            role="alert"
+            class="alert"
+          >
+            {{ company.error }}
+          </p>
+          <button
+            type="button"
+            class="secondary inline"
+            :disabled="company.busy"
+            @click="reload"
+          >
+            {{ UI.quote.reload }}
+          </button>
         </div>
 
         <div class="field">
@@ -569,6 +651,17 @@ h1 {
 }
 
 /* 문서는 중립 바탕 위에 가운데 놓는다. 문서 폭은 DocFrame이 794px까지로 제한한다 */
+.frame-retry {
+  visibility: hidden;
+  animation: frame-retry 0s 5s forwards;
+}
+
+@keyframes frame-retry {
+  to {
+    visibility: visible;
+  }
+}
+
 .doc-stage {
   box-sizing: border-box;
   padding: 16px;

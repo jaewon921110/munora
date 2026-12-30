@@ -1,6 +1,6 @@
 import { devices, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { prepareOwner, type Owner } from './support/api.ts'
-import { drawSignature } from './support/signature.ts'
+import { signWithKeyboard } from './support/signature.ts'
 import { addDoor } from './support/ui.ts'
 
 const CUSTOMER = '김고객'
@@ -102,7 +102,8 @@ test('승인: 링크 → 새 context에서 승인 → 직원 배지·서명본�
   await expect(doc.locator('body')).not.toContainText('원가')
   await expect(cpage.locator('body')).not.toContainText('원가')
   await cpage.getByLabel('서명자 이름', { exact: true }).fill(CUSTOMER)
-  await drawSignature(cpage)
+  // 고객 승인은 키보드만으로 서명한다
+  await signWithKeyboard(cpage)
   await cpage.getByLabel('위 견적 내용에 동의합니다.', { exact: true }).check()
   await cpage.getByRole('button', { name: '좋아요, 서명할게요', exact: true }).click()
   await expect(cpage.getByText('승인이 접수되었습니다. 감사합니다.', { exact: true })).toBeVisible()

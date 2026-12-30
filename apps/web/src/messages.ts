@@ -36,6 +36,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   conflict: '다른 사람이 먼저 고쳤습니다. 새로 불러와 주세요.',
   consult_closed: '종료된 상담입니다. 재개한 뒤 다시 시도해 주세요.',
   consult_done: '시공 완료된 상담입니다. 완료를 취소한 뒤 다시 시도해 주세요.',
+  too_large: '견적서가 너무 커서 저장할 수 없습니다. 문을 나눠 견적안을 두 개로 만들어 주세요.',
+  date_mismatch: '기기 날짜가 실제와 다릅니다. 날짜와 시간을 맞춘 뒤 새로 불러와 서명해 주세요.',
   schedule_locked: '완료하거나 취소한 일정은 고칠 수 없습니다.',
   not_signed: '서명한 상담만 시공 완료할 수 있습니다.',
   future_date: '아직 오지 않은 날짜입니다. 날짜를 먼저 고쳐 주세요.',
@@ -49,7 +51,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   duplicate_name: '같은 이름의 거래처가 있습니다(사용 중지한 거래처 포함).',
   vendor_inactive: '사용 중지된 거래처입니다.',
   month_closed: '마감한 달이라 바꿀 수 없습니다. 사장이 마감을 취소해야 합니다.',
-  unsupported_image: '올릴 수 없는 형식입니다.',
+  unsupported_image: '올릴 수 없는 형식이거나 사진을 열지 못했습니다. 다시 골라 보고, 안 되면 다른 사진을 써 주세요.',
   quote_signed: '서명된 견적은 고칠 수 없습니다.',
   expired: '승인 기간이 지났습니다.',
   quote_locked: '승인 요청 중인 견적은 고칠 수 없습니다.',
@@ -147,6 +149,7 @@ export const UI = {
     password: '비밀번호',
     processing: '처리 중…',
     logout: '로그아웃',
+    loading: '불러오는 중…',
   },
   home: {
     myRolePrefix: '내 역할: ',
@@ -237,10 +240,10 @@ export const UI = {
   // 상담 상세의 사진 영역(components/consult/PhotoSection.vue, PhotoViewer.vue)
   photos: {
     heading: '사진',
+    confirmLogout: (n: number) => `올리지 못한 사진 ${n}장이 사라집니다. 로그아웃할까요?`,
     capture: '사진 촬영',
     pick: '사진 선택',
     loading: '불러오는 중…',
-    loadFailed: '사진을 불러오지 못했습니다.',
     reload: '다시 불러오기',
     empty: '아직 사진이 없습니다.',
     noteWrite: '메모 쓰기',
@@ -278,7 +281,6 @@ export const UI = {
     title: '문 올려 보기',
     needQuote: '견적을 먼저 만들어 주세요.',
     loading: '불러오는 중…',
-    loadFailed: '불러오지 못했습니다.',
     reload: '다시 불러오기',
     quoteLabel: '견적',
     doorsHeading: '문',
@@ -372,7 +374,7 @@ export const UI = {
     unitMm: 'mm',
     qtyDefault: '상품 문짝 수',
     // 숫자가 아닌 글자를 쳤을 때: 지금 적용된 값을 함께 알린다
-    countInvalidKept: (prev: string) => `숫자만 입력해 주세요. 지금 적용된 값은 ${prev}입니다.`,
+    countInvalidKept: (prev: string) => `숫자만, 정해진 범위 안에서 입력해 주세요. 지금 적용된 값은 ${prev}입니다.`,
     countInvalidEmpty: '숫자만 입력해 주세요. 아직 입력하지 않은 칸입니다.',
     draftInvalidHint: '숫자 칸을 확인해 주세요',
     headTitle: (n: number, label: string) => (['', `문 ${n}`].includes(label.trim()) ? `문 ${n}` : `문 ${n} · ${label}`),
@@ -489,8 +491,8 @@ export const UI = {
       discount: (pct: number) => `할인 (${pct}%)`,
       supply: '공급가',
       vat: '부가세',
-      totalExclusive: '합계 (부가세 별도)',
-      totalInclusive: '합계 (부가세 포함)',
+      // 화면의 합계는 늘 부가세를 더한 금액이다. 부가세 표시(별도/포함)는 견적서 머리 문구만 바꾼다.
+      totalWithVat: '합계 (부가세 포함)',
       none: '—',
       costMargin: '원가 · 마진(공급가 − 원가)',
       cost: (won: string) => `원가 ${won}`,
@@ -531,8 +533,13 @@ export const UI = {
       backToQuote: '견적으로 돌아가기',
       retry: '다시 시도',
       frameTitle: '서명할 견적 문서',
+      reframe: '문서 다시 띄우기',
       nameLabel: '서명자 이름',
       pad: '서명 칸',
+      padKeys: '키보드로 서명: 스페이스로 펜을 대고 화살표로 그립니다. 다시 누르면 뗍니다.',
+      penDown: '펜을 댔습니다',
+      penUp: '펜을 뗐습니다',
+      strokesLeft: (n: number) => `남은 획 ${n}개`,
       padHint: '손가락이나 펜으로 서명 칸에 그려 주세요. 손가락으로 그리기 어려우면 상담자에게 말씀해 주세요.',
       undo: '한 획 되돌리기',
       clear: '모두 지우기',
@@ -595,7 +602,6 @@ export const UI = {
       revision: '수정 요청이 왔습니다. 수정 시작을 누르면 고칠 수 있습니다.',
     },
   },
-  // 끊긴 동안의 견적 초안
   schedule: {
     heading: '일정',
     section: '일정',
@@ -607,6 +613,7 @@ export const UI = {
     saving: '저장 중…',
     close: '닫기',
     conflict: '다른 사람이 먼저 고쳤습니다. 입력한 값은 남아 있습니다. 닫고 다시 열면 새 내용이 보입니다.',
+    conflictMoved: '다른 사람이 먼저 날짜를 옮겼습니다. 옮겨 간 날짜에서 일정을 보면 입력한 값이 남아 있습니다.',
     kinds: { measure: '실측', install: '시공' },
     fields: { kind: '종류', date: '날짜', time: '시간', memo: '메모', crew: '담당자' },
     timeHint: '비워 두면 시간 미정',
@@ -790,6 +797,7 @@ export const UI = {
     loadFailed: '정산을 불러오지 못했습니다.',
     retry: '다시 시도',
   },
+  // 끊긴 동안의 견적 초안
   offline: {
     savedOnDevice: '오프라인 · 이 기기에 저장됨',
     pendingNotice: '아직 서버에 올라가지 않았습니다. 이 기기에는 저장되어 있어요. 연결이 없으면 다시 열 수 없습니다.',
@@ -827,6 +835,7 @@ export const UI = {
     loadFailed: '업체 정보를 불러오지 못했습니다. 불러온 뒤에 저장할 수 있습니다.',
     reload: '다시 불러오기',
     notLoaded: '업체 정보를 불러온 뒤에 저장할 수 있습니다. 다시 불러와 주세요.',
+    changed: '그 사이 다른 곳에서 같은 칸을 고쳤습니다. 입력한 값은 남아 있습니다. 다시 저장하면 이 값으로 바꿉니다.',
     save: '저장',
     saving: '저장 중…',
     saved: '저장했습니다.',
@@ -862,8 +871,9 @@ export const UI = {
     revokeLabel: (email: string) => `${email} 초대 취소`,
     pendingCount: (n: number) => `대기 중 ${n} / ${INVITE_LIMIT}`,
     expiresUntil: (iso: string) => {
-      const d = new Date(iso)
-      return `${d.getMonth() + 1}월 ${d.getDate()}일까지`
+      // 다른 날짜처럼 업체 시간대(KST)로 보인다. 기기 시간대를 쓰지 않는다.
+      const d = new Date(Date.parse(iso) + 9 * 3_600_000)
+      return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일까지`
     },
     confirmRole: (name: string, role: string) => `${name}님의 역할을 ${role}(으)로 바꿀까요?`,
     confirmRemove: (name: string) => `${name}님을 제거할까요? 대기 중인 초대도 모두 취소됩니다.`,
@@ -893,8 +903,8 @@ export const UI = {
     changedSr: '(적용 전 변경)',
     unitWon: '원',
     unitPct: '%',
-    moneyInvalidWon: '0 이상 1조 이하의 정수',
-    moneyInvalidPct: '0~100 정수',
+    moneyInvalidWon: '0원 이상 1조 원 이하의 정수로 입력해 주세요.',
+    moneyInvalidPct: '0~100 사이의 정수로 입력해 주세요.',
     nameInvalid: '이름은 1~60자로 입력해 주세요.',
     leavesInvalid: '1 이상의 정수로 입력해 주세요.',
     emptyProducts: '상품이 없습니다. 첫 상품을 추가하세요.',
@@ -968,6 +978,7 @@ export const UI = {
     addAuto: '자동 항목 추가',
     newPromoName: '새 할인',
     newAutoName: '새 자동 항목',
+    newFlagName: '새 표시',
     autoHint: '현장 표시는 견적 화면에서 고르는 표시 이름입니다(예: kick).',
     condLegend: '조건',
     condEmpty: '조건이 없으면 모든 견적에 적용됩니다.',
@@ -1007,6 +1018,7 @@ export const UI = {
   },
   noMembership: {
     heading: '소속 업체가 없습니다',
+    loadFailed: '업체 정보를 불러오지 못했습니다',
     retry: '다시 시도',
     askInvite: '관리자에게 초대 링크를 요청하세요.',
   },

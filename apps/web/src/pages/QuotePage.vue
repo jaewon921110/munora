@@ -902,7 +902,9 @@ h2 {
 }
 
 .band-exit {
+  width: auto;
   min-height: 44px;
+  margin-top: 0;
   padding: 0 4px;
   border: 0;
   color: #fff;

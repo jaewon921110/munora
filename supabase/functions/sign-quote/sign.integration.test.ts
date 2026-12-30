@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { describe, expect, it, beforeAll } from 'vitest'
-import { priceQuote, type PriceList, type QuoteInput } from '../../../packages/pricing/src/index.ts'
+import { docDigest, priceQuote, renderQuoteDoc, type PriceList, type QuoteInput } from '../../../packages/pricing/src/index.ts'
 import { makePng } from './png.fixture.ts'
 
 const URL_BASE = process.env.EDGE_SUPABASE_URL ?? ''
@@ -114,14 +114,34 @@ suite('sign-quote 통합 (로컬 스택)', () => {
     return fetch(FUNCTION_URL, { method: 'POST', headers, body: JSON.stringify(body) })
   }
 
-  function signBody(quoteId: string, total: number) {
-    return { quoteId, version: 1, total, signerName: CUSTOMER, signaturePng: SIGNATURE_PNG, agreed: true }
+  // 화면이 보여 주는 것과 같은 미리보기의 지문을 만들어 보낸다
+  async function signBody(quoteId: string, total: number) {
+    const profile = await owner.from('tenant_profiles').select('name, owner_name, biz_no, address, phone, footer').maybeSingle()
+    if (profile.error) throw profile.error
+    const p = profile.data ?? { name: '', owner_name: '', biz_no: '', address: '', phone: '', footer: '' }
+    const row = await owner.from('quotes').select('quote_no, input, price_list_version_id').eq('id', quoteId).single()
+    if (row.error) throw row.error
+    const version = await owner.from('price_list_versions').select('doc').eq('id', row.data.price_list_version_id).single()
+    if (version.error) throw version.error
+    const doc = version.data.doc as PriceList
+    const input = row.data.input as QuoteInput
+    const quoteDate = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
+    const html = renderQuoteDoc({
+      quoteNo: row.data.quote_no,
+      date: quoteDate,
+      supplier: { name: p.name, owner: p.owner_name, bizNo: p.biz_no, address: p.address, phone: p.phone, footer: p.footer },
+      customer: { name: CUSTOMER, phone: '010-0000-0000', address: '서울시' },
+      input,
+      result: priceQuote(doc, input),
+      vatDisplay: doc.settings.vatDisplay,
+    })
+    return { quoteId, version: 1, total, signerName: CUSTOMER, signaturePng: SIGNATURE_PNG, agreed: true, docHash: await docDigest(html), quoteDate }
   }
 
   it('올바른 합계면 200과 서명 행을 만들고, 견적안을 signed로 바꾼다', async () => {
     const { quoteId, total } = await draftQuote()
 
-    const res = await callSign(signBody(quoteId, total))
+    const res = await callSign(await signBody(quoteId, total))
     expect(res.status).toBe(200)
     const json = (await res.json()) as { signatureId: string }
     expect(typeof json.signatureId).toBe('string')
@@ -138,10 +158,10 @@ suite('sign-quote 통합 (로컬 스택)', () => {
 
   it('같은 요청을 다시 보내면 409 conflict', async () => {
     const { quoteId, total } = await draftQuote()
-    const first = await callSign(signBody(quoteId, total))
+    const first = await callSign(await signBody(quoteId, total))
     expect(first.status).toBe(200)
 
-    const again = await callSign(signBody(quoteId, total))
+    const again = await callSign(await signBody(quoteId, total))
     expect(again.status).toBe(409)
     expect(await again.json()).toEqual({ code: 'conflict' })
   })
@@ -149,7 +169,7 @@ suite('sign-quote 통합 (로컬 스택)', () => {
   it('합계가 다르면 409 amount_mismatch와 서버 합계를 돌려준다', async () => {
     const { quoteId, total } = await draftQuote()
 
-    const res = await callSign(signBody(quoteId, total + 1))
+    const res = await callSign(await signBody(quoteId, total + 1))
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ code: 'amount_mismatch', serverTotal: total })
   })
@@ -157,7 +177,7 @@ suite('sign-quote 통합 (로컬 스택)', () => {
   it('토큰이 없으면 401 unauthorized', async () => {
     const { quoteId, total } = await draftQuote()
 
-    const res = await callSign(signBody(quoteId, total), null)
+    const res = await callSign(await signBody(quoteId, total), null)
     expect(res.status).toBe(401)
     expect(await res.json()).toEqual({ code: 'unauthorized' })
   })

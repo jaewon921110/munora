@@ -55,7 +55,7 @@ function builder(table: string) {
       call.ops.push({ name, args })
       return chain
     }
-  for (const name of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'order', 'range']) chain[name] = step(name)
+  for (const name of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'order', 'range', 'gt', 'limit']) chain[name] = step(name)
   const run = (): Promise<Result> => {
     h.log.push(`${table}:${call.ops.map((o) => o.name).join('.')}`)
     return Promise.resolve(h.respond(call))
@@ -683,7 +683,7 @@ describe('온라인 승인 표시', () => {
       { consult_id: 'c4', status: 'draft', quote_approvals: null },
     ]
     h.respond = (call) => {
-      if (call.table === 'quotes' && call.ops.some((o) => o.name === 'range')) return { data: badgeRows, error: null }
+      if (call.table === 'quotes' && call.ops.some((o) => o.name === 'limit')) return { data: badgeRows, error: null }
       return { data: [], error: null }
     }
 
@@ -693,7 +693,7 @@ describe('온라인 승인 표시', () => {
     expect(store.approvalBadges.get('c2')).toBe('만료')
     expect(store.approvalBadges.get('c3')).toBe('승인 대기')
     expect(store.approvalBadges.has('c4')).toBe(false)
-    const badgeQuery = h.calls.find((c) => c.table === 'quotes' && c.ops.some((o) => o.name === 'range'))
+    const badgeQuery = h.calls.find((c) => c.table === 'quotes' && c.ops.some((o) => o.name === 'limit'))
     expect(badgeQuery).toBeDefined()
     if (badgeQuery === undefined) return
     expect(String(argsOf(badgeQuery, 'select')[0])).toContain('quote_approvals(')
@@ -706,7 +706,7 @@ describe('온라인 승인 표시', () => {
     h.respond = (call) => {
       // 상담은 첫 쪽에만 준다(빈 쪽이 와야 읽기가 끝난다)
       if (call.table === 'consults') return { data: call.ops.some((o) => o.name === 'range' && o.args[0] === 0) ? [CONSULT_ROW] : [], error: null }
-      if (call.table === 'quotes' && call.ops.some((o) => o.name === 'range')) return { data: null, error: { message: 'boom' } }
+      if (call.table === 'quotes' && call.ops.some((o) => o.name === 'limit')) return { data: null, error: { message: 'boom' } }
       return { data: [], error: null }
     }
 
@@ -730,5 +730,26 @@ describe('구성원만 읽기', () => {
     const store = useConsults()
     await store.loadMembers()
     expect(store.members).toEqual([{ userId: 'u2', name: '박팀장' }])
+  })
+})
+
+describe('승인 배지 1,000건 초과', () => {
+  it('1,000행이 넘으면 다음 쪽도 읽는다', async () => {
+    signIn()
+    const store = useConsults()
+    const row = (id: string) => ({
+      consult_id: id,
+      status: 'revision_requested',
+      quote_approvals: [{ status: 'revision', expires_at: '2099-01-01T00:00:00Z', created_at: '2026-12-01T00:00:00Z', note: null }],
+    })
+    h.respond = (call) => {
+      if (call.table !== 'quotes' || !call.ops.some((o) => o.name === 'limit')) return { data: [], error: null }
+      const after = call.ops.find((o) => o.name === 'gt')?.args[1]
+      return { data: after === undefined ? Array.from({ length: 1000 }, (_, i) => ({ id: `q${i}`, ...row(`c${i}`) })) : [{ id: 'z', ...row('last') }], error: null }
+    }
+
+    await store.loadList()
+
+    expect(store.approvalBadges.get('last')).toBe('수정 요청')
   })
 })

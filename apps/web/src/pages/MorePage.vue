@@ -16,9 +16,7 @@ async function logout() {
   busy.value = true
   error.value = ''
   try {
-    // 올리지 못한 견적은 올려 보고, 남으면 확인받은 뒤에만 지운다
-    if (!(await editor.prepareSignOut((n) => window.confirm(UI.offline.confirmLogout(n))))) return
-    await session.signOut()
+    await editor.signOutSafely()
   } catch (e) {
     error.value = errorText(e)
   } finally {

@@ -115,7 +115,6 @@ export function draftOf(p: Placement, photoId: string, quote: CompositeQuote, ca
 }
 
 // 미리 보기: 고른 효과를 차례로 얹는다(뒤가 이김). 입력 모양은 바꾸지 않는다.
-// 미리 고른 효과는 같은 모양 값을 가진 원래 값을 이긴다(뒤가 이긴다). 입력 look은 바꾸지 않는다.
 export function previewLook(look: Look, picks: Effect[]): Look {
   let out: Look = { ...look }
   for (const e of picks) out = { ...out, ...e }

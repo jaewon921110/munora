@@ -353,7 +353,10 @@ async function remove(): Promise<void> {
   font-weight: 600;
 }
 
+/* 전역 button의 width: 100%를 되돌린다. 안 그러면 가운데 작성자·시각이 여러 줄로 눌린다 */
 .inline {
+  width: auto;
+  flex: none;
   min-width: 72px;
 }
 

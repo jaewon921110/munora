@@ -159,3 +159,10 @@ function again() {
     </section>
   </main>
 </template>
+
+<style scoped>
+/* 아래 화면 이동 링크와 왼쪽을 맞춘다 */
+.link {
+  padding: 0;
+}
+</style>

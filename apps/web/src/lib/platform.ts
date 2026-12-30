@@ -11,7 +11,8 @@ const Print = registerPlugin<{ print(options: { html: string; name: string }): P
 // 다른 사람에게 보낼 링크의 주소. 앱 화면의 주소는 https://localhost라 앱 빌드는 웹 주소를 따로 받는다
 export function webOrigin(): string {
   const configured: string | undefined = import.meta.env.VITE_PUBLIC_WEB_URL
-  return (configured || location.origin).replace(/\/$/, '')
+  // 오리진만 쓴다. 설정값의 끝 빗금·공백이 링크에 섞이지 않는다.
+  return new URL(configured || location.origin).origin
 }
 
 export const canShare = isApp || (typeof navigator !== 'undefined' && typeof navigator.share === 'function')
@@ -25,10 +26,36 @@ export function printHtml(html: string, name: string): Promise<void> {
   return Print.print({ html, name })
 }
 
+// 공유한 파일에는 고객 자료가 들어 있다. 받는 앱이 언제 다 읽는지 알 수 없어, 한 시간이 지난 것만
+// 앱 시작과 다음 공유 때 지운다. 공유마다 폴더가 달라 앞 파일을 덮거나 바로 지우지 않는다.
+const SHARE_KEEP_MS = 60 * 60 * 1000
+
+export async function cleanShared(): Promise<void> {
+  if (!isApp) return
+  // 예전 버전은 캐시 바로 아래에 썼다
+  const root = await Filesystem.readdir({ path: '', directory: Directory.Cache }).catch(() => null)
+  for (const f of root?.files ?? []) {
+    if (/^(정산-\d{4}-\d{2}\.csv|munora-composite\.jpg)$/.test(f.name)) {
+      await Filesystem.deleteFile({ path: f.name, directory: Directory.Cache }).catch(() => undefined)
+    }
+  }
+  const found = await Filesystem.readdir({ path: 'share', directory: Directory.Cache }).catch(() => null)
+  for (const f of found?.files ?? []) {
+    if (Date.now() - parseInt(f.name, 10) > SHARE_KEEP_MS) {
+      await Filesystem.rmdir({ path: `share/${f.name}`, directory: Directory.Cache, recursive: true }).catch(() => undefined)
+    }
+  }
+}
+
+async function sharePath(name: string): Promise<string> {
+  await cleanShared()
+  return `share/${Date.now()}-${crypto.randomUUID()}/${name}`
+}
+
 // 앱에는 내려받기가 없다. 캐시에 파일을 만든 뒤 공유 창으로 넘긴다
 export async function saveTextFile(name: string, text: string, type: string): Promise<void> {
   if (isApp) {
-    const { uri } = await Filesystem.writeFile({ path: name, data: text, directory: Directory.Cache, encoding: Encoding.UTF8 })
+    const { uri } = await Filesystem.writeFile({ path: await sharePath(name), data: text, directory: Directory.Cache, encoding: Encoding.UTF8, recursive: true })
     // 공유 창을 그냥 닫으면 거절되는데, 오류가 아니다
     await Share.share({ files: [uri] }).catch((e: unknown) => {
       if (!(e instanceof Error && /cancel/i.test(e.message))) throw e
@@ -60,7 +87,7 @@ export async function shareImage(name: string, blob: Blob): Promise<void> {
       reader.readAsDataURL(blob)
     })
     // encoding 없이 쓰면 base64를 그대로 파일로 만든다
-    const { uri } = await Filesystem.writeFile({ path: name, data, directory: Directory.Cache })
+    const { uri } = await Filesystem.writeFile({ path: await sharePath(name), data, directory: Directory.Cache, recursive: true })
     await Share.share({ files: [uri] }).catch((e: unknown) => {
       if (!cancelled(e)) throw e
     })
