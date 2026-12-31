@@ -8,8 +8,9 @@ export interface DownloadJob {
   userId: string
   tenantId: string
   signal: AbortSignal
-  // 서버의 지금 권한. 화면의 membership은 관리자가 회수해도 바로 바뀌지 않는다
-  allowed: () => Promise<boolean>
+  // 서버의 지금 권한과, 담는 상담을 지금도 모두 볼 수 있는지.
+  // 화면의 membership은 관리자가 회수해도 바로 바뀌지 않는다
+  allowed: (consultIds: string[]) => Promise<boolean>
 }
 
 export function downloadErrorText(e: unknown): string {
@@ -30,11 +31,18 @@ export function useCaseDownload(key?: () => unknown): () => DownloadJob | null {
     const tenantId = session.membership?.tenantId
     if (!userId || !tenantId || !session.membership?.can.download) return null
     controller = new AbortController()
-    // 권한만 읽는다. 다른 조회를 끼우면 그사이의 회수를 놓친다
-    const allowed = async () => {
-      const { data, error } = await supabase.from('memberships').select('role, tenant_id, perms, perm_sets(perms)').eq('user_id', userId).maybeSingle()
-      if (error) throw error
-      const row = data as unknown as { role: Role; tenant_id: string; perms: EffectiveInput['override']; perm_sets: { perms: EffectiveInput['set'] } | null } | null
+    // 권한과 열람 범위만 함께 묻는다. 차례로 묻거나 다른 조회를 끼우면 그사이의 회수를 놓친다
+    const allowed = async (consultIds: string[]) => {
+      // 주소가 너무 길어지지 않게 100건씩 묻는다. 볼 수 없는 상담은 RLS가 세지 않는다
+      const chunks = Array.from({ length: Math.ceil(consultIds.length / 100) }, (_, i) => consultIds.slice(i * 100, (i + 1) * 100))
+      const [member, seen] = await Promise.all([
+        supabase.from('memberships').select('role, tenant_id, perms, perm_sets(perms)').eq('user_id', userId).maybeSingle(),
+        Promise.all(chunks.map((ids) => supabase.from('consults').select('id', { count: 'exact', head: true }).in('id', ids))),
+      ])
+      const failed = member.error ?? seen.find((r) => r.error)?.error
+      if (failed) throw failed
+      if (seen.reduce((n, r) => n + (r.count ?? 0), 0) !== consultIds.length) return false
+      const row = member.data as unknown as { role: Role; tenant_id: string; perms: EffectiveInput['override']; perm_sets: { perms: EffectiveInput['set'] } | null } | null
       return row !== null && row.tenant_id === tenantId && effectivePerm({ role: row.role, override: row.perms, set: row.perm_sets?.perms }, 'download')
     }
     return { userId, tenantId, signal: controller.signal, allowed }

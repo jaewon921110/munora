@@ -81,6 +81,12 @@ describe('downloadCases 취소', () => {
     expect(h.save).not.toHaveBeenCalled()
   })
 
+  it('권한 조회에 ZIP에 담는 상담을 넘긴다', async () => {
+    const allowed = vi.fn<(consultIds: string[]) => Promise<boolean>>(async () => true)
+    await downloadCases('t', [CASE], () => undefined, { userId: 'a', signal: new AbortController().signal, allowed })
+    expect(allowed).toHaveBeenCalledWith(['c'])
+  })
+
   it('권한이 이미 회수됐으면 사진을 받지 않는다', async () => {
     h.allowed = false
     await expect(run()).rejects.toThrow('forbidden')

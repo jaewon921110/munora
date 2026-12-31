@@ -96,7 +96,7 @@ export async function downloadCases(
   tenantId: string,
   cases: Case[],
   onProgress: (done: number, total: number) => void,
-  job: { userId: string; signal: AbortSignal; allowed: () => Promise<boolean> },
+  job: { userId: string; signal: AbortSignal; allowed: (consultIds: string[]) => Promise<boolean> },
 ): Promise<void> {
   // 앱이 계정 변경을 알기 전에도 SDK의 세션은 바뀌어 있을 수 있어 둘 다 본다
   const check = async () => {
@@ -109,7 +109,7 @@ export async function downloadCases(
   // 권한 조회를 마지막 대기로 둔다. 뒤에 세션 확인을 더 기다리면 그사이의 회수를 놓친다
   const confirm = async () => {
     await check()
-    if (!(await job.allowed())) throw new Error('forbidden')
+    if (!(await job.allowed(cases.map((c) => c.consultId)))) throw new Error('forbidden')
     if (job.signal.aborted) throw new DOMException('cancelled', 'AbortError')
   }
   await confirm()

@@ -5,11 +5,17 @@ import { useSession, type SessionMembership } from '../stores/session'
 import { ERROR_MESSAGES, UI } from '../messages'
 import { downloadErrorText, useCaseDownload, type DownloadJob } from './useCaseDownload'
 
-const h = vi.hoisted(() => ({ row: null as unknown, read: [] as string[] }))
+const h = vi.hoisted(() => ({ row: null as unknown, read: [] as string[], hidden: [] as string[], asked: [] as number[] }))
 vi.mock('./supabase', () => ({
   supabase: {
     from: (table: string) => ({
       select: () => ({
+        // 상담 열람 범위(RLS): 볼 수 없는 상담은 세어지지 않는다
+        in: async (_column: string, ids: string[]) => {
+          h.read.push(table)
+          h.asked.push(ids.length)
+          return { count: ids.filter((id) => !h.hidden.includes(id)).length, error: null }
+        },
         eq: () => ({
           maybeSingle: async () => {
             h.read.push(table)
@@ -73,14 +79,26 @@ describe('useCaseDownload', () => {
     ['다른 업체', { download: true }, 't2', false],
   ])('서버의 지금 권한을 다시 읽는다: %s', async (_name, perms, tenant, expected) => {
     h.row = { role: 'staff', tenant_id: tenant, perms, perm_sets: null, tenants: { name: '업체', status: 'active' } }
-    await expect(begin().job.allowed()).resolves.toBe(expected)
+    await expect(begin().job.allowed(['c1'])).resolves.toBe(expected)
   })
 
-  it('권한만 읽는다. 다른 조회를 끼우면 그사이의 회수를 놓친다', async () => {
+  it('권한과 열람 범위만 함께 읽는다. 차례로 읽거나 다른 조회를 끼우면 그사이의 회수를 놓친다', async () => {
     h.row = { role: 'staff', tenant_id: 't1', perms: { download: true }, perm_sets: null, tenants: { name: '업체', status: 'active' } }
     h.read.length = 0
-    await begin().job.allowed()
-    expect(h.read).toEqual(['memberships'])
+    const pending = begin().job.allowed(['c1'])
+    expect([...h.read].sort()).toEqual(['consults', 'memberships'])
+    await pending
+  })
+
+  it('열람할 수 없게 된 상담이 하나라도 있으면 거절한다. 많으면 나눠 묻는다', async () => {
+    h.row = { role: 'staff', tenant_id: 't1', perms: { download: true }, perm_sets: null, tenants: { name: '업체', status: 'active' } }
+    const ids = Array.from({ length: 150 }, (_, i) => `c${i}`)
+    h.asked.length = 0
+    await expect(begin().job.allowed(ids)).resolves.toBe(true)
+    expect(h.asked).toEqual([100, 50])
+    h.hidden.push('c120')
+    await expect(begin().job.allowed(ids)).resolves.toBe(false)
+    h.hidden.length = 0
   })
 
   it('화면을 벗어나면 취소한다', () => {

@@ -59,6 +59,8 @@ function isArea(w: string, prev: string | undefined): boolean {
 // 건물 이름은 라벨과 폴더 이름에만 쓰고 지도에는 보내지 않는다.
 // shortcut: 지번은 호수와 가릴 수 없어 보내지 않는다(지번 주소의 핀은 동 단위). 건물번호 없이 '테헤란로 301'로 쓴 호수는
 // 가리지 못한다. 상세주소 칸을 따로 받게 되면 이 판별을 없애고 지번을 되살린다.
+// '101-1002'처럼 부번이 세 자리 이상이면 동·호일 수 있어 건물번호로 보지 않는다(그런 건물번호의 핀은 도로 단위).
+const UNIT_LIKE = /[0-9]-[0-9]{3,}(번지)?$/
 function addressOf(words: string[]): string {
   const kept: string[] = []
   // 마지막으로 담은 동·리·도로명
@@ -75,8 +77,10 @@ function addressOf(words: string[]): string {
       if (stem === '') {
         // 띄어 쓴 번호는 도로명(또는 '도로명 지하') 바로 뒤일 때만 건물번호다
         const before = kept.at(-1) === '지하' ? kept.at(-2) : kept.at(-1)
-        if (lot[2] !== '산' && before !== undefined && ROAD.test(before)) kept.push(w)
-      } else if (ROAD.test(stem)) kept.push((area = w))
+        if (UNIT_LIKE.test(w)) {
+          if (kept.at(-1) === '지하') kept.pop()
+        } else if (lot[2] !== '산' && before !== undefined && ROAD.test(before)) kept.push(w)
+      } else if (ROAD.test(stem)) kept.push((area = UNIT_LIKE.test(w) ? stem : w))
       // 붙여 쓴 '역삼동123'은 동 이름까지만
       else if (isArea(stem, kept.at(-1))) kept.push((area = stem))
       break

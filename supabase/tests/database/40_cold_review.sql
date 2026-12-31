@@ -84,6 +84,20 @@ select throws_ok($$select public.option_group_set_unit('00000000-0000-0000-0000-
 select is(pg_temp.opt(), '15/-', '충돌이면 금액이 남는다');
 select tests.as_service();
 
+-- 단위를 바꾸는 사이 업체가 중지되면 옵션 갱신이 RLS로 0행이 된다. 성공으로 끝나면 옛 금액이 새 단위로 읽힌다
+create function pg_temp.suspend() returns trigger language plpgsql security definer
+as $$ begin update public.tenants set status = 'suspended' where id = current_setting('t.co')::uuid; return null; end $$;
+create trigger zz_test_suspend after update on public.option_groups
+  for each statement execute function pg_temp.suspend();
+select tests.as_user(current_setting('t.owner')::uuid);
+select throws_ok($$select public.option_group_set_unit('00000000-0000-0000-0000-0000000000a1', 'percent', 'fixed', null, pg_temp.seen())$$,
+  'P0001', 'forbidden', '중간에 쓰기가 막히면 성공하지 않는다');
+select is(
+  (select unit from public.option_groups where id = '00000000-0000-0000-0000-0000000000a1'), 'percent', '단위 변경도 되돌린다');
+select is(pg_temp.opt(), '15/-', '금액도 남는다');
+select tests.as_service();
+drop trigger zz_test_suspend on public.option_groups;
+
 -- 하루 넘게 행 없이 남은 파일에는 뒤늦게 사진 행을 달 수 없다(파기와 겹치지 않게)
 insert into storage.objects (bucket_id, name, created_at) values
   ('consult-photos', current_setting('t.co') || '/' || current_setting('t.y') || '/00000000-0000-0000-0000-0000000000b1.jpg', now() - interval '2 days'),

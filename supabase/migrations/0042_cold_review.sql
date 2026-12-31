@@ -530,6 +530,7 @@ language plpgsql security invoker set search_path = ''
 as $$
 declare
   v_old text;
+  v_rows bigint;
 begin
   select g.unit into v_old from public.option_groups g where g.id = p_group for update;
   if not found then
@@ -540,6 +541,10 @@ begin
     raise exception 'conflict';
   end if;
   update public.option_groups set unit = p_unit, qty_basis = p_qty_basis where id = p_group;
+  -- 그 사이 업체 중지·권한 회수가 커밋되면 RLS가 오류 없이 0행만 바꾼다. 일부만 바뀐 채 성공하지 않는다
+  if not found then
+    raise exception 'forbidden';
+  end if;
   -- 비율 경계를 넘을 때만 비운다
   if (v_old = 'percent') is distinct from (p_unit = 'percent') then
     -- 확인 창에 없던 옵션이나 그 사이 바뀐 금액은 지우지 않는다: 화면이 본 [id, 판매가, 원가] 목록과 같아야 한다.
@@ -551,6 +556,10 @@ begin
       raise exception 'conflict';
     end if;
     update public.options set price = 0, cost = null where group_id = p_group;
+    get diagnostics v_rows = row_count;
+    if v_rows <> jsonb_array_length(p_seen) then
+      raise exception 'forbidden';
+    end if;
   end if;
 end;
 $$;
@@ -721,3 +730,19 @@ $$;
 
 revoke all on function public.quote_costs_save(uuid, integer, jsonb, jsonb) from public, anon;
 grant execute on function public.quote_costs_save(uuid, integer, jsonb, jsonb) to authenticated;
+
+-- 8. 파기(retention_purge)는 consults의 트리거를 꺼 표를 잠근 뒤 대상을 고른다. AS 표는 잠그지 않아, 그 사이에
+--    저장한 AS가 상담과 함께 지워졌다. AS 저장이 consults의 쓰기 잠금을 먼저 잡게 해 파기와 차례로 돌게 한다.
+--    행 잠금을 쥔 채 기다리면 파기와 교착하므로 다른 트리거보다 먼저 돌게 이름을 정한다(트리거는 이름순).
+create function private.consult_services_purge_wait() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  lock table public.consults in row exclusive mode;
+  return new;
+end;
+$$;
+revoke all on function private.consult_services_purge_wait() from public, anon, authenticated, service_role;
+create trigger consult_services_a_purge_wait
+  before insert on public.consult_services
+  for each row execute function private.consult_services_purge_wait();
