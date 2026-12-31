@@ -1,4 +1,4 @@
-import { ROLES, type Role } from '@munora/schema'
+import { ROLES, effectivePerm, type EffectiveInput, type Role } from '@munora/schema'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { webOrigin } from '../lib/platform'
@@ -86,6 +86,11 @@ export const useMembers = defineStore('members', () => {
   const inviteLink = ref('')
   // 사용자나 업체가 바뀔 때마다 올라간다. 바뀌기 전에 시작한 조회·처리는 결과를 쓰지 못한다.
   let epoch = 0
+  // ZIP 내려받기가 켜진 구성원. 읽기 전에는 꺼진 것으로 보지 않는다
+  const downloaders = ref(new Set<string>())
+  const downloadersLoaded = ref(false)
+  // 공용 error에 넣으면 방금 한 저장의 성공 안내가 가려진다
+  const downloadersError = ref('')
   // 마지막으로 본 업체. 스토어가 세션 뒤에 만들어져도 바뀜을 잡도록 시작할 때 현재 값을 적어 둔다.
   let tenantSeen: string | null = session.membership?.tenantId ?? null
 
@@ -97,6 +102,9 @@ export const useMembers = defineStore('members', () => {
     busy.value = false
     error.value = ''
     inviteLink.value = ''
+    downloaders.value = new Set()
+    downloadersLoaded.value = false
+    downloadersError.value = ''
   }
 
   watch(
@@ -128,7 +136,8 @@ export const useMembers = defineStore('members', () => {
       .from('invitations')
       .select('id, email, role, expires_at')
       .is('accepted_at', null)
-      .gt('expires_at', new Date().toISOString())
+      // 취소는 만료 시각을 당긴다. 기기 시계가 아니라 DB 시각('now')으로 거른다
+      .gt('expires_at', 'now')
     if (inviteError) throw inviteError
     if (mine !== epoch) return
     members.value = (memberData as MemberRow[]).map((row) => ({
@@ -184,24 +193,29 @@ export const useMembers = defineStore('members', () => {
     return canShowControls(me, { role, userId }, session.user?.id)
   }
 
-  // 사진 내려받기를 따로 허용한 구성원. 사장·관리자는 역할로 이미 가능하다
-  const downloaders = ref(new Set<string>())
+  // ZIP 내려받기가 되는 구성원(덮어쓰기 > 권한 세트 > 역할)
+  interface PermRow {
+    role: Role
+    perms: EffectiveInput['override'] | null
+    perm_sets: { perms: EffectiveInput['set'] } | null
+  }
+  const canDownload = (r: PermRow) => effectivePerm({ role: r.role, override: r.perms ?? {}, set: r.perm_sets?.perms }, 'download')
   async function readDownloaders(): Promise<void> {
-    const { data, error: failed } = await supabase.from('memberships').select('user_id, perms')
+    const mine = epoch
+    const { data, error: failed } = await supabase.from('memberships').select('user_id, role, perms, perm_sets(perms)')
+    if (mine !== epoch) return
+    // 낡은 체크 상태를 보이지 않게 읽지 못한 것으로 둔다
+    downloadersLoaded.value = !failed
+    downloadersError.value = failed ? messageFor(failed) : ''
     if (failed) return
-    const rows = (data ?? []) as { user_id: string; perms: Record<string, unknown> | null }[]
-    downloaders.value = new Set(rows.filter((r) => r.perms?.download === true).map((r) => r.user_id))
+    const rows = (data ?? []) as unknown as (PermRow & { user_id: string })[]
+    downloaders.value = new Set(rows.filter(canDownload).map((r) => r.user_id))
   }
 
-  // member_set_perms는 권한 덮어쓰기 전체를 바꾸므로 지금 값을 읽어 download만 고친다
+  // 덮어쓰기 전체를 되쓰지 않고 DB가 잠근 행에서 download만 고친다. 먼저 읽지 않아 누른 사람의 세션으로 바로 나간다
   function setDownload(userId: string, on: boolean): Promise<void> {
     return run(async () => {
-      const { data, error: failed } = await supabase.from('memberships').select('perms').eq('user_id', userId).single()
-      if (failed) throw failed
-      const perms = { ...((data as { perms: Record<string, boolean> | null }).perms ?? {}) }
-      if (on) perms.download = true
-      else delete perms.download
-      await callRpc('member_set_perms', { p_user: userId, p_perms: perms })
+      await callRpc('member_set_download', { p_user: userId, p_on: on })
       await readDownloaders()
     })
   }
@@ -209,6 +223,7 @@ export const useMembers = defineStore('members', () => {
   function setRole(userId: string, role: Role): Promise<void> {
     return run(async () => {
       await callRpc('member_set_role', { p_user: userId, p_role: role })
+      await readDownloaders()
     })
   }
 
@@ -249,6 +264,8 @@ export const useMembers = defineStore('members', () => {
     error,
     inviteLink,
     downloaders,
+    downloadersLoaded,
+    downloadersError,
     readDownloaders,
     setDownload,
     canEdit,

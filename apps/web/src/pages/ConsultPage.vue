@@ -10,6 +10,7 @@ import ScheduleForm from '../components/schedule/ScheduleForm.vue'
 import { clock } from '../lib/clock'
 import { offline } from '../lib/connection'
 import { consultAbility } from '../lib/consultAbility'
+import { downloadErrorText, useCaseDownload } from '../lib/useCaseDownload'
 import { installBadge, today } from '../lib/schedule'
 import { ERROR_MESSAGES, UI } from '../messages'
 import {
@@ -86,19 +87,22 @@ onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
 onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
 
 // 시공을 마친 상담의 사진을 ZIP으로 내려받는다(download 권한)
+const startDownload = useCaseDownload(() => route.params.id)
 const downloading = ref('')
 const downloadError = ref('')
 async function downloadPhotos(consultId: string): Promise<void> {
-  const tenant = session.membership?.tenantId
-  if (!tenant || downloading.value) return
+  if (downloading.value) return
+  const job = startDownload()
+  if (!job) return
   downloadError.value = ''
   downloading.value = UI.cases.loading
   try {
     const found = await readCase(consultId)
+    if (job.signal.aborted) return
     if (!found) downloadError.value = UI.cases.noPhotos
-    else await downloadCases(tenant, [found], (done, total) => (downloading.value = UI.cases.downloading(done, total)))
-  } catch {
-    downloadError.value = UI.cases.downloadFailed
+    else await downloadCases(job.tenantId, [found], (done, total) => (downloading.value = UI.cases.downloading(done, total)), job)
+  } catch (e) {
+    if (!job.signal.aborted && (e as Error).name !== 'AbortError') downloadError.value = downloadErrorText(e)
   } finally {
     downloading.value = ''
   }

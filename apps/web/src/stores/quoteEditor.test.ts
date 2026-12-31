@@ -203,6 +203,8 @@ async function settle(): Promise<void> {
 }
 
 beforeEach(() => {
+  // Node 24의 navigator.locks는 시험 사이에 잠금이 남는다(Node 22에는 없다). 잠금 시험만 따로 흉내 낸다.
+  vi.stubGlobal('navigator', { onLine: true })
   vi.useFakeTimers()
   vi.clearAllMocks()
   h.calls.length = 0

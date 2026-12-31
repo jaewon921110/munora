@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { downloadCases, listCases, type Case } from '../lib/cases'
 import { loadMaps, locate, mapKey } from '../lib/kakaoMap'
 import { photoPath, signedUrls } from '../lib/photos'
+import { downloadErrorText, useCaseDownload } from '../lib/useCaseDownload'
 import { UI, errorText } from '../messages'
 import { useSession } from '../stores/session'
 
@@ -18,6 +19,7 @@ const search = ref('')
 const thumbs = ref(new Map<string, string>())
 const progress = ref('')
 const mapEl = ref<HTMLElement | null>(null)
+const startDownload = useCaseDownload()
 
 const groups = computed(() => {
   const out = new Map<string, Case[]>()
@@ -88,14 +90,15 @@ async function load(): Promise<void> {
 }
 
 async function download(list: Case[]): Promise<void> {
-  const tenant = session.membership?.tenantId
-  if (!tenant || progress.value) return
+  if (progress.value) return
+  const job = startDownload()
+  if (!job) return
   error.value = ''
   progress.value = UI.cases.downloading(0, list.reduce((n, c) => n + c.photos.length, 0))
   try {
-    await downloadCases(tenant, list, (done, total) => (progress.value = UI.cases.downloading(done, total)))
-  } catch {
-    error.value = UI.cases.downloadFailed
+    await downloadCases(job.tenantId, list, (done, total) => (progress.value = UI.cases.downloading(done, total)), job)
+  } catch (e) {
+    if (!job.signal.aborted && (e as Error).name !== 'AbortError') error.value = downloadErrorText(e)
   } finally {
     progress.value = ''
   }
@@ -151,14 +154,15 @@ onMounted(load)
         ref="mapEl"
         class="map"
       />
-      <label class="search">
-        {{ UI.cases.search }}
+      <div class="field search">
+        <label for="case-search">{{ UI.cases.search }}</label>
         <input
+          id="case-search"
           v-model="search"
           type="search"
           @input="picked = null"
         >
-      </label>
+      </div>
       <button
         v-if="picked !== null"
         type="button"
@@ -232,8 +236,7 @@ onMounted(load)
 }
 
 .search {
-  display: block;
-  margin: 16px 0 8px;
+  margin-top: 16px;
 }
 
 .hint {

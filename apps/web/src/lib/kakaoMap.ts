@@ -20,7 +20,6 @@ export interface KakaoMaps {
   event: { addListener(target: object, type: string, handler: () => void): void }
   services: {
     Geocoder: new () => { addressSearch(q: string, done: Found): void }
-    Places: new () => { keywordSearch(q: string, done: Found): void }
   }
 }
 
@@ -56,19 +55,20 @@ export function loadMaps(): Promise<KakaoMaps> {
 
 const found = new Map<string, Point | null>()
 
-// 아파트는 단지 이름으로, 안 나오면 주소로 찾는다. 주택은 주소로 찾는다.
+// 주소로만 찾는다. 건물 이름은 호수 같은 상세주소가 섞일 수 있어 지도에 보내지 않는다.
+// shortcut: 지번 주소와 번지 없는 주소는 핀이 동·구 단위라 겹친다. 상세주소 칸을 따로 받으면 건물 검색을 되살릴 수 있다.
 export async function locate(maps: KakaoMaps, place: Place): Promise<Point | null> {
-  const known = found.get(place.query)
+  const { query } = place
+  if (!query) return null
+  const known = found.get(query)
   if (known !== undefined) return known
-  const ask = (run: (done: Found) => void) =>
-    new Promise<Point | null>((resolve) =>
-      run((result, status) => {
-        const first = status === 'OK' ? result[0] : undefined
-        resolve(first ? { lat: first.y, lng: first.x } : null)
-      }),
-    )
-  const byName = place.complex === null ? null : await ask((done) => new maps.services.Places().keywordSearch(`${place.query.split(' ').slice(0, 2).join(' ')} ${place.label}`, done))
-  const point = byName ?? (place.query ? await ask((done) => new maps.services.Geocoder().addressSearch(place.query, done)) : null)
-  found.set(place.query, point)
-  return point
+  return new Promise((resolve) =>
+    new maps.services.Geocoder().addressSearch(query, (result, status) => {
+      const first = status === 'OK' ? result[0] : undefined
+      const point = first ? { lat: first.y, lng: first.x } : null
+      // 일시 오류는 기억하지 않아 다음에 다시 묻는다
+      if (status !== 'ERROR') found.set(query, point)
+      resolve(point)
+    }),
+  )
 }
