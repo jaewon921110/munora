@@ -119,8 +119,6 @@ describe('useMembers', () => {
   })
 
   it('load는 member_list와 대기 초대(미수락·미만료)를 읽는다', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-12-04T00:00:00.000Z'))
     await signedInAs(OWNER)
     const members = useMembers()
 
@@ -129,7 +127,8 @@ describe('useMembers', () => {
     expect(h.rpc).toHaveBeenCalledWith('member_list')
     expect(h.from).toHaveBeenCalledWith('invitations')
     expect(h.is).toHaveBeenCalledWith('accepted_at', null)
-    expect(h.gt).toHaveBeenCalledWith('expires_at', '2026-12-04T00:00:00.000Z')
+    // 'now'는 DB가 푼다. 취소는 만료 시각을 당기는 것이라 기기 시계로 거르면 목록이 틀린다
+    expect(h.gt).toHaveBeenCalledWith('expires_at', 'now')
     expect(members.members).toEqual([
       { userId: 'u2', email: 'hong@example.com', displayName: null, role: 'counselor' },
       { userId: 'u3', email: 'lee@example.com', displayName: null, role: 'staff' },
@@ -304,6 +303,68 @@ describe('useMembers', () => {
 
     expect(h.rpc).toHaveBeenCalledWith('invite_revoke', { p_invitation: 'i1' })
     expect(h.log).toEqual(['invite_revoke', 'member_list', 'invitations'])
+  })
+})
+
+describe('ZIP 내려받기 권한', () => {
+  function memberRow(perms: Record<string, boolean>, set: Record<string, boolean> | null) {
+    const row = { user_id: 'u2', role: 'staff', perms, perm_sets: set === null ? null : { perms: set } }
+    h.select.mockImplementation(() =>
+      Object.assign(Promise.resolve({ data: [row], error: null }), {
+        eq: () => ({ maybeSingle: h.maybeSingle, single: async () => ({ data: row, error: null }) }),
+      }),
+    )
+  }
+
+  it('권한 세트로 받은 사람도 켜진 것으로 보인다', async () => {
+    await signedInAs(OWNER)
+    memberRow({}, { download: true })
+    const members = useMembers()
+    await members.readDownloaders()
+    expect(members.downloaders.has('u2')).toBe(true)
+  })
+
+  it('역할을 바꾸면 다시 읽는다', async () => {
+    await signedInAs(OWNER)
+    memberRow({}, { download: true })
+    const members = useMembers()
+    await members.setRole('u2', 'staff')
+    expect(members.downloaders.has('u2')).toBe(true)
+  })
+
+  it('업체가 바뀌면 비우고, 바뀌기 전에 시작한 조회는 버린다', async () => {
+    const session = await signedInAs(OWNER)
+    memberRow({ download: true }, null)
+    const members = useMembers()
+    expect(members.downloadersLoaded).toBe(false)
+    await members.readDownloaders()
+    expect(members.downloadersLoaded).toBe(true)
+    const late = members.readDownloaders()
+    session.membership = { ...(session.membership as NonNullable<typeof session.membership>), tenantId: 't2' }
+    await late
+    expect(members.downloaders.size).toBe(0)
+    expect(members.downloadersLoaded).toBe(false)
+  })
+
+  it('목록을 다시 읽지 못하면 알린다', async () => {
+    await signedInAs(OWNER)
+    h.select.mockImplementation(() => Promise.resolve({ data: null, error: { code: '42501', message: 'denied' } }))
+    const members = useMembers()
+    await members.readDownloaders()
+    // 공용 오류에 넣으면 방금 한 저장의 성공 안내가 가려진다
+    expect(members.downloadersError).not.toBe('')
+    expect(members.error).toBe('')
+    expect(members.downloadersLoaded).toBe(false)
+  })
+
+  // 덮어쓰기 전체를 읽어 되쓰면 그사이 바뀐 권한을 덮고, 읽는 동안 계정이 바뀔 수 있다
+  it('download만 바꾸는 RPC를 누른 즉시 한 번 보낸다', async () => {
+    await signedInAs(OWNER)
+    memberRow({ download: true }, null)
+    const saving = useMembers().setDownload('u2', false)
+    expect(h.rpc.mock.calls.filter((c) => c[0] === 'member_set_download').map((c) => c[1])).toEqual([{ p_user: 'u2', p_on: false }])
+    await saving
+    expect(h.rpc.mock.calls.some((c) => c[0] === 'member_set_perms')).toBe(false)
   })
 })
 

@@ -64,7 +64,9 @@ function onPick(serviceId: string, e: Event): void {
   const input = e.target as HTMLInputElement
   const files = Array.from(input.files ?? [])
   input.value = ''
-  if (files.length > 0) uploads.add(props.consultId, files, serviceId)
+  if (files.length === 0) return
+  // 고른 즉시 지금 계정의 대기열에 넣는다. 만료 확인은 올리기 직전에 대기열이 한다
+  uploads.add(props.consultId, files, serviceId)
 }
 
 onMounted(load)
@@ -111,12 +113,13 @@ onMounted(load)
           </li>
         </ul>
         <template v-if="canWrite">
-          <label class="pick">
-            {{ UI.service.addPhoto }}
+          <label class="pick add-photo">
+            <span>{{ UI.service.addPhoto }}</span>
             <input
               type="file"
               accept="image/*"
               multiple
+              class="visually-hidden"
               @change="onPick(item.id, $event)"
             >
           </label>
@@ -135,27 +138,30 @@ onMounted(load)
       v-if="canWrite"
       @submit.prevent="save"
     >
-      <label>
-        {{ UI.service.day }}
+      <div class="field">
+        <label for="service-day">{{ UI.service.day }}</label>
         <input
+          id="service-day"
           v-model="day"
           type="date"
           min="2020-01-01"
           :max="today()"
           required
         >
-      </label>
-      <label>
-        {{ UI.service.content }}
+      </div>
+      <div class="field">
+        <label for="service-content">{{ UI.service.content }}</label>
         <textarea
+          id="service-content"
           v-model="content"
           maxlength="2000"
           rows="3"
           required
         />
-      </label>
+      </div>
       <button
         type="submit"
+        class="primary"
         :disabled="busy || !content.trim()"
       >
         {{ UI.service.save }}
@@ -193,14 +199,20 @@ onMounted(load)
   object-fit: cover;
 }
 
-form label,
-.pick {
-  display: block;
-  margin-bottom: 8px;
+.add-photo {
+  margin: 0 8px 8px 0;
 }
 
-textarea {
+.field textarea {
   box-sizing: border-box;
-  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
+  resize: vertical;
 }
 </style>

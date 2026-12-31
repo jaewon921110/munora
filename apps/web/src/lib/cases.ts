@@ -91,7 +91,28 @@ async function withDoorTypes(rows: CaseRow[]): Promise<Case[]> {
 
 // 고른 사례의 사진을 ZIP 하나로 내려받는다. 사례마다 폴더 하나, AS 사진은 그 안의 AS_날짜 폴더.
 // shortcut: 모두 메모리에 올린다. 한 번에 수백 장을 넘기면 폰에서 버겁다.
-export async function downloadCases(tenantId: string, cases: Case[], onProgress: (done: number, total: number) => void): Promise<void> {
+// job은 시작한 사용자와 취소 신호다. 취소했거나 로그인 계정·권한이 바뀌면 저장하지 않는다.
+export async function downloadCases(
+  tenantId: string,
+  cases: Case[],
+  onProgress: (done: number, total: number) => void,
+  job: { userId: string; signal: AbortSignal; allowed: () => Promise<boolean> },
+): Promise<void> {
+  // 앱이 계정 변경을 알기 전에도 SDK의 세션은 바뀌어 있을 수 있어 둘 다 본다
+  const check = async () => {
+    const { data } = await supabase.auth.getSession()
+    if (job.signal.aborted || (data.session && data.session.user.id !== job.userId)) throw new DOMException('cancelled', 'AbortError')
+    // 세션을 확인하지 못한 것(연결 끊김)은 취소가 아니라 실패로 알린다
+    if (!data.session) throw new Error('no session')
+  }
+  // 시작할 때와 내보내기 직전에는 서버의 권한도 읽는다
+  // 권한 조회를 마지막 대기로 둔다. 뒤에 세션 확인을 더 기다리면 그사이의 회수를 놓친다
+  const confirm = async () => {
+    await check()
+    if (!(await job.allowed())) throw new Error('forbidden')
+    if (job.signal.aborted) throw new DOMException('cancelled', 'AbortError')
+  }
+  await confirm()
   const total = cases.reduce((n, c) => n + c.photos.length, 0)
   const entries: ZipEntry[] = []
   const used = new Set<string>()
@@ -104,11 +125,13 @@ export async function downloadCases(tenantId: string, cases: Case[], onProgress:
     for (let n = 2; used.has(folder); n++) folder = `${base}(${n})`
     used.add(folder)
     first ||= folder
+    await check()
     const paths = item.photos.map((p) => photoPath(tenantId, item.consultId, p.id))
     const urls = await signedUrls(paths)
     for (const [i, photo] of item.photos.entries()) {
       const url = urls.get(paths[i] ?? '')
-      const res = url ? await fetch(url) : null
+      await check()
+      const res = url ? await fetch(url, { signal: job.signal }) : null
       // 하나라도 빠지면 다 받은 것처럼 보이지 않게 멈춘다
       if (!res?.ok) throw new Error('photo_download_failed')
       const sub = photo.serviceId ? `AS_${photo.day}/` : ''
@@ -116,5 +139,8 @@ export async function downloadCases(tenantId: string, cases: Case[], onProgress:
       onProgress(++done, total)
     }
   }
-  await saveBlob(`${cases.length === 1 ? first : `시공사례_${cases.length}건`}.zip`, zip(entries))
+  // 묶는 데 시간이 걸릴 수 있어 묶은 뒤에 확인한다
+  const blob = zip(entries)
+  await confirm()
+  await saveBlob(`${cases.length === 1 ? first : `시공사례_${cases.length}건`}.zip`, blob, confirm)
 }

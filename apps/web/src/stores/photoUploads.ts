@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { prepareImage, UnsupportedImageError } from '../lib/photoImage'
 import { createPhotoUpload, PhotoError, type UploadHandle } from '../lib/photos'
+import { retentionClosed } from '../lib/services'
 import { ERROR_MESSAGES, NETWORK_ERROR, messageFor } from '../messages'
 import { useSession } from './session'
 
@@ -21,12 +22,16 @@ interface Job {
   tenantId: string
   serviceId?: string
   handle: UploadHandle | null
+  // AS 사진의 만료 조회를 끊는다
+  check?: AbortController
 }
 
 // 사진 한 장을 줄이는 일은 한 번에 한 장, 올리는 일은 두 장까지만 한다.
 const UPLOAD_LIMIT = 2
 // 줄여 둔 사진이 올리기 칸을 기다리는 수의 상한. 넘으면 줄이기를 멈춰 blob이 쌓이지 않게 한다.
 const PREPARE_AHEAD = 2
+// 응답 없는 만료 조회가 올리기 칸을 잡고 있지 않게 끊는 시간
+const CHECK_TIMEOUT_MS = 10_000
 
 export const usePhotoUploads = defineStore('photoUploads', () => {
   const session = useSession()
@@ -123,6 +128,22 @@ export const usePhotoUploads = defineStore('photoUploads', () => {
       item.error = ''
     }
     try {
+      // AS 사진은 올린 뒤에 거절되면 저장소에 파일이 남을 수 있어 먼저 묻는다
+      if (job.serviceId) {
+        const check = (job.check = new AbortController())
+        const timer = setTimeout(() => check.abort(), CHECK_TIMEOUT_MS)
+        const closed = await retentionClosed(job.consultId, check.signal)
+          .catch((e: unknown) => {
+            throw check.signal.aborted ? new PhotoError('network', true) : e
+          })
+          .finally(() => clearTimeout(timer))
+        if (jobs.get(id) !== job) return
+        const cur = itemOf(id)
+        if (closed && cur) {
+          Object.assign(cur, { status: 'failed', error: ERROR_MESSAGES.retention_expired, retryable: false })
+          return
+        }
+      }
       await handle.start()
       if (jobs.get(id) !== job) return
       jobs.delete(id)
@@ -161,6 +182,7 @@ export const usePhotoUploads = defineStore('photoUploads', () => {
     if (!job) return
     jobs.delete(id)
     items.value = items.value.filter((i) => i.id !== id)
+    job.check?.abort()
     try {
       await job.handle?.discard()
     } catch {
@@ -177,6 +199,7 @@ export const usePhotoUploads = defineStore('photoUploads', () => {
     jobs.clear()
     items.value = []
     for (const job of old) {
+      job.check?.abort()
       if (job.handle) void Promise.resolve(job.handle.abort()).catch(() => undefined)
     }
   }
