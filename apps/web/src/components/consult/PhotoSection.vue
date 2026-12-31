@@ -160,17 +160,26 @@ async function onViewerClose(): Promise<void> {
   await nextTick()
   if (v === null) return
   const tile = tiles.get(v.id)
-  if (tile) {
-    tile.focus()
-    return
-  }
-  const head = dayHeads.get(v.day)
-  if (head) {
-    head.focus()
-    return
-  }
-  titleEl.value?.focus()
+  if (tile) tile.focus()
+  else focusDay(v.day)
 }
+
+function focusDay(day: string): void {
+  const head = dayHeads.get(day) ?? titleEl.value
+  head?.focus()
+}
+
+// 초점이 있는 썸네일이 목록에서 빠지면(삭제가 끝나기 전에 닫았거나 다른 사람이 지움) 초점을 잃으므로,
+// 화면이 바뀌기 전에 붙잡아 두었다가 날짜 제목으로 옮긴다.
+watch(
+  () => store.photos,
+  async (next, prev) => {
+    const gone = prev.find((p) => tiles.get(p.id) === document.activeElement && !next.some((n) => n.id === p.id))
+    if (!gone) return
+    await nextTick()
+    focusDay(gone.day)
+  },
+)
 
 // 썸네일 주소와 못 불러온 상태
 function thumbSrc(id: string): string | undefined {
