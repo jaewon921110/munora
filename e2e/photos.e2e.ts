@@ -411,8 +411,39 @@ test('현장 사진: 지운 장이 날짜에 남은 장이 있으면 그 날짜 
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: '지우기', exact: true }).click()
   // 앞 장으로 옮겨 가서 창은 그대로 열려 있다. 닫으면 지운 장의 썸네일이 없으므로 날짜 제목으로 간다.
-  await expect(dialog).toBeVisible()
+  // 삭제가 끝난 뒤(남은 장 1 / 1)에 닫는다. 끝나기 전에 닫는 경우는 아래 시험이 본다
+  await expect(dialog.getByRole('heading', { name: `${todayTitle()} 현장 사진 1 / 1`, exact: true })).toBeVisible()
   await dialog.getByRole('button', { name: '닫기', exact: true }).click()
+  await expect(page.getByRole('heading', { name: todayTitle(), exact: true })).toBeFocused()
+})
+
+// 삭제가 끝나기 전에 닫으면 초점은 아직 남은 썸네일로 갔다가, 그 썸네일이 사라질 때 날짜 제목으로 옮겨야 한다
+test('현장 사진: 삭제가 끝나기 전에 닫아도 날짜 제목에 초점이 간다', async ({ page }) => {
+  const owner = await prepareOwner()
+  await signIn(page, owner)
+  await newConsult(page)
+  await pickPhotos(page, 2)
+  await expectTiles(page, 2)
+
+  // 파일 지우기 요청을 붙잡아 삭제가 끝나지 않게 한다
+  let release = (): void => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/storage/v1/object/consult-photos', async (route) => {
+    if (route.request().method() === 'DELETE') await held
+    await route.continue()
+  })
+
+  page.once('dialog', (d) => d.accept())
+  await page.getByRole('button', { name: tileName(2), exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: '지우기', exact: true }).click()
+  await dialog.getByRole('button', { name: '닫기', exact: true }).click()
+  await expect(page.getByRole('button', { name: tileName(2), exact: true })).toBeFocused()
+
+  release()
+  await expect(page.getByRole('button', { name: tileName(2), exact: true })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: todayTitle(), exact: true })).toBeFocused()
 })
 
