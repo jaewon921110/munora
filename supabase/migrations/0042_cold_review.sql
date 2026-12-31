@@ -549,10 +549,10 @@ begin
   if (v_old = 'percent') is distinct from (p_unit = 'percent') then
     -- 확인 창에 없던 옵션이나 그 사이 바뀐 금액은 지우지 않는다: 화면이 본 [id, 판매가, 원가] 목록과 같아야 한다.
     -- 새 옵션 추가는 위의 그룹 행 잠금(for update)에 막힌다.
-    perform 1 from public.options o where o.group_id = p_group order by o.id for update;
+    -- 비교는 잠근 행으로만 한다: 업체 중지로 잠그지 못한 금액은 재개 뒤 바뀔 수 있다
     if p_seen is distinct from (
-      select coalesce(jsonb_agg(jsonb_build_array(o.id, o.price, o.cost) order by o.id), '[]'::jsonb)
-      from public.options o where o.group_id = p_group) then
+      select coalesce(jsonb_agg(jsonb_build_array(l.id, l.price, l.cost) order by l.id), '[]'::jsonb)
+      from (select o.id, o.price, o.cost from public.options o where o.group_id = p_group order by o.id for update) l) then
       raise exception 'conflict';
     end if;
     update public.options set price = 0, cost = null where group_id = p_group;
@@ -746,3 +746,19 @@ revoke all on function private.consult_services_purge_wait() from public, anon, 
 create trigger consult_services_a_purge_wait
   before insert on public.consult_services
   for each row execute function private.consult_services_purge_wait();
+
+-- 9. ZIP 저장 직전의 확인. 권한과 상담을 따로 물으면 그 사이에 회수된 열람권을 놓친다.
+--    한 문장이라 같은 시점을 본다. 볼 수 없는 상담은 호출한 사람의 RLS가 가린다.
+create function public.case_download_allowed(p_tenant uuid, p_consults uuid[]) returns boolean
+language sql stable security invoker set search_path = ''
+as $$
+  select coalesce(
+    p_tenant = private.current_tenant()
+    and private.has_perm('download')
+    and not exists (
+      select 1 from unnest(p_consults) as w (id)
+      where not exists (select 1 from public.consults c where c.tenant_id = p_tenant and c.id = w.id)),
+    false)
+$$;
+revoke all on function public.case_download_allowed(uuid, uuid[]) from public, anon;
+grant execute on function public.case_download_allowed(uuid, uuid[]) to authenticated;

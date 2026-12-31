@@ -84,19 +84,31 @@ select throws_ok($$select public.option_group_set_unit('00000000-0000-0000-0000-
 select is(pg_temp.opt(), '15/-', '충돌이면 금액이 남는다');
 select tests.as_service();
 
--- 단위를 바꾸는 사이 업체가 중지되면 옵션 갱신이 RLS로 0행이 된다. 성공으로 끝나면 옛 금액이 새 단위로 읽힌다
+-- 단위를 바꾸는 사이 업체가 중지되면 옵션 행을 잠그지 못한다. 잠그지 못한 금액을 확인한 것으로 치면
+-- 비우기 전에 업체가 재개됐을 때 그 사이 바뀐 금액까지 지운다
 create function pg_temp.suspend() returns trigger language plpgsql security definer
 as $$ begin update public.tenants set status = 'suspended' where id = current_setting('t.co')::uuid; return null; end $$;
 create trigger zz_test_suspend after update on public.option_groups
   for each statement execute function pg_temp.suspend();
 select tests.as_user(current_setting('t.owner')::uuid);
 select throws_ok($$select public.option_group_set_unit('00000000-0000-0000-0000-0000000000a1', 'percent', 'fixed', null, pg_temp.seen())$$,
-  'P0001', 'forbidden', '중간에 쓰기가 막히면 성공하지 않는다');
+  'P0001', 'conflict', '잠그지 못한 금액은 확인한 것으로 치지 않는다');
 select is(
   (select unit from public.option_groups where id = '00000000-0000-0000-0000-0000000000a1'), 'percent', '단위 변경도 되돌린다');
 select is(pg_temp.opt(), '15/-', '금액도 남는다');
 select tests.as_service();
 drop trigger zz_test_suspend on public.option_groups;
+
+-- 잠근 뒤에 막히는 경우: 비운 행이 확인한 수보다 적으면 전체를 되돌린다
+create function pg_temp.skip() returns trigger language plpgsql as $$ begin return null; end $$;
+create trigger zz_test_skip before update on public.options for each row execute function pg_temp.skip();
+select tests.as_user(current_setting('t.owner')::uuid);
+select throws_ok($$select public.option_group_set_unit('00000000-0000-0000-0000-0000000000a1', 'percent', 'fixed', null, pg_temp.seen())$$,
+  'P0001', 'forbidden', '옵션을 다 비우지 못하면 성공하지 않는다');
+select is(
+  (select unit from public.option_groups where id = '00000000-0000-0000-0000-0000000000a1'), 'percent', '단위 변경도 되돌린다');
+select tests.as_service();
+drop trigger zz_test_skip on public.options;
 
 -- 하루 넘게 행 없이 남은 파일에는 뒤늦게 사진 행을 달 수 없다(파기와 겹치지 않게)
 insert into storage.objects (bucket_id, name, created_at) values
@@ -150,6 +162,33 @@ select tests.as_user(current_setting('t.owner')::uuid);
 select lives_ok($$select public.quote_costs_save(current_setting('t.qz')::uuid, 2, '[]', '[90]')$$, '원가 행이 없으면 넣는다');
 select throws_ok($$update public.quotes set input = input where id = current_setting('t.qy')::uuid$$,
   'P0001', 'quote_locked', '승인 대기 견적안은 값이 같아도 다시 저장하지 않는다');
+
+-- ZIP 저장 직전: 다운로드 권한과 담는 상담의 열람 범위를 한 문장으로 본다
+select tests.as_service();
+select set_config('t.other', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.owner')::uuid)::text, true);
+update public.memberships set perms = '{"download":true,"view_all":false}' where user_id = current_setting('t.c1')::uuid;
+create function pg_temp.may(p_consults text[], p_tenant uuid default current_setting('t.co')::uuid) returns boolean
+language sql as $$ select public.case_download_allowed(p_tenant, p_consults::uuid[]) $$;
+grant execute on function pg_temp.may(text[], uuid) to authenticated;
+select tests.as_user(current_setting('t.c1')::uuid);
+select ok(pg_temp.may(array[current_setting('t.x')]), '자기 상담은 받는다');
+select ok(not pg_temp.may(array[current_setting('t.x'), current_setting('t.other')]), '볼 수 없는 상담이 하나라도 있으면 거절한다');
+select ok(not pg_temp.may(array[current_setting('t.x')], gen_random_uuid()), '다른 업체로 묻으면 거절한다');
+select tests.as_service();
+update public.memberships set perms = '{"download":true,"view_all":true}' where user_id = current_setting('t.c1')::uuid;
+select tests.as_user(current_setting('t.c1')::uuid);
+select ok(pg_temp.may(array[current_setting('t.x'), current_setting('t.other')]), '전체 보기면 남의 상담도 받는다');
+select ok(not pg_temp.may(array[current_setting('t.x'), gen_random_uuid()::text]), '없는 상담이 있으면 거절한다');
+select tests.as_service();
+update public.memberships set perms = '{"download":false,"view_all":true}' where user_id = current_setting('t.c1')::uuid;
+select tests.as_user(current_setting('t.c1')::uuid);
+select ok(not pg_temp.may(array[current_setting('t.x')]), '다운로드 권한이 없으면 거절한다');
+select tests.as_service();
+update public.consults set deleted_at = now() where id = current_setting('t.other')::uuid;
+select tests.as_user(current_setting('t.owner')::uuid);
+select ok(not pg_temp.may(array[current_setting('t.other')]), '지운 상담은 받지 않는다');
+select tests.as_service();
+select ok(not has_function_privilege('anon', 'public.case_download_allowed(uuid,uuid[])', 'execute'), '익명은 부를 수 없다');
 
 select * from finish();
 rollback;
