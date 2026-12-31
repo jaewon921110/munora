@@ -30,7 +30,7 @@ watch(
 )
 
 // 하단 메뉴는 업무 화면에만 둔다. 견적·서명 화면은 자체 하단 띠가 있다.
-const TAB_ROUTES = ['home', 'consults', 'consult', 'schedule', 'more', 'members', 'pricing', 'company', 'profile', 'vendors', 'vendor', 'settlement']
+const TAB_ROUTES = ['home', 'consults', 'consult', 'schedule', 'more', 'members', 'pricing', 'company', 'profile', 'vendors', 'vendor', 'settlement', 'cases']
 const tabs = computed(() => (session.membership?.displayName ?? '') !== '' && TAB_ROUTES.includes(String(route.name)))
 
 // 올리지 못한 견적 초안은 로그인 직후, 연결이 돌아올 때, 15초마다 올린다
@@ -452,5 +452,38 @@ button:disabled {
   button:active:not(:disabled) {
     transform: none;
   }
+}
+
+/* 입력 칸은 화면에서만 숨기고 키보드로는 닿게 둔다. 포커스 링은 감싼 칸이 그린다. */
+.pick {
+  position: relative;
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--card);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pick:has(input:focus-visible) {
+  outline: 3px solid var(--main);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  opacity: 0;
 }
 </style>

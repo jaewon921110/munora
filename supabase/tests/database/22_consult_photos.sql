@@ -42,7 +42,7 @@ select set_config('t.pw', gen_random_uuid()::text, true);
 select set_config('t.pyn', gen_random_uuid()::text, true);
 
 -- 경로 도우미: {업체}/{상담}/{사진}.jpg
--- 로그인한 사람의 사진 행은 두 파일이 있어야 들어간다(0039). 이 파일은 행의 규칙을 보므로 삽입마다 파일을 만들어 둔다.
+-- 로그인한 사람의 사진 행은 두 파일이 있어야 들어간다(0042). 이 파일은 행의 규칙을 보므로 삽입마다 파일을 만들어 둔다.
 create function pg_temp.put_files() returns trigger
 language plpgsql security definer
 as $$

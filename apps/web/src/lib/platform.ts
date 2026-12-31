@@ -26,8 +26,9 @@ export function printHtml(html: string, name: string): Promise<void> {
   return Print.print({ html, name })
 }
 
-// 공유한 파일에는 고객 자료가 들어 있다. 받는 앱이 언제 다 읽는지 알 수 없어, 한 시간이 지난 것만
-// 앱 시작과 다음 공유 때 지운다. 공유마다 폴더가 달라 앞 파일을 덮거나 바로 지우지 않는다.
+// 공유한 파일에는 고객 자료가 들어 있다. 받는 앱이 언제 다 읽는지 알 수 없어, 한 시간이 지난 것만 지운다
+// (공유 한 시간 뒤 앱이 살아 있으면 그때, 아니면 다음 앱 시작이나 다음 공유 때). 안드로이드의 '취소'는
+// 반투명 창으로 받은 앱이 읽는 중에도 올 수 있어 바로 지우지 않는다. 공유마다 폴더가 달라 앞 파일을 덮지 않는다.
 const SHARE_KEEP_MS = 60 * 60 * 1000
 
 export async function cleanShared(): Promise<void> {
@@ -35,7 +36,7 @@ export async function cleanShared(): Promise<void> {
   // 예전 버전은 캐시 바로 아래에 썼다
   const root = await Filesystem.readdir({ path: '', directory: Directory.Cache }).catch(() => null)
   for (const f of root?.files ?? []) {
-    if (/^(정산-\d{4}-\d{2}\.csv|munora-composite\.jpg)$/.test(f.name)) {
+    if (/^(정산-\d{4}-\d{2}\.csv|munora-composite\.jpg)$|\.zip$/.test(f.name)) {
       await Filesystem.deleteFile({ path: f.name, directory: Directory.Cache }).catch(() => undefined)
     }
   }
@@ -49,7 +50,9 @@ export async function cleanShared(): Promise<void> {
 
 async function sharePath(name: string): Promise<string> {
   await cleanShared()
-  return `share/${Date.now()}-${crypto.randomUUID()}/${name}`
+  const path = `share/${Date.now()}-${crypto.randomUUID()}/${name}`
+  setTimeout(() => void cleanShared(), SHARE_KEEP_MS + 1000)
+  return path
 }
 
 // 앱에는 내려받기가 없다. 캐시에 파일을 만든 뒤 공유 창으로 넘긴다
@@ -78,7 +81,8 @@ function download(name: string, blob: Blob): void {
 const cancelled = (e: unknown) => e instanceof Error && (e.name === 'AbortError' || /cancel/i.test(e.message))
 
 // 파일 저장. 앱에는 내려받기가 없어 캐시에 만든 뒤 공유 창(파일 앱·드라이브·카카오톡)으로 넘긴다
-export async function saveBlob(name: string, blob: Blob): Promise<void> {
+// check는 파일을 만들기 전과 공유하기 직전에 부른다. 던지면 만든 파일을 지우고 공유하지 않는다.
+export async function saveBlob(name: string, blob: Blob, check?: () => Promise<void>): Promise<void> {
   if (!isApp) {
     download(name, blob)
     return
@@ -89,8 +93,16 @@ export async function saveBlob(name: string, blob: Blob): Promise<void> {
     reader.onerror = () => reject(reader.error)
     reader.readAsDataURL(blob)
   })
+  const path = await sharePath(name)
+  await check?.()
   // encoding 없이 쓰면 base64를 그대로 파일로 만든다
-  const { uri } = await Filesystem.writeFile({ path: await sharePath(name), data, directory: Directory.Cache, recursive: true })
+  const { uri } = await Filesystem.writeFile({ path, data, directory: Directory.Cache, recursive: true })
+  try {
+    await check?.()
+  } catch (e) {
+    await Filesystem.deleteFile({ path, directory: Directory.Cache }).catch(() => undefined)
+    throw e
+  }
   await Share.share({ files: [uri] }).catch((e: unknown) => {
     if (!cancelled(e)) throw e
   })

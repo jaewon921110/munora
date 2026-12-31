@@ -46,7 +46,7 @@ try {
   if (values.apply) {
     const safe = files.filter((f) => /^[0-9a-f-]+\/[0-9a-f-]+\/[0-9a-f-]+(\.thumb)?\.jpg$/.test(f))
     let removed = 0
-    // 하루가 지난 파일에는 새 사진 행이 달리지 않는다(0039의 consult_photos_stale_file)
+    // 하루가 지난 파일에는 새 사진 행이 달리지 않는다(0042의 consult_photos_stale_file)
     for (let i = 0; i < safe.length; i += 50) {
       const paths = safe.slice(i, i + 50).map((f) => `ss:///consult-photos/${f}`)
       supabase(`storage rm ${paths.join(' ')} ${where} ${yes} --experimental`)

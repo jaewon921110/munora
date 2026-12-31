@@ -57,6 +57,7 @@ function tusStatus(e: unknown): number | undefined {
 function dbError(error: { code?: string; message?: string }): PhotoError {
   if (error.message === 'consult_closed') return new PhotoError('consult_closed', false)
   if (error.message === 'photo_limit') return new PhotoError('photo_limit', false)
+  if (error.message === 'retention_expired') return new PhotoError('retention_expired', false)
   if (error.code === '42501') return new PhotoError('forbidden', false)
   if (error.code === undefined) return new PhotoError('network', true)
   // 잠금·교착·직렬화·시간 초과 등은 다시 시도한다. 최종 오류는 위 셋뿐이다.

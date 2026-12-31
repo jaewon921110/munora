@@ -5,7 +5,10 @@ import { ERROR_MESSAGES, NETWORK_ERROR } from '../messages'
 const h = vi.hoisted(() => ({
   prepare: vi.fn(),
   create: vi.fn(),
+  closed: vi.fn(),
 }))
+
+vi.mock('../lib/services', () => ({ retentionClosed: (id: string, signal: AbortSignal) => h.closed(id, signal) }))
 
 vi.mock('../lib/supabase', () => ({ supabase: { auth: {}, from: vi.fn(), rpc: vi.fn() } }))
 
@@ -123,6 +126,8 @@ beforeEach(() => {
   fakes = []
   h.prepare.mockReset()
   h.create.mockReset()
+  h.closed.mockReset()
+  h.closed.mockResolvedValue(false)
   h.prepare.mockImplementation(async () => PREPARED)
   h.create.mockImplementation((args: UploadArgs) => fakeHandle(args))
   // 노드 환경에는 window가 없다. 시험마다 새 대상을 만들어 이전 시험의 리스너가 남지 않게 한다.
@@ -403,5 +408,84 @@ describe('usePhotoUploads 대기열', () => {
     window.dispatchEvent(busy)
     expect(busy.defaultPrevented).toBe(true)
     expect(busy.returnValue).toBe('')
+  })
+})
+
+describe('AS 사진의 보존 만료 확인', () => {
+  it('만료된 상담이면 파일을 올리지 않고 다시 시도도 없다', async () => {
+    signIn()
+    h.closed.mockResolvedValue(true)
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg')], 's1')
+    await flush()
+    expect(fakes[0]?.start).not.toHaveBeenCalled()
+    expect(store.items[0]).toMatchObject({ status: 'failed', error: ERROR_MESSAGES.retention_expired, retryable: false })
+  })
+
+  it('확인하지 못하면 올리지 않고 다시 시도할 수 있게 남긴다', async () => {
+    signIn()
+    h.closed.mockRejectedValueOnce(new Error(NETWORK_ERROR))
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg')], 's1')
+    await flush()
+    expect(fakes[0]?.start).not.toHaveBeenCalled()
+    expect(store.items[0]).toMatchObject({ status: 'failed', retryable: true })
+    store.retry(store.items[0]?.id ?? '')
+    await flush()
+    expect(fakes[0]?.start).toHaveBeenCalledTimes(1)
+  })
+
+  it('확인을 기다리는 사이 계정이 바뀌면 올리지 않는다', async () => {
+    const session = signIn()
+    let answer: (closed: boolean) => void = () => undefined
+    h.closed.mockImplementation(() => new Promise<boolean>((resolve) => (answer = resolve)))
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg')], 's1')
+    await flush()
+    session.user = { id: 'u2', email: 'u2@example.com' }
+    answer(false)
+    await flush()
+    expect(fakes[0]?.start).not.toHaveBeenCalled()
+    expect(store.items).toEqual([])
+  })
+
+  // 응답이 없는 조회. 신호가 끊기면 postgrest처럼 실패한다
+  const hang = (_: string, signal: AbortSignal) => new Promise<boolean>((_r, reject) => signal.addEventListener('abort', () => reject(new Error('AbortError'))))
+
+  it('취소하면 만료 조회를 끊어 올리기 칸을 돌려준다', async () => {
+    signIn()
+    h.closed.mockImplementation(hang)
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg'), file('b.jpg')], 's1')
+    await flush()
+    store.add('c1', [file('c.jpg')])
+    await flush()
+    expect(fakes[2]?.start).not.toHaveBeenCalled()
+    for (const item of store.items.slice(0, 2)) await store.cancel(item.id)
+    await flush()
+    expect(fakes[2]?.start).toHaveBeenCalledTimes(1)
+  })
+
+  it('만료 조회가 응답하지 않으면 끊고 다시 시도할 수 있게 남긴다', async () => {
+    signIn()
+    h.closed.mockImplementation(hang)
+    vi.useFakeTimers()
+    try {
+      const store = usePhotoUploads()
+      store.add('c1', [file('a.jpg')], 's1')
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(store.items[0]).toMatchObject({ status: 'failed', error: NETWORK_ERROR, retryable: true })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('AS가 아닌 사진은 묻지 않는다', async () => {
+    signIn()
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg')])
+    await flush()
+    expect(h.closed).not.toHaveBeenCalled()
+    expect(fakes[0]?.start).toHaveBeenCalledTimes(1)
   })
 })

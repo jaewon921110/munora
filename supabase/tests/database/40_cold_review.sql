@@ -1,4 +1,4 @@
--- 0039: 큰 견적의 서명·승인, 잠금 도우미 권한
+-- 0042: 큰 견적의 서명·승인, 잠금 도우미 권한
 begin;
 select no_plan();
 set local client_min_messages = warning;
@@ -19,7 +19,7 @@ as $$
   returning id
 $$;
 
--- 약 300KB. 0039 전 상한(256KiB)을 넘는 정상 크기다.
+-- 약 300KB. 0042 전 상한(256KiB)을 넘는 정상 크기다.
 select set_config('t.big', jsonb_build_object('input', '{}'::jsonb, 'result', jsonb_build_object('total', 1000),
   'lines', repeat('가', 100000))::text, true);
 select set_config('t.x', tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid)::text, true);

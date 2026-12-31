@@ -114,7 +114,10 @@ async function applyRole(m: Member): Promise<void> {
 
 // 사진 일괄 내려받기 허용. 사장·관리자는 늘 가능해 체크 칸을 두지 않는다
 function canToggleDownload(m: Member): boolean {
-  return showControls(m) && (m.role === 'counselor' || m.role === 'staff') && session.membership?.can.download === true
+  // 관리자는 역할로 켜져 있다. 꺼 둔 채 승격한 관리자만 다시 켤 수 있게 보인다
+  const adjustable = m.role === 'counselor' || m.role === 'staff' || (m.role === 'admin' && !store.downloaders.has(m.userId))
+  // 읽기 전에는 켜짐·꺼짐을 알 수 없어 보이지 않는다
+  return showControls(m) && adjustable && store.downloadersLoaded && session.membership?.can.download === true
 }
 onMounted(() => void store.readDownloaders())
 
@@ -242,6 +245,19 @@ onUnmounted(() => {
         >
           {{ store.error }}
         </p>
+        <p
+          v-if="store.downloadersError"
+          class="alert"
+        >
+          {{ store.downloadersError }}
+          <button
+            type="button"
+            class="secondary"
+            @click="store.readDownloaders()"
+          >
+            {{ UI.members.retryLoad }}
+          </button>
+        </p>
       </div>
 
       <template v-if="tab === 'members'">
@@ -304,6 +320,12 @@ onUnmounted(() => {
                 >
                 {{ UI.members.download }}
               </label>
+              <p
+                v-if="canToggleDownload(m)"
+                class="hint"
+              >
+                {{ UI.members.downloadHint }}
+              </p>
               <button
                 :id="removeId(m)"
                 type="button"

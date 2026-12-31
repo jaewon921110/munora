@@ -255,6 +255,12 @@ describe('createPhotoUpload 올리기', () => {
     expect(h.remove).toHaveBeenCalledWith([FULL, THUMB])
   })
 
+  it('보존 기간이 지난 상담의 AS 사진은 retention_expired, 두 파일을 지우고 다시 시도하지 않는다', async () => {
+    dbReply('consult_photos', { data: null, error: { code: 'P0001', message: 'retention_expired' } })
+    await expect(createPhotoUpload(ARGS).start()).rejects.toMatchObject({ code: 'retention_expired', retryable: false })
+    expect(h.remove).toHaveBeenCalledWith([FULL, THUMB])
+  })
+
   it('100장을 넘으면 photo_limit, 권한이 없으면 42501: 파일을 지우고 다시 시도하지 않는다', async () => {
     dbReply('consult_photos', { data: null, error: { code: 'P0001', message: 'photo_limit' } })
     await expect(createPhotoUpload(ARGS).start()).rejects.toMatchObject({ code: 'photo_limit', retryable: false })

@@ -290,7 +290,16 @@ async function remove(): Promise<void> {
   gap: 8px;
 }
 
+/* 전역 button은 폭을 다 써서 가운데 글이 세 줄로 깨진다 */
+.top button {
+  flex: none;
+  width: auto;
+  min-width: 88px;
+}
+
 .who {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   color: var(--mut);
   font-size: 14px;

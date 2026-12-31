@@ -3,7 +3,7 @@ begin;
 select no_plan();
 set local client_min_messages = warning;
 
--- 로그인한 사람의 사진 행은 두 파일이 있어야 들어간다(0039). 여기서는 AS 규칙을 보므로 삽입마다 파일을 만들어 둔다.
+-- 로그인한 사람의 사진 행은 두 파일이 있어야 들어간다(0042). 여기서는 AS 규칙을 보므로 삽입마다 파일을 만들어 둔다.
 create function pg_temp.put_files() returns trigger
 language plpgsql security definer
 as $$

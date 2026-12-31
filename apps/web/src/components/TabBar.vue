@@ -10,7 +10,7 @@ const TABS = [
   { to: '/consults', label: UI.tabs.customers, names: ['consults', 'consult'], icon: 'M12 4a4 4 0 100 8 4 4 0 000-8zM4 21c1-6 15-6 16 0' },
   { to: '/consults?new=1', label: UI.consults.newConsult, names: [] as string[], icon: 'M12 5v14M5 12h14', big: true },
   { to: '/schedule', label: UI.home.schedule, names: ['schedule'], icon: 'M4 6h16v15H4zM4 11h16M8 3v5M16 3v5' },
-  { to: '/more', label: UI.tabs.more, names: ['more', 'members', 'pricing', 'company', 'profile', 'vendors', 'vendor', 'settlement'], icon: 'M4 7h16M4 12h16M4 17h16' },
+  { to: '/more', label: UI.tabs.more, names: ['more', 'members', 'pricing', 'company', 'profile', 'vendors', 'vendor', 'settlement', 'cases'], icon: 'M4 7h16M4 12h16M4 17h16' },
 ]
 
 const current = computed(() => String(route.name ?? ''))
