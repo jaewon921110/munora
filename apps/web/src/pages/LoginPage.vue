@@ -11,7 +11,23 @@ const router = useRouter()
 
 // 아이디(이메일)만 이 기기에 남긴다. 비밀번호는 저장하지 않는다.
 const SAVED_EMAIL = 'munora.loginEmail'
-const saved = localStorage.getItem(SAVED_EMAIL) ?? ''
+// 저장소를 못 쓰는 브라우저에서도 로그인은 되어야 한다.
+function readSavedEmail(): string {
+  try {
+    return localStorage.getItem(SAVED_EMAIL) ?? ''
+  } catch {
+    return ''
+  }
+}
+function writeSavedEmail(value: string) {
+  try {
+    if (value) localStorage.setItem(SAVED_EMAIL, value)
+    else localStorage.removeItem(SAVED_EMAIL)
+  } catch {
+    // 아이디 저장만 건너뛴다
+  }
+}
+const saved = readSavedEmail()
 const email = ref(saved)
 const saveEmail = ref(saved !== '')
 const password = ref('')
@@ -25,8 +41,7 @@ async function submit() {
   error.value = ''
   try {
     await session.signIn(email.value.trim(), password.value)
-    if (saveEmail.value) localStorage.setItem(SAVED_EMAIL, email.value.trim())
-    else localStorage.removeItem(SAVED_EMAIL)
+    writeSavedEmail(saveEmail.value ? email.value.trim() : '')
     await router.replace('/')
   } catch (e) {
     error.value = errorText(e)

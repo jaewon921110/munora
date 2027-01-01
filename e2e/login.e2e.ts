@@ -28,3 +28,27 @@ test('아이디 저장을 켜면 로그아웃 뒤에도 이메일만 채워지�
   await expect(email).toHaveValue('')
   await expect(save).not.toBeChecked()
 })
+
+test('저장소가 아이디 읽기·쓰기를 거부해도 로그인은 된다', async ({ page }) => {
+  const owner = await prepareOwner()
+  await page.addInitScript(() => {
+    for (const name of ['getItem', 'setItem', 'removeItem'] as const) {
+      const original = Storage.prototype[name] as (...args: string[]) => unknown
+      Storage.prototype[name] = function (this: Storage, ...args: string[]) {
+        if (args[0] === 'munora.loginEmail') throw new DOMException('blocked', 'SecurityError')
+        return original.apply(this, args)
+      } as never
+    }
+  })
+  for (const checked of [true, false]) {
+    await page.goto('/login')
+    await page.getByLabel('이메일').fill(owner.email)
+    await page.getByLabel('비밀번호').fill(owner.password)
+    await page.getByLabel('아이디 저장').setChecked(checked)
+    await page.getByRole('button', { name: '로그인', exact: true }).click()
+    await page.waitForURL((url) => url.pathname === '/')
+    await page.goto('/more')
+    await page.getByRole('button', { name: '로그아웃' }).click()
+    await page.waitForURL((url) => url.pathname === '/login')
+  }
+})
