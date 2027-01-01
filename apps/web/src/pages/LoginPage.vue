@@ -9,7 +9,11 @@ import LegalLinks from '../components/LegalLinks.vue'
 const session = useSession()
 const router = useRouter()
 
-const email = ref('')
+// 아이디(이메일)만 이 기기에 남긴다. 비밀번호는 저장하지 않는다.
+const SAVED_EMAIL = 'munora.loginEmail'
+const saved = localStorage.getItem(SAVED_EMAIL) ?? ''
+const email = ref(saved)
+const saveEmail = ref(saved !== '')
 const password = ref('')
 const busy = ref(false)
 // 확인 메일 링크가 실패해 돌아왔으면 그 안내를 처음 한 번 보인다.
@@ -21,6 +25,8 @@ async function submit() {
   error.value = ''
   try {
     await session.signIn(email.value.trim(), password.value)
+    if (saveEmail.value) localStorage.setItem(SAVED_EMAIL, email.value.trim())
+    else localStorage.removeItem(SAVED_EMAIL)
     await router.replace('/')
   } catch (e) {
     error.value = errorText(e)
@@ -65,6 +71,13 @@ async function submit() {
             required
           >
         </div>
+        <label class="agree">
+          <input
+            v-model="saveEmail"
+            type="checkbox"
+          >
+          <span>{{ UI.login.saveEmail }}</span>
+        </label>
         <p
           role="alert"
           class="alert"
