@@ -10,6 +10,7 @@ import ScheduleForm from '../components/schedule/ScheduleForm.vue'
 import { clock } from '../lib/clock'
 import { offline } from '../lib/connection'
 import { consultAbility } from '../lib/consultAbility'
+import { confirmCall } from '../lib/contact'
 import { downloadErrorText, useCaseDownload } from '../lib/useCaseDownload'
 import { installBadge, today } from '../lib/schedule'
 import { ERROR_MESSAGES, UI } from '../messages'
@@ -346,6 +347,7 @@ async function removeQuote(quoteId: string): Promise<void> {
               v-if="current.customerPhone"
               class="sub-link"
               :href="`tel:${current.customerPhone.replace(/[^0-9+*#]/g, '')}`"
+              @click="confirmCall($event, current.customerPhone)"
             >{{ current.customerPhone }}</a>
           </dd>
           <dt>{{ UI.consult.fields.siteAddress }}</dt>

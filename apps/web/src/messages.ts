@@ -182,6 +182,8 @@ export const UI = {
     password: '비밀번호',
     processing: '처리 중…',
     logout: '로그아웃',
+    navigate: '길안내',
+    confirmCall: (phone: string) => `${phone}\n전화를 연결할까요?`,
     loading: '불러오는 중…',
   },
   home: {

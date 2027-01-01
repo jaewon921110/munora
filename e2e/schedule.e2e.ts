@@ -109,3 +109,52 @@ test('일정을 잡아 시공팀에 배정하면 시공팀은 금액 없이 보�
   await page.getByRole('button', { name: '일정 취소', exact: true }).click()
   await expect(page.getByText('일정을 취소했습니다.', { exact: true })).toBeVisible()
 })
+
+test('일정의 길안내는 주소를 지도로 넘기고, 전화번호는 물어본 뒤에만 연결한다', async ({ page }) => {
+  const address = '서울 중구 세종대로 110'
+  const owner = await prepareOwner()
+  await signIn(page, owner)
+  await page.goto('/consults')
+  await page.getByRole('button', { name: '새 상담', exact: true }).click()
+  await page.getByLabel('고객 이름').fill(CUSTOMER)
+  await page.getByLabel('연락처').fill('010-0000-0000')
+  await page.getByLabel('현장 주소').fill(address)
+  await page.getByRole('button', { name: '만들기', exact: true }).click()
+  await page.waitForURL(/\/consults\/[0-9a-f-]{36}$/)
+  const section = page.getByRole('region', { name: '일정', exact: true })
+  await section.getByRole('button', { name: '일정 추가', exact: true }).click()
+  await section.getByRole('button', { name: '저장', exact: true }).click()
+  await expect(section.getByText('일정을 저장했습니다.', { exact: true })).toBeVisible()
+
+  const mapUrl = `https://map.kakao.com/link/search/${encodeURIComponent(address)}`
+  const asked: string[] = []
+  let accept = false
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.message())
+    void (accept ? dialog.accept() : dialog.dismiss())
+  })
+  // 링크를 따라갔는지는 클릭이 취소됐는지로 본다. 클릭이 화면에 닿을 때까지 기다려야 한다.
+  const clickTel = async (name: string): Promise<boolean> => {
+    await page.evaluate(() => {
+      delete document.body.dataset.prevented
+      // 앱의 처리가 끝난 값을 적고, tel:은 실제로 따라가지 않는다(따라가면 헤드리스 브라우저가 다음 클릭을 받지 않는다)
+      window.addEventListener('click', (e) => {
+        document.body.dataset.prevented = String(e.defaultPrevented)
+        e.preventDefault()
+      }, { once: true })
+    })
+    await page.getByRole('main').getByRole('link', { name, exact: true }).click()
+    await expect(page.locator('body')).toHaveAttribute('data-prevented', /true|false/)
+    return (await page.locator('body').getAttribute('data-prevented')) === 'true'
+  }
+
+  for (const [path, tel] of [['/schedule', '010-0000-0000'], ['/', '전화하기']]) {
+    await page.goto(path)
+    await expect(page.getByRole('main').getByRole('link', { name: '길안내', exact: true })).toHaveAttribute('href', mapUrl)
+    accept = false
+    expect(await clickTel(tel)).toBe(true)
+    accept = true
+    expect(await clickTel(tel)).toBe(false)
+  }
+  expect(asked).toEqual(Array(4).fill('010-0000-0000\n전화를 연결할까요?'))
+})
