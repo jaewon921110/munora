@@ -53,11 +53,6 @@ function fakeDeps(over: Partial<SignDeps> = {}) {
     readQuoteCosts: vi.fn(async () => null),
     readSupplier: vi.fn(async () => ({ name: '', owner: '', bizNo: '', address: '', phone: '', footer: '' })),
     commit: vi.fn(async () => 'sig-1'),
-    // 승인 링크 deps는 이 파일의 시험에서 쓰지 않는다(타입을 맞추는 빈 대역).
-    approvalCreate: vi.fn(async () => ({ token: '', expiresAt: '' })),
-    approvalView: vi.fn(async () => ({ state: 'not_found' })),
-    approvalApprove: vi.fn(async () => undefined),
-    approvalRevise: vi.fn(async () => undefined),
     now: () => new Date('2026-12-31T15:30:00Z'),
     ...over,
   }
@@ -99,6 +94,15 @@ function post(raw: string, token: string | null = 'good'): Request {
   if (token !== null) headers.authorization = `Bearer ${token}`
   return new Request('https://example.test/functions/v1/sign-quote', { method: 'POST', headers, body: raw })
 }
+
+describe('서명은 직원 기기에서만', () => {
+  it.each(['approval_create', 'approval_view', 'approval_approve', 'approval_revise'])('링크 승인 요청(%s)은 받지 않는다', async (action) => {
+    const deps = fakeDeps()
+    const res = await signQuote(post(body({ action })), deps)
+    expect(res.status).toBe(400)
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+})
 
 describe('signQuote 정상 흐름', () => {
   it('정상 서명은 200과 서명 번호를 돌려주고 commit을 한 번 부른다', async () => {
@@ -422,6 +426,44 @@ describe('견적 날짜와 크기', () => {
     const res = await signQuote(post(body({ quoteDate: '2026-12-30' })), deps)
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ code: 'date_mismatch' })
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+
+  it('문 그림은 고객이 본 지문과 같아야 하고 저장 문서에 들어간다', async () => {
+    const images = golden().doors.map(() => ({ view3d: 'data:image/jpeg;base64,/9j/AAAA', drawing: 'data:image/png;base64,iVBORw0KGgoZZZZ' }))
+    const docHash = await docDigest(renderQuoteDoc({
+      quoteNo: quoteRow.quoteNo,
+      date: '2027-01-01',
+      supplier: { name: '', owner: '', bizNo: '', address: '', phone: '', footer: '' },
+      customer: { name: consultRow.customerName, phone: consultRow.customerPhone, address: consultRow.siteAddress },
+      input: golden(),
+      result: EXPECTED,
+      vatDisplay: qdoc().settings.vatDisplay,
+      images,
+    }))
+    const pinned = pricedDoc()
+    pinned.looks = true
+    const deps = fakeDeps({ readPriceDoc: vi.fn(async () => pinned) })
+    // 그림을 빼고 보내면 고객이 본 문서와 달라 받지 않는다
+    expect((await signQuote(post(body({ docHash })), deps)).status).toBe(409)
+    expect((await signQuote(post(body({ docHash, images })), deps)).status).toBe(200)
+    expect(vi.mocked(deps.commit).mock.calls[0][0].docHtml).toContain('data:image/jpeg;base64,/9j/AAAA')
+  })
+
+  it('문 모양이 고정되지 않은 가격표의 서명본에는 보낸 그림을 넣지 않는다', async () => {
+    const deps = fakeDeps()
+    const images = golden().doors.map(() => ({ drawing: 'data:image/png;base64,iVBORw0KGgoZZZZ' }))
+    expect((await signQuote(post(body({ images })), deps)).status).toBe(200)
+    expect(vi.mocked(deps.commit).mock.calls[0][0].docHtml).not.toContain('iVBORw0KGgoZZZZ')
+  })
+
+  it('문 모양이 게시된 상품의 문은 도면 없이는 서명되지 않는다', async () => {
+    const pictured = pricedDoc()
+    for (const p of pictured.products) p.template = 'triple'
+    const deps = fakeDeps({ readPriceDoc: vi.fn(async () => pictured) })
+    const res = await signQuote(post(body()), deps)
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ code: 'invalid_input' })
     expect(deps.commit).not.toHaveBeenCalled()
   })
 

@@ -168,6 +168,17 @@ describe('fitDoor', () => {
   it('단일 그룹의 여러 선택 중 첫 번째만 남긴다', () => {
     expect(fitDoor(fx, makeDoor('p1', { color: ['c2', 'c1'] }), 'p2').options).toEqual({ color: ['c2'] })
   })
+
+  it('가격표에서 여닫이가 아니게 된 문은 여닫이 방식을 뺀다', () => {
+    const door: DoorInput = { ...makeDoor('p2'), swing: 'both' }
+    const doc = (template?: string) => parsePriceList({ ...fx, looks: true, products: fx.products.map((p) => ({ ...p, template })) })
+    expect(fitDoor(doc('swing_pair'), door, 'p2').swing).toBe('both')
+    expect(fitDoor(doc('triple'), door, 'p2')).not.toHaveProperty('swing')
+    expect(fitDoor(doc(), door, 'p2')).not.toHaveProperty('swing')
+    // 문 모양이 없는 옛 가격표로는 알 수 없으므로 그대로 둔다
+    expect(fitDoor(fx, door, 'p2').swing).toBe('both')
+    expect(door.swing).toBe('both')
+  })
 })
 
 describe('toInput', () => {
@@ -370,5 +381,29 @@ describe('dropCustomAt', () => {
     dropCustomAt(custom, costs, 1)
     expect(custom.map((c) => c.name)).toEqual(['a', 'c'])
     expect(costs).toEqual([10, null])
+  })
+})
+describe('toInput의 열림 방향', () => {
+  it('좌·우는 남기고 다른 값은 버린다', () => {
+    const raw = { doors: [{ openSide: 'right' }, { openSide: 'up' }, {}] }
+    expect(toInput(raw).doors.map((d) => d.openSide)).toEqual(['right', undefined, undefined])
+    expect('openSide' in toInput(raw).doors[1]).toBe(false)
+    expect(toInput({ doors: [{ swing: 'both' }, { swing: 'up' }] }).doors.map((d) => d.swing)).toEqual(['both', undefined])
+  })
+})
+
+describe('개수 입력 옵션', () => {
+  const door = (extra: Record<string, unknown>) => ({ label: '문', productId: 'p1', options: { extra: ['x1'] }, context: { widthMm: 0, heightMm: 0, qty: {}, flags: [] }, ...extra })
+
+  it('toInput은 개수를 지키고 쓸 수 없는 값은 버린다', () => {
+    const raw = { doors: [door({ counts: { x1: 3, a: 0, b: 1.5, c: '2', d: 1000 } })] }
+    expect(toInput(raw).doors[0].counts).toEqual({ x1: 3 })
+    expect(toInput({ doors: [door({})] }).doors[0]).not.toHaveProperty('counts')
+  })
+
+  it('상품을 바꿔 빠진 옵션의 개수는 함께 뺀다', () => {
+    const d = door({ counts: { x1: 3 } }) as DoorInput
+    expect(fitDoor(fixture(), d, 'p1').counts).toEqual({ x1: 3 })
+    expect(fitDoor(fixture(), d, 'p2')).not.toHaveProperty('counts')
   })
 })

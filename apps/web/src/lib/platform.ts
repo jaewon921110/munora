@@ -6,7 +6,10 @@ import { Share } from '@capacitor/share'
 export const isApp = Capacitor.isNativePlatform()
 
 // 안드로이드 WebView에는 window.print()가 없다. android/…/PrintPlugin.java가 받는다
-const Print = registerPlugin<{ print(options: { html: string; name: string }): Promise<void> }>('Print')
+const Print = registerPlugin<{
+  print(options: { html: string; name: string }): Promise<void>
+  pdf(options: { html: string; name: string; path: string }): Promise<{ uri: string }>
+}>('Print')
 
 // 다른 사람에게 보낼 링크의 주소. 앱 화면의 주소는 https://localhost라 앱 빌드는 웹 주소를 따로 받는다
 export function webOrigin(): string {
@@ -108,21 +111,22 @@ export async function saveBlob(name: string, blob: Blob, check?: () => Promise<v
   })
 }
 
-// 그림을 공유 창(카카오톡·문자)으로 넘긴다. 공유할 수 없는 브라우저에서는 내려받는다
-export async function shareImage(name: string, blob: Blob): Promise<void> {
+// 문서를 파일로 만들어 공유 창에 넘긴다. 앱은 PDF, 웹은 HTML 파일이다(공유를 못 하는 브라우저는 내려받는다)
+export async function shareDocument(html: string, name: string): Promise<void> {
   if (isApp) {
-    await saveBlob(name, blob)
+    const path = await sharePath(`${name}.pdf`)
+    const { uri } = await Print.pdf({ html, name, path })
+    await Share.share({ files: [uri] }).catch((e: unknown) => {
+      if (!cancelled(e)) throw e
+    })
     return
   }
-  const file = new File([blob], name, { type: blob.type })
-  if (navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file] })
-      return
-    } catch (e) {
-      if (cancelled(e)) return
-      // 그림을 만드는 동안 누른 효력이 지나면 거절된다. 그때는 내려받는다
-    }
+  const file = new File([html], `${name}.html`, { type: 'text/html' })
+  if (!navigator.canShare?.({ files: [file] })) {
+    download(file.name, file)
+    return
   }
-  download(name, blob)
+  await navigator.share({ files: [file] }).catch((e: unknown) => {
+    if (!cancelled(e)) throw e
+  })
 }

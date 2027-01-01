@@ -1,10 +1,10 @@
-import { parseQuoteInput, priceQuote, quoteSnapshot, renderQuoteDoc, SNAPSHOT_MAX_BYTES, type PriceList, type QuoteInput, type Supplier } from '@munora/pricing'
+import { parseQuoteInput, priceQuote, quoteSnapshot, renderQuoteDoc, SNAPSHOT_MAX_BYTES, type DocImages, type PriceList, type QuoteInput, type Supplier } from '@munora/pricing'
 import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError } from '@supabase/supabase-js'
 import { within } from './connection'
 import { stripCost } from './quote'
 import { supabase } from './supabase'
 
-export interface SignBody { quoteId: string; version: number; total: number; signerName: string; signaturePng: string; agreed: true; docHash: string; quoteDate: string }
+export interface SignBody { quoteId: string; version: number; total: number; signerName: string; signaturePng: string; agreed: true; docHash: string; quoteDate: string; images?: (DocImages | null)[] }
 export type SignError = 'conflict' | 'consult_closed' | 'consult_done' | 'forbidden' | 'not_found' | 'invalid_input' | 'unauthorized' | 'network' | 'internal' | 'expired' | 'too_large' | 'date_mismatch'
 export type SignFailure = { kind: 'amount'; serverTotal: number } | { kind: 'error'; code: SignError }
 export type SignOutcome = { kind: 'signed' } | SignFailure
@@ -92,6 +92,7 @@ export function previewDoc(args: {
   supplier: Supplier
   customer: { name: string; phone: string; address: string }
   now: Date
+  images?: (DocImages | null)[]
 }): { html: string; total: number; quoteDate: string; oversize: boolean } {
   // 서버와 같게 읽는다(글자 앞뒤 공백을 자른다). 다르면 문서가 달라진다.
   const input = parseQuoteInput(stripCost(args.input))
@@ -105,6 +106,7 @@ export function previewDoc(args: {
     input,
     result,
     vatDisplay: args.doc.settings.vatDisplay,
+    images: args.images,
   })
   // 서명을 받은 뒤에 거절되지 않게, 서버가 저장하지 못할 크기인지 미리 본다
   const bytes = (s: string) => new TextEncoder().encode(s).length

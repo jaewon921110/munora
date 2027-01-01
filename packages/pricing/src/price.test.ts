@@ -234,3 +234,34 @@ describe('큰 금액의 추정 원가', () => {
     expect(line.cost).toBe(949_049_998_508_093)
   })
 })
+
+describe('price: 실측 치수 추가금', () => {
+  const sized = (): PriceList => {
+    const d = doc()
+    Object.assign(d.products[0] ?? {}, { widthExtra: { baseMm: 1200, price: 15_000, cost: 10_000 }, heightExtra: { baseMm: 2200, price: 20_000 } })
+    return d
+  }
+  const extras = (widthMm: number, heightMm = 2200) =>
+    price(sized(), sel(), ctx({ widthMm, heightMm })).items.filter((i) => i.kind === 'auto').map((i) => [i.quantity, i.amount, i.cost])
+
+  it('기본 치수까지는 붙지 않는다', () => {
+    expect(extras(900)).toEqual([])
+    expect(extras(1200)).toEqual([])
+  })
+
+  it('넘은 만큼 100mm 단위로 올려서 센다', () => {
+    expect(extras(1201)).toEqual([[1, 15_000, 10_000]])
+    expect(extras(1220)).toEqual([[1, 15_000, 10_000]])
+    expect(extras(1300)).toEqual([[1, 15_000, 10_000]])
+    expect(extras(1301)).toEqual([[2, 30_000, 20_000]])
+  })
+
+  it('가로와 세로를 따로 센다. 원가가 없으면 추정한다', () => {
+    const q = price(sized(), sel(), ctx({ widthMm: 1220, heightMm: 2350 }))
+    expect(q.items.filter((i) => i.kind === 'auto').map((i) => [i.name, i.quantity, i.amount, i.cost])).toEqual([
+      ['가로 추가 (기본 1200mm, 실측 1220mm)', 1, 15_000, 10_000],
+      ['세로 추가 (기본 2200mm, 실측 2350mm)', 2, 40_000, 24_000],
+    ])
+    expect(q.subtotal).toBe(1_055_000)
+  })
+})

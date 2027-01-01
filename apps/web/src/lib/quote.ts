@@ -39,6 +39,14 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 
+// 개수 입력 옵션의 개수. 1~999의 정수만 남기고, 남는 것이 없으면 undefined.
+function countsOf(raw: unknown, keep?: Set<string>): Record<string, number> | undefined {
+  const kept = Object.entries(obj(raw)).filter(
+    ([id, n]) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= QUOTE_LIMITS.maxCount && (keep?.has(id) ?? true),
+  )
+  return kept.length === 0 ? undefined : (Object.fromEntries(kept) as Record<string, number>)
+}
+
 // DB jsonb를 입력 모양에 맞춘다. 맞지 않는 값은 빈 값으로 바꾸고 예외를 던지지 않는다.
 export function toInput(raw: unknown): QuoteInput {
   const o = obj(raw)
@@ -51,6 +59,7 @@ export function toInput(raw: unknown): QuoteInput {
       for (const k of QTY_KEYS) if (typeof qtyRaw[k] === 'number') qty[k] = qtyRaw[k] as number
       const options: Record<string, string[]> = {}
       for (const [groupId, ids] of Object.entries(obj(x.options))) options[groupId] = arr(ids).map(str)
+      const counts = countsOf(x.counts)
       return {
         label: str(x.label),
         productId: str(x.productId),
@@ -61,6 +70,9 @@ export function toInput(raw: unknown): QuoteInput {
           qty,
           flags: arr(ctx.flags).map(str),
         },
+        ...(counts ? { counts } : {}),
+        ...(x.openSide === 'left' || x.openSide === 'right' ? { openSide: x.openSide } : {}),
+        ...(x.swing === 'house' || x.swing === 'hall' || x.swing === 'both' ? { swing: x.swing } : {}),
       }
     }),
     areaId: typeof o.areaId === 'string' ? o.areaId : null,
@@ -84,8 +96,9 @@ export function stripCost(input: QuoteInput): QuoteInput {
 
 // 문의 상품을 바꾼다. 연결 안 된 그룹·비활성 옵션·없는 옵션을 빼고, 단일 그룹은 하나만 남긴다. 치수·label은 그대로.
 export function fitDoor(doc: PriceList, door: DoorInput, productId: string): DoorInput {
+  const { counts: before, ...rest } = door
   const product = doc.products.find((p) => p.id === productId)
-  if (!product) return { ...door, productId, options: {} }
+  if (!product) return { ...rest, productId, options: {} }
   const options: Record<string, string[]> = {}
   for (const groupId of product.groupIds) {
     const group = doc.groups.find((g) => g.id === groupId)
@@ -96,7 +109,10 @@ export function fitDoor(doc: PriceList, door: DoorInput, productId: string): Doo
     const kept = [...new Set(door.options[groupId] ?? [])].filter((id) => allowed.has(id))
     if (kept.length > 0) options[groupId] = group.select === 'single' ? kept.slice(0, 1) : kept
   }
-  return { ...door, productId, options }
+  const counts = countsOf(before, new Set(Object.values(options).flat()))
+  // 새 가격표에서 여닫이가 아니게 된 문에 여닫이 방식이 남으면 계약서에 잘못 적힌다
+  if (doc.looks && !product.template?.startsWith('swing')) delete rest.swing
+  return { ...rest, productId, options, ...(counts ? { counts } : {}) }
 }
 
 // 상품 화면용 선택지: 연결된 그룹(비활성 옵션 제외), 수량 기준, 현장 표시 조건 값.

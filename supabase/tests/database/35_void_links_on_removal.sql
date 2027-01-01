@@ -2,6 +2,8 @@
 begin;
 select no_plan();
 set local client_min_messages = warning;
+-- 0046이 거둔 재발급 권한은 이 시험 트랜잭션에서만 다시 준다(끝나면 되돌아간다)
+grant execute on function public.quote_approval_reissue(uuid) to authenticated;
 
 select set_config('t.owner', tests.make_user('rm-owner@rm.test')::text, true);
 select set_config('t.leaver', tests.make_user('rm-leaver@rm.test')::text, true);

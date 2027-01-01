@@ -51,7 +51,7 @@ export type Product = PriceList['products'][number]
 export type Settings = PriceList['settings']
 export interface Rule { unit: RuleUnit; qtyBasis?: QtyBasis; price: number; cost?: number }
 /** 문 하나의 선택: 상품과 옵션 */
-export interface Picked { productId: string; options: Record<string, string[]> }
+export interface Picked { productId: string; options: Record<string, string[]>; counts?: Record<string, number> }
 export interface PercentLine { line: LineItem; rule: Rule }
 /** 문 하나의 항목 줄. 비율 줄은 fillPercent 전까지 0원이다. */
 export interface Built { product: Product; lines: LineItem[]; percent: PercentLine[] }
@@ -76,7 +76,8 @@ function checkInput(sel: Selection, ctx: Context): void {
   }
 }
 
-function quantityOf(rule: Rule, product: Product, ctx: Context): number {
+function quantityOf(rule: Rule, product: Product, ctx: Context, count: number): number {
+  if (rule.unit === 'per_count') return count
   if (rule.unit === 'per_qty') return ctx.qty[rule.qtyBasis ?? 'leaves'] ?? product.leaves
   return 1
 }
@@ -111,7 +112,7 @@ export function itemLines(doc: PriceList, picked: Picked, ctx: Context): Built {
   const lines: LineItem[] = []
   const percent: PercentLine[] = []
 
-  const push = (kind: LineItem['kind'], refId: string, name: string, rule: Rule) => {
+  const push = (kind: LineItem['kind'], refId: string, name: string, rule: Rule, count = 1) => {
     const line: LineItem = { kind, refId, name, quantity: 1, amount: 0, cost: 0, costEstimated: rule.cost === undefined }
     if (rule.unit === 'percent') {
       percent.push({ line, rule })
@@ -121,7 +122,7 @@ export function itemLines(doc: PriceList, picked: Picked, ctx: Context): Built {
       line.amount = Math.round((rule.price * ctx.widthMm) / 1000)
       line.cost = costOf(rule.price, rule.cost, estimatePct, ctx.widthMm, 1000)
     } else {
-      const q = quantityOf(rule, product, ctx)
+      const q = quantityOf(rule, product, ctx, count)
       line.quantity = q
       line.amount = Math.round(rule.price * q)
       line.cost = costOf(rule.price, rule.cost, estimatePct, q, 1)
@@ -130,6 +131,14 @@ export function itemLines(doc: PriceList, picked: Picked, ctx: Context): Built {
   }
 
   push('product', product.id, product.name, { unit: 'fixed', price: product.price, cost: product.cost })
+
+  // 기본 치수를 넘은 만큼 100mm 단위로 올려 센다(1201mm도 한 단위)
+  const sizes = [['가로 추가', product.widthExtra, ctx.widthMm], ['세로 추가', product.heightExtra, ctx.heightMm]] as const
+  for (const [name, extra, mm] of sizes) {
+    if (!extra || mm <= extra.baseMm) continue
+    const steps = Math.ceil((mm - extra.baseMm) / 100)
+    push('auto', product.id, `${name} (기본 ${extra.baseMm}mm, 실측 ${mm}mm)`, { unit: 'per_count', price: extra.price, cost: extra.cost }, steps)
+  }
 
   const linked = new Set(product.groupIds)
   for (const [groupId, ids] of Object.entries(picked.options)) {
@@ -151,7 +160,7 @@ export function itemLines(doc: PriceList, picked: Picked, ctx: Context): Built {
     for (const optionId of ids) {
       const option = doc.options.find((o) => o.id === optionId)
       if (!option) continue // 위에서 이미 확인함
-      push('option', option.id, option.name, { ...group, price: option.price, cost: option.cost })
+      push('option', option.id, option.name, { ...group, price: option.price, cost: option.cost }, picked.counts?.[option.id])
     }
   }
 

@@ -14,6 +14,13 @@ export interface ProductRow {
   leaves: number
   auto: boolean
   template_key: string | null
+  // 실측이 기본 치수를 넘을 때 100mm당 추가금. 기본 치수가 null이면 없다
+  width_base_mm: number | null
+  width_step_price: number | null
+  width_step_cost: number | null
+  height_base_mm: number | null
+  height_step_price: number | null
+  height_step_cost: number | null
   sort_order: number
   hidden: boolean
 }
@@ -23,7 +30,7 @@ export interface GroupRow {
   name: string
   select_mode: 'single' | 'multi'
   required: boolean
-  unit: 'fixed' | 'per_qty' | 'per_length' | 'percent'
+  unit: 'fixed' | 'per_qty' | 'per_length' | 'percent' | 'per_count'
   qty_basis: string | null
   sort_order: number
   hidden: boolean
@@ -75,7 +82,7 @@ export type SaveStatus = 'saving' | 'saved' | 'error'
 
 // 열 목록은 화면이 쓰는 열만 읽는다.
 const COLS: Record<CatalogKind, string> = {
-  products: 'id, name, price, cost, leaves, auto, template_key, sort_order, hidden',
+  products: 'id, name, price, cost, leaves, auto, template_key, width_base_mm, width_step_price, width_step_cost, height_base_mm, height_step_price, height_step_cost, sort_order, hidden',
   option_groups: 'id, name, select_mode, required, unit, qty_basis, sort_order, hidden',
   options: 'id, group_id, name, price, cost, attrs, sort_order, hidden',
   auto_items: 'id, name, price, cost, unit, qty_basis, when, sort_order, hidden',

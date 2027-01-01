@@ -6,7 +6,7 @@ const won = z.int().nonnegative()
 const pct = z.int().min(0).max(100)
 const id = z.string().min(1)
 
-export const RULE_UNITS = ['fixed', 'per_qty', 'per_length', 'percent', 'per_area', 'table'] as const
+export const RULE_UNITS = ['fixed', 'per_qty', 'per_length', 'percent', 'per_count', 'per_area', 'table'] as const
 // ㎡당·구간표는 견적서 샘플을 받은 뒤 만든다(스펙 §6). 지금은 자리만 있다.
 const UNSUPPORTED_UNITS: readonly RuleUnit[] = ['per_area', 'table']
 
@@ -23,8 +23,13 @@ const cond = z.discriminatedUnion('type', [
 ])
 const when = z.object({ match: z.enum(['all', 'any']), conds: z.array(cond) })
 
+// 실측이 기본 치수를 넘으면 100mm마다(올림) 붙는 추가금
+const sizeExtra = z.object({ baseMm: z.int().min(1), price: won, cost: won.optional() })
+
 const priceListSchema = z.object({
   version: z.literal(1),
+  // 문 모양(template·look)을 함께 게시한 가격표. 견적의 그림은 이 값을 따른다
+  looks: z.literal(true).optional(),
   settings: z.object({
     vatRatePct: pct,
     vatDisplay: z.enum(['exclusive', 'inclusive']),
@@ -36,12 +41,17 @@ const priceListSchema = z.object({
     id, name: z.string(), price: won, cost: won.optional(),
     leaves: z.int().min(1), auto: z.boolean(),
     groupIds: z.array(id), disabledOptionIds: z.array(id),
+    widthExtra: sizeExtra.optional(), heightExtra: sizeExtra.optional(),
+    template: z.string().optional(),
   })),
   groups: z.array(z.object({
     id, name: z.string(), select: z.enum(['single', 'multi']), required: z.boolean(),
     unit: ruleUnit, qtyBasis: qtyBasis.optional(),
   })),
-  options: z.array(z.object({ id, groupId: id, name: z.string(), price: won, cost: won.optional() })),
+  options: z.array(z.object({
+    id, groupId: id, name: z.string(), price: won, cost: won.optional(),
+    look: z.record(z.string(), z.string()).optional(),
+  })),
   autoItems: z.array(z.object({
     id, name: z.string(), price: won, cost: won.optional(),
     unit: ruleUnit, qtyBasis: qtyBasis.optional(), when,
@@ -72,6 +82,9 @@ export function parsePriceList(input: unknown): PriceList {
   for (const rule of [...doc.groups, ...doc.autoItems]) {
     if (UNSUPPORTED_UNITS.includes(rule.unit)) throw new PricingError('unsupported_rule', `${rule.id}: ${rule.unit}`)
   }
+
+  // 개수는 사람이 고른 옵션에만 적는다. 자동으로 붙는 항목에는 적을 곳이 없다.
+  for (const a of doc.autoItems) if (a.unit === 'per_count') throw new PricingError('unsupported_rule', `${a.id}: per_count`)
 
   const unique = (kind: string, ids: string[]) => {
     const seen = new Set<string>()

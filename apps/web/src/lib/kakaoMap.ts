@@ -16,7 +16,8 @@ export interface KakaoMaps {
   LatLng: new (lat: number, lng: number) => object
   LatLngBounds: new () => { extend(p: object): void }
   Map: new (el: HTMLElement, options: { center: object; level: number }) => { setBounds(b: object): void; setCenter(p: object): void }
-  Marker: new (options: { map: object; position: object; title: string }) => object
+  Marker: new (options: { map: object; position: object; title: string }) => { setMap(map: object | null): void }
+  CustomOverlay: new (options: { map: object; position: object; content: HTMLElement; yAnchor: number; clickable: boolean }) => { setMap(map: null): void }
   event: { addListener(target: object, type: string, handler: () => void): void }
   services: {
     Geocoder: new () => { addressSearch(q: string, done: Found): void }

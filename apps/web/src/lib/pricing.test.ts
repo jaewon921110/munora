@@ -83,6 +83,13 @@ describe('changedFields', () => {
     const row = { id: 'p1', name: '3연동', price: 1_200_000, cost: null, leaves: 3, auto: false, group_ids: ['g1'], disabled_option_ids: [], hidden: false }
     expect(changedFields('products', row, DOC)).toEqual(new Set())
   })
+  it('치수 추가금: 기본 치수가 비면 금액은 비교하지 않고, 문서와 같으면 고친 칸이 없다', () => {
+    const row = { id: 'p1', name: '3연동', price: 1_200_000, cost: null, leaves: 3, auto: false, group_ids: ['g1'], disabled_option_ids: [], hidden: false }
+    expect(changedFields('products', { ...row, width_base_mm: null, width_step_price: 15_000 }, DOC)).toEqual(new Set())
+    const sized = { ...DOC, products: DOC.products.map((p) => ({ ...p, widthExtra: { baseMm: 1200, price: 0 } })) }
+    expect(changedFields('products', { ...row, width_base_mm: 1200, width_step_price: null, width_step_cost: null }, sized)).toEqual(new Set())
+    expect(changedFields('products', { ...row, width_base_mm: 1300, width_step_price: null, width_step_cost: null }, sized)).toEqual(new Set(['width_base_mm']))
+  })
   it('문서에 없는 보이는 행 → new', () => {
     const row = { id: 'p9', name: '새 상품', price: 0, cost: null, leaves: 1, auto: false, group_ids: [], disabled_option_ids: [], hidden: false }
     expect(changedFields('products', row, DOC)).toBe('new')

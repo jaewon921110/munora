@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import type { DoorInput, PriceList, QtyBasis } from '@munora/pricing'
+import { QUOTE_LIMITS, type DoorInput, type PriceList, type QtyBasis } from '@munora/pricing'
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import PickSheet, { type SheetItem } from './PickSheet.vue'
-import { doorChoices, parseQtyDraft, parseSizeDraft, type DoorView } from '../../lib/quote'
+import { doorCatalog } from '../../lib/doorCatalog'
+import { catalogFor, oneArch } from '../../lib/doorLook'
+import { doorChoices, parseCount, parseQtyDraft, parseSizeDraft, type DoorView } from '../../lib/quote'
 import { useMedia } from '../../lib/useMedia'
 import { UI } from '../../messages'
 
@@ -142,8 +144,26 @@ function selectedOf(groupId: string): string[] {
 }
 function setOptions(groupId: string, ids: string[]): void {
   emit('edit', (d) => {
-    d.options[groupId] = ids
+    // 모양 정보를 아직 못 읽었으면(끊김) 고른 대로 둔다
+    const catalog = catalogFor(props.doc, doorCatalog.value)
+    if (catalog) d.options = oneArch(catalog, d.options, groupId, ids)
+    else d.options[groupId] = ids
   })
+}
+// 개수 입력 옵션(per_count): 1~999만 반영하고, 그 밖의 글자는 칸을 떠날 때 적용된 값으로 되돌린다
+function countOf(optionId: string): number {
+  return props.door.counts?.[optionId] ?? 1
+}
+function onCount(optionId: string, e: Event): void {
+  const n = parseCount((e.target as HTMLInputElement).value, QUOTE_LIMITS.maxCount)
+  if (n === null || n < 1) return
+  emit('edit', (d) => {
+    d.counts = { ...d.counts, [optionId]: n }
+  })
+}
+function onCountLeave(optionId: string, e: Event): void {
+  ;(e.target as HTMLInputElement).value = String(countOf(optionId))
+  emit('flush')
 }
 function toggleChip(groupId: string, optionId: string, single: boolean): void {
   const cur = selectedOf(groupId)
@@ -326,6 +346,24 @@ function moveBy(dir: -1 | 1): void {
               {{ selectedOf(group.id).length === 0 ? UI.quote.openSheet : options.filter((o) => selectedOf(group.id).includes(o.id)).map((o) => o.name).join(', ') }}
             </button>
           </div>
+          <template v-if="group.unit === 'per_count'">
+            <label
+              v-for="o in options.filter((x) => selectedOf(group.id).includes(x.id))"
+              :key="o.id"
+              class="field"
+            >
+              <span>{{ UI.quote.countOf(o.name) }}</span>
+              <input
+                type="text"
+                inputmode="numeric"
+                maxlength="3"
+                :value="countOf(o.id)"
+                :disabled="readonly"
+                @input="onCount(o.id, $event)"
+                @blur="onCountLeave(o.id, $event)"
+              >
+            </label>
+          </template>
         </template>
 
         <fieldset
@@ -436,6 +474,14 @@ function moveBy(dir: -1 | 1): void {
           v-if="view.result"
           class="money"
         >
+          <!-- 실측 추가금은 왜 올랐는지 보이게 소계 위에 적는다 -->
+          <template
+            v-for="(l, k) in view.result.items.filter((i) => i.kind === 'auto' && i.refId === door.productId)"
+            :key="`size-${k}`"
+          >
+            <dt>{{ l.name }} × {{ l.quantity }}</dt>
+            <dd>{{ fmt(l.amount) }}</dd>
+          </template>
           <dt>{{ UI.quote.subtotal }}</dt>
           <dd>{{ fmt(view.result.subtotal) }}</dd>
           <template

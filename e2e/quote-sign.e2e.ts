@@ -17,6 +17,9 @@ test('로그인 → 상담 → 문 2개 견적(프로모션·출장비) → 서�
   })
 
   const owner = await prepareOwner()
+  // 실측 추가금: 가로 850mm를 넘으면 100mm마다. 첫 문(900)에만 붙고 둘째 문(800)에는 안 붙는다
+  await owner.patch(`/rest/v1/products?id=eq.${owner.productId}`, { width_base_mm: 850, width_step_price: 10_000 })
+  await owner.rpc('price_list_publish')
   const priceList = (await owner.rpc('price_list_current')) as { doc: PriceList }
 
   // 1. 로그인 (로그인 요청이 로컬 스택으로 가는지도 함께 확인한다)
@@ -47,12 +50,12 @@ test('로그인 → 상담 → 문 2개 견적(프로모션·출장비) → 서�
 
   // 4. 문 2개: 첫 문을 채운 뒤 두 번째 문을 추가한다(펼친 문만 편집 칸이 보인다)
   await addDoor(page)
-  await page.getByLabel('폭', { exact: true }).fill('900')
-  await page.getByLabel('높이', { exact: true }).fill('2100')
+  await page.getByLabel('가로 실측', { exact: true }).fill('900')
+  await page.getByLabel('세로 실측', { exact: true }).fill('2100')
 
   await addDoor(page)
-  await page.getByLabel('폭', { exact: true }).fill('800')
-  await page.getByLabel('높이', { exact: true }).fill('2000')
+  await page.getByLabel('가로 실측', { exact: true }).fill('800')
+  await page.getByLabel('세로 실측', { exact: true }).fill('2000')
 
   // 5. 출장 지역 고르기
   // 옵션 글자는 "이름 (요금원)"이다
@@ -192,7 +195,9 @@ test('로그인 → 상담 → 문 2개 견적(프로모션·출장비) → 서�
   const totalCell = frame.locator('tr.sum', { hasText: '합계' }).locator('td.num')
   await expect(totalCell).toHaveText(`${expectedTotal.toLocaleString('ko-KR')}원`)
   await expect(frame.locator('body')).toContainText(CUSTOMER)
-  await expect(frame.locator('body')).not.toContainText('원가')
+  await expect(frame.getByText('가로 추가 (기본 850mm, 실측 900mm)')).toHaveCount(1)
+  // '…원' 뒤에 '가로 추가' 줄이 이어 읽히는 것은 원가가 아니다
+  await expect(frame.locator('body')).not.toContainText(/원가(?!로 추가)/)
 
   // 9. 서버 상태: 서명 한 행, 견적 상태 signed (사장 권한으로 읽는다)
   const signatures = (await owner.get(`/rest/v1/quote_signatures?quote_id=eq.${quoteId}&select=id,doc_html`)) as { doc_html: string }[]

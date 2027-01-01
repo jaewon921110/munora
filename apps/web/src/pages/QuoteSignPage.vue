@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { docDigest } from '@munora/pricing'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { docDigest, type DocImages } from '@munora/pricing'
 import { RouterLink, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import DocFrame from '../components/quote/DocFrame.vue'
 import SignaturePad from '../components/quote/SignaturePad.vue'
 import { lockReason } from '../lib/approval'
 import { signBlocker } from '../lib/quote'
+import { catalogFor } from '../lib/doorLook'
+import { doorImages } from '../lib/quoteImages'
 import { PNG_MAX, previewDoc, submitSignature, type SignError } from '../lib/signing'
 import { ERROR_MESSAGES, UI } from '../messages'
 import { useCompany } from '../stores/company'
@@ -68,12 +70,42 @@ const blocker = computed(() => {
 // 업체 정보를 읽었고 이유가 없을 때만 폼을 보인다
 const formShown = computed(() => ready.value && company.loaded && blocker.value === '')
 
+// 문서에 넣는 문 그림(3D·도면). 그림에 영향을 주는 값이 바뀔 때만 다시 만든다(같으면 문서가 그대로라 서명이 남는다).
+const imagesKey = computed(() =>
+  formShown.value
+    ? JSON.stringify([store.quote?.priceListVersionId, store.input.doors.map((d) => [d.productId, d.options, d.openSide, d.context.widthMm, d.context.heightMm])])
+    : '',
+)
+const images = shallowRef<{ key: string; list: (DocImages | null)[] | undefined } | null>(null)
+const imagesFailed = ref(false)
+const imagesReady = computed(() => images.value !== null && images.value.key === imagesKey.value)
+
+async function makeImages(): Promise<void> {
+  const key = imagesKey.value
+  if (key === '' || imagesReady.value) return
+  imagesFailed.value = false
+  // 문 모양이 고정되지 않은 가격표의 견적은 나중에 설정이 바뀌면 그림이 달라지므로 계약 문서에 넣지 않는다
+  const catalog = catalogFor(store.doc, null)
+  if (catalog === null) {
+    // 빈 배열은 문 수와 맞지 않아 문서를 만들 수 없다. 그림이 없으면 아예 넘기지 않는다
+    images.value = { key, list: undefined }
+    return
+  }
+  try {
+    const list = await doorImages(store.input.doors, catalog, store.doc?.products.filter((p) => p.auto).map((p) => p.id) ?? [])
+    if (key === imagesKey.value) images.value = { key, list }
+  } catch {
+    if (key === imagesKey.value) imagesFailed.value = true
+  }
+}
+watch(imagesKey, () => void makeImages(), { immediate: true })
+
 // 서명 전 미리보기. 원가는 previewDoc이 빼고, 합계도 이 미리보기가 준 값을 보낸다.
 const preview = computed(() => {
   const q = store.quote
   const c = store.consult
   const d = store.doc
-  if (!formShown.value || q === null || c === null || d === null) return null
+  if (!formShown.value || q === null || c === null || d === null || !imagesReady.value) return null
   const f = company.form
   return previewDoc({
     doc: d,
@@ -82,6 +114,7 @@ const preview = computed(() => {
     supplier: { name: f.name, owner: f.owner_name, bizNo: f.biz_no, address: f.address, phone: f.phone, footer: f.footer },
     customer: { name: c.customerName, phone: c.customerPhone, address: c.siteAddress },
     now: new Date(),
+    images: images.value?.list,
   })
 })
 
@@ -92,6 +125,7 @@ const frameTry = ref(0)
 const locked = computed(
   // 업체 정보를 다시 읽는 중이거나 읽지 못했거나, 새 문서가 아직 화면에 뜨지 않았으면 서명을 받지 않는다
   () =>
+    preview.value === null ||
     busy.value ||
     store.loading ||
     company.busy ||
@@ -125,6 +159,7 @@ const headNo = computed(() => (store.quote !== null && store.quote.id === quoteI
 // 제출 버튼이 꺼진 이유 한 줄. 잠긴 상태의 이유는 오류 문구가 맡는다.
 const submitReason = computed(() => {
   if (store.loading) return UI.quote.loading
+  if (!imagesReady.value) return imagesFailed.value ? '' : UI.quote.sign.imagesLoading
   if (preview.value?.oversize) return ERROR_MESSAGES.too_large
   if (locked.value) return ''
   if (name.value.trim() === '') return UI.quote.sign.needName
@@ -202,6 +237,7 @@ async function submit(): Promise<void> {
     agreed: true,
     docHash,
     quoteDate: p.quoteDate,
+    images: images.value?.list,
   })
   // 응답이 오기 전에 화면을 떠났거나 견적·사용자가 바뀌었으면 결과를 쓰지 않는다(다른 견적을 읽거나 이동하지 않는다)
   if (!alive || mine !== seq) return
@@ -450,6 +486,32 @@ watch(
           >
             {{ UI.quote.sign.backToQuote }}
           </RouterLink>
+        </div>
+
+        <p
+          v-if="store.doc && !store.doc.looks"
+          class="notice"
+        >
+          {{ UI.quote.sign.imagesUnpinned }}
+        </p>
+
+        <div
+          v-if="imagesFailed"
+          class="alert-box"
+        >
+          <p
+            role="alert"
+            class="alert"
+          >
+            {{ UI.quote.sign.imagesFailed }}
+          </p>
+          <button
+            type="button"
+            class="secondary inline"
+            @click="makeImages"
+          >
+            {{ UI.quote.sign.imagesRetry }}
+          </button>
         </div>
 
         <div

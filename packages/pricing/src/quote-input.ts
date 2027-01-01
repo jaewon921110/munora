@@ -8,6 +8,12 @@ export interface DoorInput {
   productId: string
   options: Record<string, string[]>
   context: Context
+  // 개수 입력 옵션(per_count)의 개수. 옵션 id → 개수, 없으면 1
+  counts?: Record<string, number>
+  // 열림 방향(보는 쪽 기준). 고르지 않았으면 없다
+  openSide?: 'left' | 'right'
+  // 여닫이 방식: 90° 집안쪽·90° 현관쪽·180° 양방향. 고르지 않았으면 없다
+  swing?: 'house' | 'hall' | 'both'
 }
 
 export interface CustomItem {
@@ -31,6 +37,7 @@ export const QUOTE_LIMITS = {
   maxCustom: 30,
   maxFlags: 20,
   maxMm: 100_000,
+  maxCount: 999,
 } as const
 
 const id = z.string().min(1)
@@ -49,6 +56,9 @@ const door = z.strictObject({
     qty: z.partialRecord(z.enum(QTY_BASIS), z.int().min(0)),
     flags: z.array(id).max(QUOTE_LIMITS.maxFlags),
   }),
+  counts: z.record(z.string(), z.int().min(1).max(QUOTE_LIMITS.maxCount)).optional(),
+  openSide: z.enum(['left', 'right']).optional(),
+  swing: z.enum(['house', 'hall', 'both']).optional(),
 })
 
 const custom = z.strictObject({

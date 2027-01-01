@@ -16,6 +16,8 @@ export interface Draft {
   savedCustom: string
   savedCosts: Costs
   blocked: null | 'conflict' | 'locked' | 'deleted'
+  // 2: 열림 방향을 아는 화면이 쓴 초안. 없으면 예전 화면의 초안이라 올릴 때 DB가 방향을 지키게 한다(0043)
+  writer?: 2
   rev: DraftRev
   updatedAt: number
 }

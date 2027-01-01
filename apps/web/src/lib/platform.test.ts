@@ -11,7 +11,8 @@ const fsMock = vi.hoisted(() => ({
     }),
   ),
 }))
-vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true }, registerPlugin: () => ({}) }))
+const pdf = vi.hoisted(() => vi.fn(() => Promise.resolve({ uri: 'file://doc.pdf' })))
+vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true }, registerPlugin: () => ({ pdf }) }))
 vi.mock('@capacitor/filesystem', () => ({ Directory: { Cache: 'CACHE' }, Encoding: { UTF8: 'utf8' }, Filesystem: fsMock }))
 vi.mock('@capacitor/share', () => ({ Share: { share: vi.fn(() => Promise.resolve()) } }))
 
@@ -51,5 +52,17 @@ describe('앱에서 공유하는 파일', () => {
     expect(fsMock.rmdir).toHaveBeenCalledTimes(1)
     expect(fsMock.rmdir).toHaveBeenCalledWith({ path: 'share/1', directory: 'CACHE', recursive: true })
     expect(fsMock.writeFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringMatching(/^share\/\d+-[a-f0-9-]+\/a\.csv$/), recursive: true }))
+  })
+})
+
+describe('서명본 공유', () => {
+  it('앱은 문서를 PDF로 만들어 공유 창에 넘긴다', async () => {
+    const { shareDocument } = await import('./platform')
+    const { Share } = await import('@capacitor/share')
+
+    await shareDocument('<p>견적</p>', '견적서_Q-1')
+
+    expect(pdf).toHaveBeenCalledWith({ html: '<p>견적</p>', name: '견적서_Q-1', path: expect.stringMatching(/^share\/\d+-[a-f0-9-]+\/견적서_Q-1\.pdf$/) })
+    expect(Share.share).toHaveBeenCalledWith({ files: ['file://doc.pdf'] })
   })
 })

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import { DESIGN_CODES } from '../../lib/doorDesign'
 import { DEFAULT_LOOK, parseEffect, type Effect } from '../../lib/doorLook'
 import { lookPatch } from '../../lib/pricing'
 import { UI } from '../../messages'
@@ -37,19 +38,23 @@ const statusText = computed(() => {
 })
 const statusClass = computed(() => (store.status[statusKey.value] === 'error' ? 'save-state error' : 'save-state'))
 
-// 그림에 반영되는 효과 종류. 프레임 색은 색 입력 칸, 나머지는 목록 칸이다.
-type LookKind = 'frame' | 'glass' | 'bars' | 'handle'
-const LOOK_KINDS: LookKind[] = ['frame', 'glass', 'bars', 'handle']
-function isLookKind(v: string): v is LookKind {
-  return (LOOK_KINDS as string[]).includes(v)
-}
-
+// 그림에 반영되는 효과 종류. 프레임 색·나뭇결은 색 입력 칸, 나머지는 목록 칸이다.
+type LookKind = keyof typeof LOOK_DEFAULT
 // 종류를 고르면 그 종류의 기본값으로 저장한다(프레임 색은 #C8C8C8)
-const LOOK_DEFAULT: Record<LookKind, Effect> = {
+const LOOK_DEFAULT = {
   frame: { frame: DEFAULT_LOOK.frame },
+  wood: { wood: '#C2AA79' },
   glass: { glass: DEFAULT_LOOK.glass },
   bars: { bars: DEFAULT_LOOK.bars },
   handle: { handle: DEFAULT_LOOK.handle },
+  part: { part: 'arch' },
+  design: { design: DESIGN_CODES[0] },
+  rail: { rail: 'nickel' },
+  switch: { switch: 'round_white' },
+  sensor: { sensor: 'exposed' },
+} satisfies Record<string, Effect>
+function isLookKind(v: string): v is LookKind {
+  return v in LOOK_DEFAULT
 }
 
 // 현재 그림 효과. 없거나 모르는 값이면 종류와 값은 ''이다.
@@ -58,11 +63,11 @@ const lookKind = computed(() => (effect.value === null ? '' : Object.keys(effect
 const lookValue = computed(() => (effect.value === null ? '' : String(Object.values(effect.value)[0])))
 const choices = computed<[string, string][]>(() => {
   const k = lookKind.value
-  if (k === 'glass') return Object.entries(UI.pricing.lookValues.glass)
-  if (k === 'bars') return Object.entries(UI.pricing.lookValues.bars)
-  if (k === 'handle') return Object.entries(UI.pricing.lookValues.handle)
-  return []
+  if (k === 'design') return DESIGN_CODES.map((c) => [c, UI.pricing.designName(c)])
+  const lists: Record<string, Record<string, string>> = UI.pricing.lookValues
+  return Object.entries(lists[k] ?? {})
 })
+const isColor = computed(() => lookKind.value === 'frame' || lookKind.value === 'wood')
 
 // 저장 성공은 화면 전체 상태 줄에 알린다. 실패는 스토어가 알린다.
 function done(ok: boolean): boolean {
@@ -183,7 +188,7 @@ async function remove(): Promise<void> {
       </option>
     </select>
     <input
-      v-if="lookKind === 'frame'"
+      v-if="isColor"
       type="color"
       :value="lookValue"
       :aria-label="UI.pricing.lookValueLabel(option.name)"

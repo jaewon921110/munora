@@ -213,6 +213,22 @@ export async function prepareOwner(): Promise<Owner> {
   }
 }
 
+// 문 모양을 함께 게시하기 전(0045 전)의 가격표를 최신 버전으로 얹는다. 화면으로는 만들 수 없어 서버 키로 넣는다.
+export async function publishWithoutLooks(owner: Owner): Promise<void> {
+  const [last] = (await owner.get('/rest/v1/price_list_versions?select=tenant_id,seq,doc&order=seq.desc&limit=1')) as [
+    { tenant_id: string; seq: number; doc: { looks?: boolean; products: { template?: string }[]; options: { look?: unknown }[] } },
+  ]
+  delete last.doc.looks
+  for (const p of last.doc.products) delete p.template
+  for (const o of last.doc.options) delete o.look
+  await call('옛 모양 가격표', '/rest/v1/price_list_versions', {
+    key: requireEnv('E2E_SECRET_KEY'),
+    method: 'POST',
+    body: { tenant_id: last.tenant_id, seq: last.seq + 1, doc: last.doc },
+    prefer: 'return=minimal',
+  })
+}
+
 export interface Member {
   email: string
   password: string

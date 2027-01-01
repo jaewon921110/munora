@@ -40,6 +40,23 @@ interface CaseRow {
   consult_photos: { id: string; day: string; service_id: string | null; created_at: string }[]
 }
 
+// 지도 핀의 대표 사진: 가장 최근 사례의 AS가 아닌 마지막 사진(list는 완료일 내림차순)
+export function coverOf(list: Case[]): { consultId: string; photoId: string } | undefined {
+  for (const item of list) {
+    const photo = item.photos.filter((p) => !p.serviceId).at(-1)
+    if (photo) return { consultId: item.consultId, photoId: photo.id }
+  }
+}
+
+// 같은 좌표의 핀은 가운데를 맞춰 옆으로 벌린다. 돌려주는 값은 핀마다의 가로 이동(px)
+export function spread(keys: string[], step: number): number[] {
+  return keys.map((key, i) => {
+    const total = keys.filter((k) => k === key).length
+    const nth = keys.slice(0, i).filter((k) => k === key).length
+    return (nth - (total - 1) / 2) * step
+  })
+}
+
 // shortcut: 최근 완료 500건. 넘으면 기간 고르기를 더한다.
 export async function listCases(): Promise<Case[]> {
   const { data, error } = await supabase

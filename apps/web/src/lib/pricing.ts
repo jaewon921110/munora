@@ -65,7 +65,7 @@ export function docOptionVisible(o: { group_id: string; hidden: boolean }, hidde
 }
 
 // 단위를 per_qty로 바꿀 때만 수량 기준이 필요하다.
-export function unitPatch(unit: 'fixed' | 'per_qty' | 'per_length' | 'percent', currentBasis: string | null): { unit: string; qty_basis: string | null } {
+export function unitPatch(unit: 'fixed' | 'per_qty' | 'per_length' | 'percent' | 'per_count', currentBasis: string | null): { unit: string; qty_basis: string | null } {
   return unit === 'per_qty' ? { unit, qty_basis: currentBasis ?? 'leaves' } : { unit, qty_basis: null }
 }
 
@@ -74,7 +74,7 @@ export function promoKindPatch(kind: 'amount' | 'percent', value: number): { kin
   return kind === 'amount' ? { kind, amount_won: value, percent: null } : { kind, amount_won: null, percent: value }
 }
 
-const TEMPLATE_KEYS: readonly Template[] = ['triple', 'single_slide', 'swing']
+const TEMPLATE_KEYS: readonly Template[] = ['triple', 'single_slide', 'swing', 'swing_pair', 'swing_unequal']
 
 // 화면에 보일 문 모양 값. 모르는 값과 그림 없음은 ''이다.
 export function templateValue(raw: string | null): string {
@@ -161,6 +161,14 @@ export function changedFields(kind: CatalogKind, row: Row, doc: PriceList | null
       put('cost', row.cost, item.cost)
       put('leaves', row.leaves, item.leaves)
       put('auto', row.auto, item.auto)
+      // 기본 치수가 비면 금액은 문서에 들어가지 않는다
+      for (const side of ['width', 'height'] as const) {
+        const extra = item[`${side}Extra`] as { baseMm?: number; price?: number; cost?: number } | undefined
+        const base = row[`${side}_base_mm`] ?? null
+        put(`${side}_base_mm`, base, extra?.baseMm)
+        put(`${side}_step_price`, base === null ? null : (row[`${side}_step_price`] ?? 0), extra?.price)
+        put(`${side}_step_cost`, base === null ? null : row[`${side}_step_cost`], extra?.cost)
+      }
       if (!sameSet(row.group_ids, item.groupIds) || !sameSet(row.disabled_option_ids, item.disabledOptionIds)) out.add('groups')
       break
     case 'option_groups':

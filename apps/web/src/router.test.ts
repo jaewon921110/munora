@@ -212,25 +212,6 @@ describe('서명 화면 경로', () => {
   })
 })
 
-describe('고객 승인 경로', () => {
-  const STAFF_NO_NAME = { role: 'staff', tenant_id: 't1', perms: {}, perm_sets: null, tenants: { name: '샘플 업체', status: 'active' } }
-
-  it('로그인 없이 /approve#t를 연다', async () => {
-    expect(await visit('/approve#t', null, null)).toBe('/approve#t')
-  })
-
-  it('표시 이름이 없는 직원도 /approve#t를 그대로 연다', async () => {
-    expect(await visit('/approve#t', SESSION, STAFF_NO_NAME, null)).toBe('/approve#t')
-  })
-
-  it('승인 경로는 세션과 구성원 정보를 읽지 않는다', async () => {
-    await visit('/approve#t', null, null)
-    expect(h.auth.getSession).not.toHaveBeenCalled()
-    expect(h.maybeSingle).not.toHaveBeenCalled()
-    expect(h.profileMaybeSingle).not.toHaveBeenCalled()
-  })
-})
-
 describe('인증 링크 오류 안내', () => {
   function capture(): void {
     vi.stubGlobal('location', { hash: '#error=access_denied&error_code=otp_expired', pathname: '/', search: '' })

@@ -14,13 +14,10 @@ const props = defineProps<{
   customer: boolean
   signNote: string
   problem: Problem | null
-  // 승인 링크를 만드는 중이면 참. 두 번 눌러 링크가 두 개 생기지 않게 막는다.
-  approving?: boolean
 }>()
 const emit = defineEmits<{
   problem: []
   sign: []
-  approve: []
 }>()
 
 const uid = useId()
@@ -104,16 +101,6 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
         <span class="label">{{ UI.quote.total.title }}</span>
         <span class="amount">{{ totalText }}</span>
       </p>
-      <button
-        v-if="!customer"
-        type="button"
-        class="secondary approve"
-        :disabled="signNote !== '' || props.approving === true"
-        :aria-describedby="signNote !== '' ? `${uid}-sign` : undefined"
-        @click="emit('approve')"
-      >
-        {{ UI.quote.approval.create }}
-      </button>
       <button
         v-if="!customer || signNote === ''"
         type="button"
@@ -381,24 +368,6 @@ p.summary {
   font-weight: 600;
   text-align: left;
   cursor: pointer;
-}
-
-.approve {
-  flex: 1;
-  min-height: 48px;
-  margin: 0;
-  border: 0;
-  border-radius: 16px;
-  color: var(--ink);
-  background: var(--soft);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.approve:disabled {
-  cursor: default;
-  opacity: 0.6;
 }
 
 .close {

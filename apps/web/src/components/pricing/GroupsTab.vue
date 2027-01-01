@@ -13,7 +13,7 @@ const store = usePricing()
 
 const narrow = useMedia('(max-width: 639px)')
 
-const UNITS = ['fixed', 'per_qty', 'per_length', 'percent'] as const
+const UNITS = ['fixed', 'per_qty', 'per_length', 'percent', 'per_count'] as const
 const BASES = ['leaves', 'handle_leaves', 'panes'] as const
 const MODES = ['single', 'multi'] as const
 // 옵션 표의 나머지 칸(이름·판매가 다음). 좁은 화면에서는 펼침 줄에 같은 칸이 든다.

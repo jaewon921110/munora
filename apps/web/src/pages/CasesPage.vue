@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { downloadCases, listCases, type Case } from '../lib/cases'
-import { loadMaps, locate, mapKey } from '../lib/kakaoMap'
+import { coverOf, downloadCases, listCases, spread, type Case } from '../lib/cases'
+import { loadMaps, locate, mapKey, type Point } from '../lib/kakaoMap'
 import { photoPath, signedUrls } from '../lib/photos'
 import { downloadErrorText, useCaseDownload } from '../lib/useCaseDownload'
 import { UI, errorText } from '../messages'
@@ -59,21 +59,89 @@ async function drawMap(): Promise<void> {
     if (mapEl.value === null) return
     const map = new maps.Map(mapEl.value, { center: new maps.LatLng(37.5665, 126.978), level: 8 })
     const bounds = new maps.LatLngBounds()
-    let count = 0
+    const pins: { list: Case[]; point: Point; position: object; title: string; pick: () => void; marker: { setMap(map: object | null): void } }[] = []
     for (const [label, list] of groups.value) {
       const first = list[0]
       const point = first ? await locate(maps, first.place) : null
       if (!point) continue
+      // 주소를 찾는 대로 기본 핀부터 놓는다. 겹침과 사진은 뒤에 고친다
       const position = new maps.LatLng(Number(point.lat), Number(point.lng))
-      const marker = new maps.Marker({ map, position, title: `${label} (${list.length})` })
-      maps.event.addListener(marker, 'click', () => (picked.value = label))
+      const title = `${label} (${list.length})`
+      const pick = () => (picked.value = label)
+      const marker = new maps.Marker({ map, position, title })
+      maps.event.addListener(marker, 'click', pick)
       bounds.extend(position)
-      count++
+      pins.push({ list, point, position, title, pick, marker })
     }
-    if (count > 0) map.setBounds(bounds)
+    if (pins.length > 0) map.setBounds(bounds)
+    // 지도는 처음 크기로 자리를 잡는다. 사진이 들어오거나 빠져 핀 크기가 달라져도 밀리지 않게 크기가 고정된 칸에 담는다
+    const overlay = (position: object, button: HTMLElement) => {
+      const content = document.createElement('div')
+      content.className = 'pin-box'
+      content.append(button)
+      return new maps.CustomOverlay({ map, position, content, yAnchor: 1, clickable: true })
+    }
+    // 기본 핀은 좌표에서 비킬 수 없어, 같은 자리의 핀은 사진 없는 작은 핀으로 바꿔 나란히 놓는다
+    const shifts = spread(pins.map(({ point }) => `${point.lat},${point.lng}`), 68)
+    const shifted = pins.map(({ list, position, title, pick, marker }, i) => {
+      const shift = shifts[i] ?? 0
+      if (shift === 0) return null
+      marker.setMap(null)
+      const button = photoPin(title, list.length, shift, pick)
+      overlay(position, button)
+      return button
+    })
+    const paths = pins.map(({ list }) => {
+      const cover = coverOf(list)
+      return cover ? photoPath(session.membership?.tenantId ?? '', cover.consultId, cover.photoId, true) : ''
+    })
+    const urls = await signedUrls(paths.filter(Boolean)).catch(() => new Map<string, string>())
+    pins.forEach(({ list, position, title, pick, marker }, i) => {
+      const url = urls.get(paths[i] ?? '')
+      if (!url) return
+      // 비켜 놓은 핀은 있던 단추에 사진만 넣는다(초점이 사라지지 않게)
+      const own = shifted[i]
+      if (own) return showPhoto(own, url)
+      marker.setMap(null)
+      const button = photoPin(title, list.length, 0, pick)
+      const placed = overlay(position, button)
+      showPhoto(button, url, () => {
+        placed.setMap(null)
+        marker.setMap(map)
+      })
+    })
   } catch {
     mapError.value = UI.cases.mapFailed
   }
+}
+
+// 지도에 올리는 사진 핀. 지도 SDK에 요소로 넘기므로 템플릿 대신 직접 만든다. 사진은 지도 회사로 보내지 않는다.
+function photoPin(title: string, count: number, shift: number, pick: () => void): HTMLElement {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'photo-pin bare'
+  button.title = title
+  button.setAttribute('aria-label', title)
+  button.style.transform = `translate(${shift}px, -8px)`
+  button.addEventListener('click', pick)
+  const badge = document.createElement('span')
+  badge.textContent = String(count)
+  button.append(badge)
+  return button
+}
+
+// 핀에 사진을 넣는다. 못 불러오면 사진 없는 핀으로 돌아간다
+function showPhoto(button: HTMLElement, url: string, broken?: () => void): void {
+  const img = document.createElement('img')
+  img.alt = ''
+  img.addEventListener('error', () => {
+    img.remove()
+    button.classList.add('bare')
+    broken?.()
+  }, { once: true })
+  img.src = url
+  button.classList.remove('bare')
+  button.prepend(img)
 }
 
 async function load(): Promise<void> {
@@ -233,6 +301,70 @@ onMounted(load)
   height: 360px;
   border: 1px solid var(--line);
   border-radius: 20px;
+}
+
+/* 사진 핀은 스크립트가 만들어 지도 안에 넣으므로 :deep으로 겨눈다 */
+.map :deep(.pin-box) {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  pointer-events: none;
+}
+
+.map :deep(.photo-pin) {
+  pointer-events: auto;
+  position: relative;
+  display: block;
+  width: 60px;
+  height: 60px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 3px solid var(--card);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
+}
+
+.map :deep(.photo-pin)::after {
+  content: '';
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
+  margin-left: -7px;
+  border: 7px solid transparent;
+  border-top-color: var(--card);
+}
+
+.map :deep(.photo-pin.bare) {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background: var(--main);
+}
+
+.map :deep(.photo-pin img) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 11px;
+  object-fit: cover;
+}
+
+.map :deep(.photo-pin span) {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--main);
+  color: #fff;
+  font-size: 13px;
+  line-height: 22px;
+  text-align: center;
 }
 
 .search {

@@ -154,7 +154,7 @@ function builder(table: string) {
       call.ops.push({ name, args })
       return chain
     }
-  for (const name of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'order', 'range', 'abortSignal']) chain[name] = step(name)
+  for (const name of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'order', 'range', 'abortSignal', 'setHeader']) chain[name] = step(name)
   const run = (): Promise<Result> => Promise.resolve(h.respond(call))
   chain.maybeSingle = () => {
     call.ops.push({ name: 'maybeSingle', args: [] })
@@ -238,7 +238,7 @@ beforeEach(() => {
       const a = args as { p_quote: string; p_version: number; p_input: QuoteInput; p_expected_costs: unknown }
       if (JSON.stringify(dbCosts ?? []) !== JSON.stringify(a.p_expected_costs)) {
         const rejected = Promise.resolve({ data: null, error: { message: 'conflict' } })
-        return Object.assign(rejected, { abortSignal: () => rejected })
+        return Object.assign(rejected, { abortSignal: () => rejected, setHeader: () => ({ abortSignal: () => rejected }) })
       }
       const chain = h.from('quotes') as Record<string, (...v: unknown[]) => unknown>
       chain.update({ input: a.p_input })
@@ -287,6 +287,26 @@ describe('useQuoteEditor 자동 저장', () => {
     await settle()
     expect(updates('quotes')).toHaveLength(1)
     expect(payloadOf(updates('quotes')[0]).input).toMatchObject({ discountPct: 4 })
+  })
+
+  it('견적 입력을 쓰는 세 경로는 모두 열림 방향을 아는 화면이라는 표시를 보낸다(0043)', async () => {
+    h.rpcRespond = (name) => ({
+      data: name.startsWith('price_list_') ? { id: name === 'price_list_current' ? 'v2' : 'v1', seq: 2, doc: FX } : null,
+      error: null,
+    })
+    const store = await openQuote()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await store.flush()
+    store.change((i) => {
+      i.custom[0].name = '보강판'
+    })
+    await store.flush()
+    await store.reprice()
+    const sent = updates('quotes').map((c) => c.ops.find((o) => o.name === 'setHeader')?.args)
+    expect(h.rpc.mock.calls.filter(([name]) => name === 'quote_input_update')).toHaveLength(1)
+    expect(sent).toEqual([['x-munora-quote', '2'], ['x-munora-quote', '2'], ['x-munora-quote', '2']])
   })
 
   it('첫 저장이 version: 2를 돌려주면 다음 저장은 .eq(version, 2)이고 state === saved', async () => {
@@ -916,6 +936,72 @@ describe('초안', () => {
     dbInput = { ...dbInput, discountPct: 9 }
     return reopen()
   }
+
+  // 예전 화면이 남긴 초안: 끊긴 채 고친 뒤 초안에서 표시를 지운다
+  async function oldDraft() {
+    const opened = await openWithDrafts()
+    goOffline()
+    opened.store.change((i) => {
+      i.discountPct = 3
+    })
+    await opened.store.flush()
+    await opened.backend.update('u1:q1', (d) => (d === undefined ? undefined : { ...d, writer: undefined }))
+    goOnline()
+    h.calls.length = 0
+    return opened
+  }
+  const marks = () => updates('quotes').map((c) => c.ops.find((o) => o.name === 'setHeader')?.args[1])
+
+  it('예전 초안은 예전 표시로 올려 서버가 열림 방향을 지키게 하고, 내 것으로 덮기를 고른 뒤에만 새 표시를 쓴다(0043)', async () => {
+    const { reopen } = await oldDraft()
+    h.respond = (call) =>
+      call.table === 'quotes' && has(call, 'update') && call.ops.find((o) => o.name === 'setHeader')?.args[1] !== '2'
+        ? { data: null, error: { message: 'conflict' } }
+        : defaultRespond(call)
+    const store = await reopen()
+    await store.flush()
+    expect(marks()).toEqual(['1'])
+    expect(store.state).toBe('conflict')
+    expect(await store.resolveMine()).toBe(true)
+    expect(marks()).toEqual(['1', '2'])
+  })
+
+  it('예전 초안이 저장되면(서버에 지킬 방향이 없었다) 그 뒤의 저장과 가격표 적용은 새 표시를 보낸다(0043)', async () => {
+    const { reopen } = await oldDraft()
+    const store = await reopen()
+    await store.flush()
+    store.change((i) => {
+      i.discountPct = 4
+    })
+    await store.flush()
+    expect(marks()).toEqual(['1', '2'])
+  })
+
+  it('예전 초안 뒤에 가격표를 다시 적용해도 그 다음 저장은 새 표시를 보낸다(0043)', async () => {
+    const { reopen, backend } = await oldDraft()
+    // 입력에 남은 편집이 없는 예전 초안: 가격표 적용이 첫 입력 쓰기가 된다
+    await backend.update('u1:q1', (d) => (d === undefined ? undefined : { ...d, savedJson: JSON.stringify(d.input) }))
+    h.rpcRespond = (name) => ({
+      data: name.startsWith('price_list_') ? { id: name === 'price_list_current' ? 'v2' : 'v1', seq: 2, doc: FX } : null,
+      error: null,
+    })
+    const store = await reopen()
+    await store.reprice()
+    store.change((i) => {
+      i.discountPct = 4
+    })
+    await store.flush()
+    expect(marks()).toEqual(['1', '2'])
+  })
+
+  it('예전 초안을 뒤에서 올릴 때도 예전 표시를 보낸다(0043)', async () => {
+    const { backend } = await oldDraft()
+    setActivePinia(createPinia())
+    signIn()
+    useDrafts().use(backend)
+    await useQuoteEditor().syncDrafts()
+    expect(marks()).toEqual(['1'])
+  })
 
   it('change는 서버 저장 전에 초안을 남긴다', async () => {
     const { store } = await openWithDrafts()

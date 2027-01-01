@@ -39,8 +39,8 @@ export async function newQuoteWithDoor(page: Page, owner: Owner): Promise<string
   await page.waitForURL(new RegExp(`/quotes/${UUID}$`))
   const quoteId = new URL(page.url()).pathname.split('/')[2]
   await addDoor(page)
-  await page.getByLabel('폭', { exact: true }).fill('900')
-  await page.getByLabel('높이', { exact: true }).fill('2100')
+  await page.getByLabel('가로 실측', { exact: true }).fill('900')
+  await page.getByLabel('세로 실측', { exact: true }).fill('2100')
   await expect.poll(() => quoteJson(owner, quoteId)).toContain(owner.productId)
   await expectQuoteSaved(page)
   return quoteId

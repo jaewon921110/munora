@@ -30,6 +30,8 @@ export interface QuoteHead {
 // 저장 작업은 이 객체와 그 안의 id·version을 붙잡고 가므로, 견적을 바꿔도 다른 견적에 쓰지 않는다.
 interface Rec {
   head: QuoteHead
+  // 표시 없는 예전 초안에서 온 값이다. 저장이 한 번 되거나 사용자가 덮어쓰기를 고를 때까지 유지한다(0043)
+  legacy?: boolean
   doc: PriceList
   input: QuoteInput
   costs: Costs
@@ -59,6 +61,9 @@ function fitCosts(c: Costs, n: number): Costs {
 function nulls(n: number): Costs {
   return Array.from({ length: n }, () => null)
 }
+
+// 견적 입력을 쓸 때 보내는 표시. 2는 열림 방향을 아는 값이라는 뜻이고, 아니면 DB가 방향이 있는 견적의 저장을 거절한다(0043)
+const writerHeader = (rec: { legacy?: boolean }) => ['x-munora-quote', rec.legacy ? '1' : '2'] as const
 
 function isConsultShut(e: unknown): boolean {
   const message = (e as { message?: unknown } | null)?.message
@@ -299,6 +304,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
       savedCustom: rec.savedCustom,
       savedCosts: cost ? rec.savedCosts : [],
       blocked: rec.locked ? 'locked' : rec.conflict ? 'conflict' : null,
+      ...(rec.legacy ? {} : { writer: 2 as const }),
     }
   }
 
@@ -378,9 +384,10 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
           const expected = seen
           const res = await bounded((s) =>
             expected === null
-              ? supabase.from('quotes').update({ input: snap }).eq('id', rec.head.id).eq('version', rec.head.version).select('version').abortSignal(s)
+              ? supabase.from('quotes').update({ input: snap }).eq('id', rec.head.id).eq('version', rec.head.version).select('version').setHeader(...writerHeader(rec)).abortSignal(s)
               : supabase
                   .rpc('quote_input_update', { p_quote: rec.head.id, p_version: rec.head.version, p_input: snap, p_expected_costs: expected })
+                  .setHeader(...writerHeader(rec))
                   .abortSignal(s),
           )
           if (res.error?.message === 'conflict') {
@@ -407,6 +414,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
             }
             version = matched
           }
+          rec.legacy = false
           rec.savedJson = json
           rec.savedCustom = custom
           rec.savedCosts = base
@@ -662,6 +670,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
         savedCosts: canCost() ? d.savedCosts : [],
         conflict: false,
         drafted: true,
+        legacy: d.writer !== 2,
         mark: { rev: d.rev },
       }
       if (stored.version !== d.head.version) {
@@ -758,6 +767,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
       rec.savedCustom = d.savedCustom
       rec.savedCosts = d.savedCosts
       rec.drafted = true
+      rec.legacy = d.writer !== 2
     }
     const done = { dirty: false, conflict: null, priceMoved: false }
     if (d.blocked === null && editable && samePrice && d.head.version === rec.head.version) {
@@ -812,6 +822,8 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
       rec.savedCustom = JSON.stringify(stored.input.custom)
       rec.savedCosts = storedCosts
       patchHead(rec, { version: stored.version })
+      // 사용자가 내 값으로 덮기를 골랐다
+      rec.legacy = false
       rec.conflict = false
       conflictKind.value = null
       error.value = ''
@@ -875,6 +887,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
               .eq('id', rec.head.id)
               .eq('version', rec.head.version)
               .select('version')
+              .setHeader(...writerHeader(rec))
               .abortSignal(s),
           )
           if (up.error) throw up.error
@@ -895,6 +908,7 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
           }
           rec.input = nextInput
           input.value = nextInput
+          rec.legacy = false
           rec.savedJson = json
           rec.savedCustom = custom
           rec.doc = latest

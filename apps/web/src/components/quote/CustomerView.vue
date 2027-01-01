@@ -21,7 +21,10 @@ function productName(productId: string): string {
 }
 function optionNames(door: QuoteInput['doors'][number]): string {
   const ids = Object.values(door.options).flat()
-  const names = props.doc.options.filter((o) => ids.includes(o.id)).map((o) => o.name)
+  const counted = new Set(props.doc.groups.filter((g) => g.unit === 'per_count').map((g) => g.id))
+  const names = props.doc.options
+    .filter((o) => ids.includes(o.id))
+    .map((o) => (counted.has(o.groupId) ? `${o.name} ×${door.counts?.[o.id] ?? 1}` : o.name))
   return names.length === 0 ? UI.quote.customer.optionsNone : names.join(', ')
 }
 </script>

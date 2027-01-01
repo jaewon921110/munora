@@ -85,9 +85,11 @@ select ok(has_function_privilege('service_role', 'public.quote_approval_create(u
 select ok(has_function_privilege('authenticated', 'public.quote_approval_cancel(uuid)', 'execute'), 'authenticated는 승인 취소를 부른다');
 select ok(not has_function_privilege('anon', 'public.quote_approval_cancel(uuid)', 'execute'), 'anon은 승인 취소를 못 부른다');
 select ok(not has_function_privilege('service_role', 'public.quote_approval_cancel(uuid)', 'execute'), 'service_role은 승인 취소를 못 부른다');
-select ok(has_function_privilege('authenticated', 'public.quote_approval_reissue(uuid)', 'execute'), 'authenticated는 링크 재발급을 부른다');
+select ok(not has_function_privilege('authenticated', 'public.quote_approval_reissue(uuid)', 'execute'), 'authenticated는 링크 재발급을 못 부른다(0046)');
 select ok(not has_function_privilege('anon', 'public.quote_approval_reissue(uuid)', 'execute'), 'anon은 링크 재발급을 못 부른다');
 select ok(not has_function_privilege('service_role', 'public.quote_approval_reissue(uuid)', 'execute'), 'service_role은 링크 재발급을 못 부른다');
+-- 아래의 재발급 동작 시험은 이 트랜잭션에서만 권한을 다시 주고 본다(끝나면 되돌아간다)
+grant execute on function public.quote_approval_reissue(uuid) to authenticated;
 select ok(not has_column_privilege('authenticated', 'public.quote_approvals', 'token_hash', 'SELECT'), 'authenticated는 token_hash를 못 읽는다');
 select ok(not has_column_privilege('authenticated', 'public.quote_approvals', 'costs', 'SELECT'), 'authenticated는 costs를 못 읽는다');
 select ok(not has_column_privilege('authenticated', 'public.quote_approvals', 'doc_html', 'SELECT'), 'authenticated는 doc_html을 못 읽는다');

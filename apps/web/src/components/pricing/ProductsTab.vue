@@ -80,10 +80,11 @@ function saveField(id: string, patch: Record<string, unknown>): Promise<boolean>
 
 // 판매가·원가 저장이 실패하면 칸을 다시 그려 저장된 값으로 되돌린다(MoneyInput은 스스로 되돌리지 않는다)
 const rev = ref<Record<string, number>>({})
-function moneyKey(id: string, field: 'price' | 'cost'): string {
+type MoneyField = 'price' | 'cost' | `${'width' | 'height'}_step_${'price' | 'cost'}`
+function moneyKey(id: string, field: MoneyField): string {
   return `${field}-${id}-${rev.value[`${field}-${id}`] ?? 0}`
 }
-async function saveMoney(id: string, field: 'price' | 'cost', v: number | null): Promise<void> {
+async function saveMoney(id: string, field: MoneyField, v: number | null): Promise<void> {
   if (!(await saveField(id, { [field]: v }))) rev.value = { ...rev.value, [`${field}-${id}`]: (rev.value[`${field}-${id}`] ?? 0) + 1 }
 }
 
@@ -114,6 +115,25 @@ function onLeaves(p: ProductRow, event: Event): void {
   }
   setError(key, null)
   if (n !== p.leaves) void saveField(p.id, { leaves: n })
+}
+
+// 기본 치수는 비우면 추가금이 없다
+const SIDES = ['width', 'height'] as const
+function onBase(p: ProductRow, side: (typeof SIDES)[number], event: Event): void {
+  const input = event.target as HTMLInputElement
+  const v = input.value.trim()
+  const n = v === '' ? null : /^\d+$/.test(v) ? Number(v) : 0
+  const key = `${p.id}-${side}_base_mm`
+  if (n !== null && (n < 1 || n > 100000)) {
+    setError(key, UI.pricing.sizeBaseInvalid)
+    return
+  }
+  setError(key, null)
+  const before = p[`${side}_base_mm`]
+  if (n === before) return
+  void saveField(p.id, { [`${side}_base_mm`]: n }).then((ok) => {
+    if (!ok) input.value = before === null ? '' : String(before)
+  })
 }
 
 // 체크 칸은 저장이 실패하면 원래 상태로 되돌린다(스토어는 값을 바꾸지 않는다).
@@ -611,6 +631,56 @@ function expandId(id: string): string {
                   </button>
                 </div>
 
+                <fieldset class="link-group size-extra">
+                  <legend>{{ UI.pricing.sizeLegend }}</legend>
+                  <p class="hint">
+                    {{ UI.pricing.sizeHint }}
+                  </p>
+                  <div
+                    v-for="side in SIDES"
+                    :key="side"
+                    class="size-row"
+                  >
+                    <span class="field-name">{{ UI.pricing.sizeSides[side] }}</span>
+                    <label>
+                      {{ UI.pricing.sizeBase }}
+                      <input
+                        type="text"
+                        inputmode="numeric"
+                        class="num-input"
+                        :class="{ changed: isChanged(p.id, `${side}_base_mm`) }"
+                        :value="p[`${side}_base_mm`] ?? ''"
+                        :aria-label="`${p.name} ${UI.pricing.sizeSides[side]} ${UI.pricing.sizeBase}`"
+                        :aria-invalid="errors[`${p.id}-${side}_base_mm`] ? 'true' : undefined"
+                        :disabled="store.readonly"
+                        @change="onBase(p, side, $event)"
+                      >
+                    </label>
+                    <span
+                      v-if="errors[`${p.id}-${side}_base_mm`]"
+                      class="field-error"
+                      role="alert"
+                    >{{ errors[`${p.id}-${side}_base_mm`] }}</span>
+                    <span
+                      v-for="money in ['price', 'cost'] as const"
+                      :key="money"
+                      class="size-money"
+                    >
+                      <span aria-hidden="true">{{ UI.pricing.sizeStep[money] }}</span>
+                      <MoneyInput
+                        :key="moneyKey(p.id, `${side}_step_${money}`)"
+                        :model-value="p[`${side}_step_${money}`]"
+                        :label="`${p.name} ${UI.pricing.sizeSides[side]} ${UI.pricing.sizeStep[money]}`"
+                        unit="won"
+                        allow-empty
+                        :changed="isChanged(p.id, `${side}_step_${money}`)"
+                        :disabled="store.readonly"
+                        @commit="(v) => saveMoney(p.id, `${side}_step_${money}`, v)"
+                      />
+                    </span>
+                  </div>
+                </fieldset>
+
                 <fieldset class="link-group">
                   <legend>{{ UI.pricing.groupsLegend }}</legend>
                   <p
@@ -674,3 +744,13 @@ function expandId(id: string): string {
     </button>
   </div>
 </template>
+
+<style scoped>
+.size-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+</style>

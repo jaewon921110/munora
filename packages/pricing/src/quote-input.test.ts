@@ -65,3 +65,15 @@ describe('parseQuoteInput', () => {
   ])('%s → invalid_input', (_n, patch) =>
     expect(codeOf(() => parseQuoteInput({ ...ok(), ...patch }))).toBe('invalid_input'))
 })
+
+describe('열림 방향', () => {
+  it('좌·우는 받고 그대로 돌려준다', () => {
+    for (const openSide of ['left', 'right']) {
+      expect(parseQuoteInput({ ...ok(), ...withDoor({ openSide }) }).doors[0].openSide).toBe(openSide)
+    }
+  })
+
+  it('다른 값은 거절한다', () => {
+    expect(codeOf(() => parseQuoteInput({ ...ok(), ...withDoor({ openSide: 'up' }) }))).toBe('invalid_input')
+  })
+})

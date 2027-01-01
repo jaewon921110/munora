@@ -129,3 +129,39 @@ describe('priceQuote: 여러 문 견적', () => {
     expect(codeOf(() => priceQuote(qdoc(), g))).toBe(code)
   })
 })
+
+describe('개수 입력 옵션(per_count)', () => {
+  const doc = () => {
+    const d = qdoc()
+    d.groups.push({ id: 'n', name: '개수', select: 'multi', required: false, unit: 'per_count' })
+    d.options.push({ id: 'band', groupId: 'n', name: '띠부착', price: 10_000, cost: 3_000 })
+    d.products[0].groupIds.push('n')
+    return d
+  }
+  const input = (counts?: Record<string, number>) => {
+    const q = golden()
+    q.doors[0].options.n = ['band']
+    if (counts) q.doors[0].counts = counts
+    return q
+  }
+  const band = (counts?: Record<string, number>) => priceQuote(doc(), input(counts)).doors[0].items.find((i) => i.refId === 'band')
+
+  it('판매가와 원가에 개수를 곱한다', () => {
+    expect(band({ band: 4 })).toMatchObject({ quantity: 4, amount: 40_000, cost: 12_000 })
+  })
+
+  it('개수를 안 적으면 1이고, 안 고른 옵션의 개수는 무시한다', () => {
+    expect(band()).toMatchObject({ quantity: 1, amount: 10_000 })
+    expect(band({ other: 7 })).toMatchObject({ quantity: 1 })
+  })
+
+  it.each([0, 1.5, 1000])('개수 %s은 받지 않는다', (n) => {
+    expect(codeOf(() => priceQuote(doc(), input({ band: n })))).toBe('invalid_input')
+  })
+
+  it('자동 항목에는 개수 입력 단위를 쓸 수 없다', () => {
+    const d = doc()
+    d.autoItems.push({ id: 'a', name: 'A', price: 1, unit: 'per_count', when: { match: 'all', conds: [] } })
+    expect(codeOf(() => priceQuote(d, golden()))).toBe('unsupported_rule')
+  })
+})
