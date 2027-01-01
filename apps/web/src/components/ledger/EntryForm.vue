@@ -1,19 +1,28 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { ask, dismissAsk } from '../../lib/ask'
 import { parseAmount, type EntryKind } from '../../lib/ledger'
 import { shiftDays } from '../../lib/schedule'
+import { keep, take, warnOnUnload } from '../../lib/unsaved'
 import { UI } from '../../messages'
 import { useLedger } from '../../stores/ledger'
+import { useSession } from '../../stores/session'
 
 const props = defineProps<{ vendorId: string; today: string }>()
 
 const KINDS: EntryKind[] = ['purchase', 'payment', 'sale', 'receipt']
 const ledger = useLedger()
+const session = useSession()
 const id = useId()
-const kind = ref<EntryKind>('purchase')
-const date = ref(props.today)
-const amount = ref('')
-const memo = ref('')
+// 로그아웃으로 닫혔던 입력은 같은 사람이 같은 거래처를 다시 열면 돌려준다
+const slot = `entry:${props.vendorId}`
+const owner = `${session.user?.id}|${session.membership?.tenantId}`
+const kept = take<{ kind: EntryKind; date: string; amount: string; memo: string }>(slot, owner)
+const kind = ref<EntryKind>(kept?.kind ?? 'purchase')
+const date = ref(kept?.date ?? props.today)
+const amount = ref(kept?.amount ?? '')
+const memo = ref(kept?.memo ?? '')
 const problem = ref('')
 const done = ref('')
 const bad = ref<'date' | 'amount' | null>(null)
@@ -43,6 +52,23 @@ watch(
   { immediate: true },
 )
 
+// 저장 요청을 보냈는데 성공을 못 들었다(이미 추가됐을 수 있다)
+let sent = false
+// 종류·날짜만 고른 것은 잃어도 된다
+const dirty = () => amount.value.trim() !== '' || memo.value.trim() !== ''
+function leave(): boolean | Promise<boolean> {
+  if (!dirty() || session.membership === null) return true
+  // 묻는 중에 또 뒤로 가면 확인 창만 닫는다
+  if (dismissAsk()) return false
+  return ask(UI.ledger.confirmLeave)
+}
+onBeforeRouteLeave(leave)
+onBeforeRouteUpdate(leave)
+warnOnUnload(dirty)
+onBeforeUnmount(() => {
+  if (session.membership === null && !sent && dirty()) keep(slot, owner, { kind: kind.value, date: date.value, amount: amount.value, memo: memo.value })
+})
+
 async function submit(): Promise<void> {
   if (ledger.saving) return
   problem.value = ''
@@ -60,7 +86,9 @@ async function submit(): Promise<void> {
     amountEl.value?.focus()
     return
   }
+  sent = true
   if (await ledger.addEntry(props.vendorId, { date: date.value, kind: kind.value, amount: won, memo: memo.value })) {
+    sent = false
     // 종류와 날짜는 이어서 쓰도록 남긴다
     amount.value = ''
     memo.value = ''

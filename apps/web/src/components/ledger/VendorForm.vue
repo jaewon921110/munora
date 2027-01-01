@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { reactive, ref, useId } from 'vue'
+import { onBeforeUnmount, reactive, ref, useId } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ask, dismissAsk } from '../../lib/ask'
 import { formatBizNo, formatPhone, isValidBizNo, isValidEmail, isValidPhone, skipDash, typed } from '../../lib/format'
 import { VENDOR_INFO, type Vendor, type VendorInput, type VendorKind } from '../../lib/ledger'
+import { keep, take, warnOnUnload } from '../../lib/unsaved'
 import { UI } from '../../messages'
 import { useLedger } from '../../stores/ledger'
 import { useSession } from '../../stores/session'
@@ -38,6 +39,12 @@ const nameBad = ref(false)
 // 열 때의 거래처. 저장이 충돌하면 다시 열기 전까지 남의 수정을 덮어쓰지 않는다.
 let base: Vendor | null = null
 let opened = ''
+// 로그아웃으로 닫힐 때 적던 것을 남길 칸과 사람·업체
+let slot = ''
+let owner = ''
+// 저장 요청을 보냈다(이미 저장됐을 수 있다)
+let sent = false
+const dirty = () => dialog.value?.open === true && JSON.stringify(draft) !== opened
 
 function open(): void {
   base = props.vendor
@@ -49,6 +56,12 @@ function open(): void {
     ...Object.fromEntries(VENDOR_INFO.map((k) => [k, base?.[k] ?? ''])),
   })
   opened = JSON.stringify(draft)
+  slot = `vendor:${base?.id ?? 'new'}`
+  owner = `${session.user?.id}|${session.membership?.tenantId}`
+  // 그사이 서버 값이 바뀌었으면 돌려주지 않는다(남의 수정을 덮지 않게)
+  const kept = take<{ from: string; draft: VendorInput }>(slot, owner)
+  if (kept?.from === opened) Object.assign(draft, kept.draft)
+  sent = false
   infoBad.value = null
   problem.value = ''
   nameBad.value = false
@@ -71,6 +84,11 @@ onBeforeRouteLeave(keepOpen)
 // 방문 기록에서 다른 거래처로 바로 가는 것도 같다
 onBeforeRouteUpdate(keepOpen)
 
+warnOnUnload(dirty)
+onBeforeUnmount(() => {
+  if (session.membership === null && !sent && dirty()) keep(slot, owner, { from: opened, draft: { ...draft } })
+})
+
 async function submit(): Promise<void> {
   if (ledger.saving) return
   problem.value = ''
@@ -87,6 +105,7 @@ async function submit(): Promise<void> {
     document.getElementById(`${id}-${infoBad.value}`)?.focus()
     return
   }
+  sent = true
   const saved = await ledger.saveVendor({ ...draft }, base)
   if (saved === null) {
     problem.value = ledger.error

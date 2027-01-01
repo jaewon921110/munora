@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import ScheduleCard from '../components/schedule/ScheduleCard.vue'
+import { openForms } from '../components/schedule/ScheduleForm.vue'
+import { ask } from '../lib/ask'
 import { clock } from '../lib/clock'
 import { offline } from '../lib/connection'
 import { byDate, dayHeading, monthDay, monthGrid, overdue, shiftDays, shiftMonth, today, withMember } from '../lib/schedule'
@@ -12,11 +14,14 @@ import { useSession } from '../stores/session'
 
 // 한 번에 보이는 날짜 범위(8주). 더 보기로 늘린다.
 const SPAN = 56
+const VIEWS = ['list', 'calendar'] as const
 
 const store = useSchedules()
 const consults = useConsults()
 const session = useSession()
 const wide = useMedia('(min-width: 768px)')
+// 고르기 전에는 휴대폰은 목록, 넓은 화면은 캘린더
+const view = computed(() => store.view ?? (wide.value ? 'calendar' : 'list'))
 
 const now = computed(() => today(clock.value))
 const month = ref({ year: Number(now.value.slice(0, 4)), month: Number(now.value.slice(5, 7)) })
@@ -27,12 +32,19 @@ const notice = ref('')
 
 const weeks = computed(() => monthGrid(month.value.year, month.value.month))
 const monthKey = computed(() => `${month.value.year}-${String(month.value.month).padStart(2, '0')}`)
-// 휴대폰은 오늘부터 전부와 지난 일정, 태블릿은 보이는 달력 칸만 읽는다
+// 목록은 오늘부터 전부와 지난 일정, 캘린더는 보이는 달력 칸만 읽는다
 const query = computed<ScheduleQuery>(() =>
-  wide.value
+  view.value === 'calendar'
     ? { from: weeks.value[0]?.[0] ?? now.value, to: weeks.value.at(-1)?.at(-1) ?? now.value }
     : { from: now.value, to: null, overdueBefore: now.value },
 )
+
+// 보기를 바꾸면 카드가 새로 그려져 열린 수정 폼이 사라진다
+async function show(next: (typeof VIEWS)[number]): Promise<void> {
+  if (next === view.value) return
+  if ([...openForms].some((dirty) => dirty()) && !(await ask(UI.common.confirmClose))) return
+  store.view = next
+}
 
 const signedIn = () => session.user !== null && session.membership !== null
 const who = () => `${session.user?.id ?? ''}|${session.membership?.tenantId ?? ''}`
@@ -73,6 +85,21 @@ function move(by: number): void {
     <h1 tabindex="-1">
       {{ UI.schedule.heading }}
     </h1>
+    <div
+      class="segmented"
+      role="group"
+      :aria-label="UI.schedule.viewLabel"
+    >
+      <button
+        v-for="v in VIEWS"
+        :key="v"
+        type="button"
+        :aria-pressed="view === v"
+        @click="show(v)"
+      >
+        {{ UI.schedule.views[v] }}
+      </button>
+    </div>
 
     <div
       v-if="showFilter"
@@ -133,7 +160,7 @@ function move(by: number): void {
       </button>
     </div>
 
-    <template v-if="wide">
+    <template v-if="view === 'calendar'">
       <div class="month-head">
         <button
           type="button"

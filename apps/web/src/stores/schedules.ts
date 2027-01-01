@@ -22,6 +22,8 @@ export const useSchedules = defineStore('schedules', () => {
   // error는 마지막 작업의 오류, loadError는 목록 읽기의 오류(쓰기 실패를 읽기 실패로 보이지 않게)
   const error = ref('')
   const loadError = ref('')
+  // 일정 화면에서 고른 보기. null이면 화면 폭에 따른다. 다른 화면에 다녀와도 남는다.
+  const view = ref<'list' | 'calendar' | null>(null)
   let last: ScheduleQuery | null = null
   // 읽기 순번. 늦게 온 이전 응답과, 사용자·업체가 바뀌기 전의 응답을 버린다.
   let seq = 0
@@ -111,5 +113,5 @@ export const useSchedules = defineStore('schedules', () => {
     return res.error ? [] : ((res.data ?? []) as Busy[])
   }
 
-  return { items, loading, error, loadError, load, save, cancel, done, undone, busy }
+  return { items, loading, error, loadError, view, load, save, cancel, done, undone, busy }
 })

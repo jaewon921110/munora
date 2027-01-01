@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import ConsultPath from '../components/consult/ConsultPath.vue'
 import ConsultForm from '../components/consult/ConsultForm.vue'
 import { ask, dismissAsk } from '../lib/ask'
+import { keep, take, warnOnUnload } from '../lib/unsaved'
 import { clock } from '../lib/clock'
 import { installBadge, today } from '../lib/schedule'
 import { UI } from '../messages'
@@ -104,8 +105,19 @@ function blankFields(): ConsultFields {
   return { customerName: '', customerPhone: '', siteAddress: '', memo: '', assigneeId: meId.value || null }
 }
 
+// 열 때의 빈 값과 사람·업체. 로그아웃으로 닫혀도 같은 사람이 다시 열면 적던 것을 돌려준다.
+let opened = ''
+let owner = ''
+// 저장 요청을 보냈다(이미 만들어졌을 수 있다)
+let sent = false
+const dirty = () => dialog.value?.open === true && JSON.stringify(draft.value) !== opened
+
 function openDialog(): void {
-  draft.value = blankFields()
+  const blank = blankFields()
+  opened = JSON.stringify(blank)
+  owner = `${meId.value}|${session.membership?.tenantId}`
+  draft.value = take<ConsultFields>('consult', owner) ?? blank
+  sent = false
   createError.value = ''
   dialog.value?.showModal()
 }
@@ -114,15 +126,14 @@ function openDialog(): void {
 function openFromQuery(): void {
   if (route.query.new === undefined || dialog.value === null) return
   if (!dialog.value.open) openDialog()
-  if (window.history.state?.back === '/consults') router.back()
-  else void router.replace({ name: 'consults' })
+  void router.replace({ name: 'consults' })
 }
 onMounted(openFromQuery)
 watch(() => route.query.new, openFromQuery, { flush: 'post' })
 
 async function closeDialog(): Promise<void> {
   if (creating.value) return
-  if (JSON.stringify(draft.value) !== JSON.stringify(blankFields()) && !(await ask(UI.common.confirmClose))) return
+  if (JSON.stringify(draft.value) !== opened && !(await ask(UI.common.confirmClose))) return
   dialog.value?.close()
 }
 
@@ -133,11 +144,17 @@ onBeforeRouteLeave(() => {
   return false
 })
 
+warnOnUnload(dirty)
+onBeforeUnmount(() => {
+  if (session.membership === null && !sent && dirty()) keep('consult', owner, draft.value)
+})
+
 async function createConsult(): Promise<void> {
   if (creating.value || !canCreate.value) return
   creating.value = true
   createError.value = ''
   try {
+    sent = true
     const id = await consults.create(trimFields(draft.value))
     if (id === null) {
       createError.value = consults.error

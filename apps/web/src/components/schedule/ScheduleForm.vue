@@ -6,6 +6,8 @@ import { reactive } from 'vue'
 export const kept = reactive(
   new Map<string, { base: number | null; kind: ScheduleKind; date: string; time: string; memo: string; crew: string[]; error: string }>(),
 )
+// 열린 폼마다 '고친 것이 있는지'. 화면이 폼을 없애는 조작(보기 전환) 전에 묻는다.
+export const openForms = new Set<() => boolean>()
 </script>
 
 <script setup lang="ts">
@@ -66,6 +68,13 @@ time.value = draft?.time ?? s?.atTime ?? ''
 memo.value = draft?.memo ?? s?.memo ?? ''
 crew.value = draft?.crew ?? (s !== undefined ? s.crew.map((c) => c.userId) : [...(props.defaultCrew ?? [])])
 error.value = draft?.error ?? ''
+
+const values = () => JSON.stringify([kind.value, date.value, time.value, memo.value, crew.value])
+// 이어받은 입력은 아직 저장되지 않은 것이다
+const openedValues = draft ? '' : values()
+const dirty = () => values() !== openedValues
+openForms.add(dirty)
+onUnmounted(() => openForms.delete(dirty))
 
 const first = ref<HTMLSelectElement | null>(null)
 onMounted(() => first.value?.focus())

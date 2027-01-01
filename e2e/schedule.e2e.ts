@@ -149,4 +149,33 @@ test('일정의 길안내는 주소를 지도로 넘기고, 전화번호는 물�
     expect(await tapTel(tel, false)).toEqual([])
     expect(await tapTel(tel, true)).toEqual(['tel:01000000000'])
   }
+
+  // 휴대폰에서도 목록과 캘린더를 바꿔 볼 수 있고, 고른 보기는 다른 화면에 다녀와도 남는다
+  await page.setViewportSize({ width: 360, height: 780 })
+  await page.goto('/schedule')
+  const list = page.getByRole('button', { name: '목록', exact: true })
+  const calendar = page.getByRole('button', { name: '캘린더', exact: true })
+  await expect(list).toHaveAttribute('aria-pressed', 'true')
+  // 수정 중에 보기를 바꾸면 적던 내용을 버리기 전에 묻는다
+  await page.getByRole('button', { name: '일정 수정', exact: true }).click()
+  await page.getByLabel('메모').fill('전환 전에 적은 메모')
+  await calendar.click()
+  await answer(page, false)
+  await expect(page.getByLabel('메모')).toHaveValue('전환 전에 적은 메모')
+  await expect(list).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: '닫기', exact: true }).click()
+  // 고친 것이 없으면 묻지 않는다
+  await calendar.click()
+  const todayLabel = await page.evaluate(() => `${new Date().getMonth() + 1}/${new Date().getDate()}, 일정 1건`)
+  await expect(page.getByRole('button', { name: todayLabel })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('main').getByRole('link', { name: '길안내', exact: true })).toBeVisible()
+  // 좁은 화면에서도 달력이 옆으로 넘치지 않는다
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  const tabs = page.getByRole('navigation')
+  await tabs.getByRole('link', { name: '홈', exact: true }).click()
+  await tabs.getByRole('link', { name: '일정', exact: true }).click()
+  await expect(calendar).toHaveAttribute('aria-pressed', 'true')
+  await list.click()
+  await expect(page.getByRole('table')).toHaveCount(0)
+  await expect(page.getByRole('main').getByRole('link', { name: '길안내', exact: true })).toBeVisible()
 })
