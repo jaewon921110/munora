@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { ask } from '../../lib/ask'
 import { addService, listServices, removeService, type Service } from '../../lib/services'
 import { UI, errorText } from '../../messages'
 import { useConsultPhotos } from '../../stores/consultPhotos'
@@ -48,8 +49,8 @@ function save(): void {
   })
 }
 
-function remove(item: Service): void {
-  if (!window.confirm(UI.service.confirmRemove)) return
+async function remove(item: Service): Promise<void> {
+  if (!(await ask(UI.service.confirmRemove))) return
   void run(async () => {
     await removeService(item.id)
     await photos.load()

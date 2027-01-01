@@ -148,6 +148,12 @@ body {
 }
 
 /* 화면이 바뀔 때 화면낭독기를 위해 제목으로 옮기는 초점은 테두리를 그리지 않는다(누를 수 없는 요소다) */
+/* 화면이 따로 정하지 않은 제목 크기. 화면·카드의 규칙이 더 구체적이라 그쪽이 이긴다 */
+main h1 {
+  font-size: 27px;
+  line-height: 1.3;
+}
+
 main h1:focus-visible {
   outline: none;
 }
@@ -423,6 +429,47 @@ button:disabled {
 .primary {
   background: var(--main);
   color: #fff;
+}
+
+/* 확인·알림 창(lib/ask) */
+.ask-dialog {
+  box-sizing: border-box;
+  width: min(360px, calc(100% - 48px));
+  margin: auto;
+  padding: 24px 20px 20px;
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: center;
+  box-shadow: 0 16px 40px rgb(59 43 33 / 0.2);
+}
+
+.ask-dialog::backdrop {
+  background: rgb(59 43 33 / 0.45);
+}
+
+.ask-dialog img {
+  width: 44px;
+  height: 44px;
+}
+
+.ask-dialog p {
+  margin: 12px 0 20px;
+  font-size: 17px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.ask-dialog div {
+  display: flex;
+  gap: 8px;
+}
+
+.ask-dialog button {
+  flex: 1;
+  margin: 0;
 }
 
 .secondary {

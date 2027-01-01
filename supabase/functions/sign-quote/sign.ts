@@ -4,6 +4,7 @@ import {
   PricingError,
   parseQuoteInput,
   parsePriceList,
+  previousLayout,
   priceQuote,
   renderQuoteDoc,
   type DocImages,
@@ -260,8 +261,12 @@ async function run(req: Request, deps: SignDeps, raw: string): Promise<Response>
     images: p.priced.looks ? body.images : undefined,
   }
   // 고객이 본 미리보기와 지금 만든 문서가 한 글자라도 다르면 새 내용을 보여 주고 다시 서명받는다.
-  if ((await docDigest(buildDoc(doc))) !== body.docHash) throw new SignError('conflict')
-  const docHtml = buildDoc({ ...doc, signature: { signerName: body.signerName, signaturePng: body.signaturePng, signedAt: `${stamp.date} ${stamp.time}` } })
+  // 옛 앱이 본 것은 바뀌기 전 모양이다. 서명본도 고객이 본 모양으로 남긴다.
+  const preview = buildDoc(doc)
+  const old = (await docDigest(preview)) !== body.docHash
+  if (old && (await docDigest(previousLayout(preview))) !== body.docHash) throw new SignError('conflict')
+  const signed = buildDoc({ ...doc, signature: { signerName: body.signerName, signaturePng: body.signaturePng, signedAt: `${stamp.date} ${stamp.time}` } })
+  const docHtml = old ? previousLayout(signed) : signed
   assertFits(docHtml, 1_048_576, p.snapshot)
 
   const signatureId = await viaDb(() => deps.commit({

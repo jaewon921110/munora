@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { prepareOwner, publishWithoutLooks } from './support/api.ts'
 import { drawSignature } from './support/signature.ts'
-import { addDoor, expandDoor, newConsult, newQuoteWithDoor, quoteJson, signIn } from './support/ui.ts'
+import { addDoor, answer, expandDoor, newConsult, newQuoteWithDoor, quoteJson, signIn } from './support/ui.ts'
 
 const CUSTOMER = '미리보기 고객'
 
@@ -12,7 +12,7 @@ test('3D 문 미리보기: 문 모양 → 열기·닫기 → 열림 방향 저�
   await newQuoteWithDoor(page, owner)
 
   // 문 모양이 없는 상품: 직원에게는 안내만 보인다
-  await expect(page.getByText(/이 상품은 문 모양이 없습니다/)).toBeVisible()
+  await expect(page.getByText(/문 모양이 없는 상품이라/)).toBeVisible()
 
   // 문 모양은 가격표를 적용한 뒤 만드는 견적부터 그려진다
   await owner.patch(`/rest/v1/products?id=eq.${owner.productId}`, { template_key: 'triple' })
@@ -32,7 +32,7 @@ test('3D 문 미리보기: 문 모양 → 열기·닫기 → 열림 방향 저�
   expect(await quoteJson(owner, quoteId)).not.toContain('openSide')
 
   // 시험 상품은 자동문이다: 열면 세 짝이 한쪽에 모였다가, 누르지 않아도 다시 닫힌다
-  await expect(page.getByText('자동문은 열린 뒤 3초가 지나면 스스로 닫힙니다.')).toBeVisible()
+  await expect(page.getByText('3초 뒤 자동으로 닫힙니다.')).toBeVisible()
   await page.getByRole('button', { name: '문 열기', exact: true }).click()
   await expect.poll(async () => new Set(await xs()).size).toBe(1)
   await expect(page.getByRole('button', { name: '문 닫기', exact: true })).toHaveCount(0)
@@ -55,8 +55,8 @@ test('3D 문 미리보기: 문 모양 → 열기·닫기 → 열림 방향 저�
   expect(await quoteJson(owner, quoteId)).toContain('"openSide":"right"')
   await page.unroute('**/rest/v1/**quote**')
   // 저장 못 한 내용을 버릴지 묻는 창에 동의한다
-  page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: '새로 불러오기', exact: true }).click()
+  await answer(page)
   await expandDoor(page)
   await expect(right).toHaveAttribute('aria-pressed', 'true')
 
@@ -147,8 +147,8 @@ test('여닫이: 작은문 따로 열기, 90°·180° 열림 방식 저장, 미�
   await owner.patch(`/rest/v1/products?id=eq.${owner.productId}`, { template_key: 'triple' })
   await owner.rpc('price_list_publish')
   await page.reload()
-  page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: '새 가격표가 있습니다 · 최신 가격으로 다시 계산', exact: true }).click()
+  await answer(page)
   await expect.poll(() => quoteJson(owner, quoteId)).not.toContain('swing')
 })
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
+import { ask } from '../../lib/ask'
 import { changedFields, optionChanges, unitPatch } from '../../lib/pricing'
 import { useMedia } from '../../lib/useMedia'
 import { UI } from '../../messages'
@@ -119,7 +120,7 @@ async function onUnit(g: GroupRow, event: Event): Promise<void> {
   if (!now) return
   // 비율 경계(비율 ↔ 그 밖)를 넘으면 옵션 금액의 뜻이 바뀌므로 먼저 묻는다
   const rows = (now.unit === 'percent') !== (next === 'percent') ? optionsOf(g.id) : []
-  if (rows.length === 0 || window.confirm(UI.pricing.confirmUnitReset(rows.length))) {
+  if (rows.length === 0 || (await ask(UI.pricing.confirmUnitReset(rows.length)))) {
     const patch = unitPatch(next, now.qty_basis)
     if (await store.switchGroupUnit(g.id, patch.unit, patch.qty_basis)) return
   }
@@ -170,7 +171,7 @@ function groupAtEnd(idx: number, dir: -1 | 1): boolean {
 async function removeGroup(g: GroupRow): Promise<void> {
   const idx = store.groups.findIndex((r) => r.id === g.id)
   const n = optionsOf(g.id).length
-  if (!window.confirm(UI.pricing.confirmDelete(g.name) + UI.pricing.groupDeleteExtra(n))) return
+  if (!(await ask(UI.pricing.confirmDelete(g.name) + UI.pricing.groupDeleteExtra(n)))) return
   const ok = await store.remove('option_groups', g.id)
   await nextTick()
   if (!ok) {

@@ -2,6 +2,7 @@ import type { PriceList } from '@munora/pricing'
 import type { Role } from '@munora/schema'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import { isValidPhone } from '../lib/format'
 import { approvalPhase, type ApprovalInfo } from '../lib/approval'
 import { emptyInput, quoteView, toInput } from '../lib/quote'
 import { isNavigatorOffline, isNetworkError, offline, reportNetwork, within } from '../lib/connection'
@@ -131,6 +132,12 @@ export function matchConsult(c: Consult, query: string, status: '' | Consult['st
 export function isConsultNameValid(name: string): boolean {
   const n = name.trim().length
   return n >= 1 && n <= 60
+}
+
+// 저장할 수 있는 상담: 이름이 있고 전화번호는 비었거나 번호 모양이다.
+// 이미 저장돼 있던 번호(savedPhone)는 모양이 달라도 막지 않는다(다른 칸을 고칠 수 있게).
+export function isConsultValid(v: ConsultFields, savedPhone = ''): boolean {
+  return isConsultNameValid(v.customerName) && (v.customerPhone === savedPhone || isValidPhone(v.customerPhone))
 }
 
 // 저장 전에 글자 칸의 앞뒤 공백을 뺀다

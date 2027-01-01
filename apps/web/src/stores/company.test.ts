@@ -45,7 +45,7 @@ const OWNER: SessionMembership = {
 const FILLED = {
   name: '샘플 상호',
   owner_name: '홍길동',
-  biz_no: '123-45-67890',
+  biz_no: '123-45-67891',
   address: '서울시 강남구',
   phone: '02-1234-5678',
   footer: '문의 환영',
@@ -79,6 +79,18 @@ describe('useCompany', () => {
     expect(store.busy).toBe(false)
     expect(store.error).not.toBe('')
     vi.useRealTimers()
+  })
+
+  it('검증 숫자가 틀린 사업자등록번호는 저장하지 않는다', async () => {
+    signIn()
+    const store = useCompany()
+    await store.load()
+    Object.assign(store.form, FILLED, { biz_no: '123-45-67890' })
+
+    await expect(store.save()).resolves.toBe(false)
+
+    expect(h.insert).not.toHaveBeenCalled()
+    expect(store.error).toBe('사업자등록번호 열 자리를 확인해 주세요.')
   })
 
   it('행이 없으면 insert한다(update는 부르지 않는다)', async () => {

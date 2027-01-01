@@ -10,6 +10,7 @@ import DoorCard from '../components/quote/DoorCard.vue'
 import PickSheet, { type SheetItem } from '../components/quote/PickSheet.vue'
 import TotalBar from '../components/quote/TotalBar.vue'
 import { lockReason } from '../lib/approval'
+import { ask } from '../lib/ask'
 import { offline, within } from '../lib/connection'
 import { consultAbility } from '../lib/consultAbility'
 import { fitDoor, firstProblem, newDoor, removeDoor, restoreDoor, signBlocker, type Costs } from '../lib/quote'
@@ -242,7 +243,7 @@ function onApprovalChanged(): Promise<void> {
 
 // 새 가격표로 다시 계산한다. 금액이 바뀐 문 번호를 기억해 표시한다.
 async function reprice(): Promise<void> {
-  if (locked.value || offline.value || !window.confirm(UI.quote.reprice.confirm)) return
+  if (locked.value || offline.value || !(await ask(UI.quote.reprice.confirm))) return
   // 기다리는 동안 견적이 바뀔 수 있다. 같은 견적일 때만 결과(문 번호)를 쓴다.
   const before = store.quote?.id
   const changed = await store.reprice()
@@ -365,15 +366,15 @@ const conflictText = computed(() => {
   return status === 'done' || status === 'closed' ? UI.offline.consultShut : UI.offline.locked
 })
 async function keepMine(): Promise<void> {
-  if (window.confirm(UI.offline.confirmKeepMine)) await store.resolveMine()
+  if (await ask(UI.offline.confirmKeepMine)) await store.resolveMine()
 }
 async function useServer(): Promise<void> {
   // 기기에 초안이 없으면 버릴 것이 없다
   if (!drafts.list.some((d) => d.head.id === quoteId.value)) await store.load(quoteId.value)
-  else if (window.confirm(UI.offline.confirmTheirs)) await store.resolveTheirs()
+  else if (await ask(UI.offline.confirmTheirs)) await store.resolveTheirs()
 }
 async function discardLocked(): Promise<void> {
-  if (window.confirm(UI.offline.confirmDiscard)) await store.resolveTheirs()
+  if (await ask(UI.offline.confirmDiscard)) await store.resolveTheirs()
 }
 
 // 나가기 전에 저장을 보낸다. 서버에도 기기에도 남지 않은 값이 있을 때만 확인한다.
@@ -383,7 +384,7 @@ async function confirmLeave(): Promise<boolean> {
     const sent = await within(store.flush()).catch(() => false)
     if (sent || store.draftSafe) return true
   }
-  return window.confirm(UI.quote.confirmLeave)
+  return ask(UI.quote.confirmLeave)
 }
 onBeforeRouteLeave(async () => confirmLeave())
 onBeforeRouteUpdate(async (to, from) => {

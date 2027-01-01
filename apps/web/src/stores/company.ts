@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { within } from '../lib/connection'
+import { isValidBizNo, isValidPhone } from '../lib/format'
 import { supabase } from '../lib/supabase'
 import { messageFor, UI } from '../messages'
 import { useSession } from './session'
@@ -140,6 +141,15 @@ export const useCompany = defineStore('company', () => {
     // 유효기간이 맞지 않으면 아무것도 쓰지 않는다(입력 칸은 그대로 둔다)
     if (!isValidApprovalDays(form.value.approval_valid_days)) {
       error.value = UI.company.validDays
+      return false
+    }
+    // 바꾼 값만 검사한다. 예전에 저장한 값 때문에 다른 칸 저장이 막히지 않게 한다.
+    if (form.value.biz_no !== base.value.biz_no && !isValidBizNo(form.value.biz_no)) {
+      error.value = UI.common.bizNoInvalid
+      return false
+    }
+    if (form.value.phone !== base.value.phone && !isValidPhone(form.value.phone)) {
+      error.value = UI.common.phoneInvalid
       return false
     }
     const mine = epoch

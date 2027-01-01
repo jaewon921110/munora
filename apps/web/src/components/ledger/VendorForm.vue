@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref, useId } from 'vue'
-import type { Vendor, VendorInput, VendorKind } from '../../lib/ledger'
+import { formatBizNo, formatPhone, isValidBizNo, isValidEmail, isValidPhone, typed } from '../../lib/format'
+import { VENDOR_INFO, type Vendor, type VendorInput, type VendorKind } from '../../lib/ledger'
 import { UI } from '../../messages'
 import { useLedger } from '../../stores/ledger'
 
@@ -13,7 +14,21 @@ const ledger = useLedger()
 const id = useId()
 const dialog = ref<HTMLDialogElement | null>(null)
 const nameEl = ref<HTMLInputElement | null>(null)
-const draft = reactive<VendorInput>({ name: '', kind: 'supplier', memo: '', active: true })
+const draft = reactive<VendorInput>({ name: '', kind: 'supplier', memo: '', active: true, bizNo: '', ownerName: '', phone: '', email: '', address: '' })
+// 사업자 정보 칸: 입력 모양과 검사. 길이 상한은 DB와 같다
+const INFO = {
+  bizNo: { type: 'text', mode: 'numeric', max: 20, format: formatBizNo, ok: isValidBizNo, error: UI.common.bizNoInvalid },
+  ownerName: { type: 'text', mode: undefined, max: 30, format: undefined, ok: undefined, error: '' },
+  phone: { type: 'tel', mode: undefined, max: 30, format: formatPhone, ok: isValidPhone, error: UI.common.phoneInvalid },
+  email: { type: 'email', mode: undefined, max: 254, format: undefined, ok: isValidEmail, error: UI.common.emailInvalid },
+  address: { type: 'text', mode: undefined, max: 200, format: undefined, ok: undefined, error: '' },
+} as const
+const infoBad = ref<keyof typeof INFO | null>(null)
+function typeInfo(key: keyof typeof INFO, event: Event): void {
+  const { format } = INFO[key]
+  draft[key] = format ? typed(event, format) : (event.target as HTMLInputElement).value
+  if (infoBad.value === key) infoBad.value = null
+}
 const problem = ref('')
 const nameBad = ref(false)
 // 열 때의 거래처. 저장이 충돌하면 다시 열기 전까지 남의 수정을 덮어쓰지 않는다.
@@ -26,7 +41,9 @@ function open(): void {
     kind: base?.kind ?? 'supplier',
     memo: base?.memo ?? '',
     active: base?.active ?? true,
+    ...Object.fromEntries(VENDOR_INFO.map((k) => [k, base?.[k] ?? ''])),
   })
+  infoBad.value = null
   problem.value = ''
   nameBad.value = false
   dialog.value?.showModal()
@@ -43,6 +60,13 @@ async function submit(): Promise<void> {
   if (nameBad.value) {
     problem.value = UI.ledger.nameRequired
     nameEl.value?.focus()
+    return
+  }
+  // 바꾼 칸만 검사한다(예전 값 때문에 다른 칸 저장이 막히지 않게)
+  infoBad.value = VENDOR_INFO.find((k) => draft[k] !== (base?.[k] ?? '') && INFO[k].ok?.(draft[k]) === false) ?? null
+  if (infoBad.value !== null) {
+    problem.value = INFO[infoBad.value].error
+    document.getElementById(`${id}-${infoBad.value}`)?.focus()
     return
   }
   const saved = await ledger.saveVendor({ ...draft }, base)
@@ -99,6 +123,23 @@ defineExpose({ open })
             {{ UI.ledger.vendorKinds[k] }}
           </option>
         </select>
+      </div>
+      <div
+        v-for="key in VENDOR_INFO"
+        :key="key"
+        class="field"
+      >
+        <label :for="`${id}-${key}`">{{ UI.ledger.info[key] }}</label>
+        <input
+          :id="`${id}-${key}`"
+          :value="draft[key]"
+          :type="INFO[key].type"
+          :inputmode="INFO[key].mode"
+          :maxlength="INFO[key].max"
+          autocomplete="off"
+          :aria-invalid="infoBad === key || undefined"
+          @input="typeInfo(key, $event)"
+        >
       </div>
       <div class="field">
         <label :for="`${id}-memo`">{{ UI.ledger.memo }}</label>

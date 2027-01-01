@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watchEffect } from 'vue'
 import { RouterLink } from 'vue-router'
+import { ask } from '../../lib/ask'
 import { offline } from '../../lib/connection'
 import { confirmCall, mapHref } from '../../lib/contact'
 import { isApp } from '../../lib/platform'
@@ -47,7 +48,7 @@ const dial = computed(() => props.schedule.customerPhone.replace(/[^\d+]/g, ''))
 const crewNames = computed(() => props.schedule.crew.map((c) => c.name || UI.schedule.unnamed).join(', '))
 
 async function act(question: string, run: () => Promise<boolean>, message: string): Promise<void> {
-  if (working.value || !window.confirm(question)) return
+  if (working.value || !(await ask(question))) return
   working.value = true
   error.value = ''
   const ok = await run()
@@ -112,19 +113,21 @@ function saved(): void {
       >
         {{ schedule.siteAddress }}
       </p>
-      <a
-        v-if="dial"
-        class="tel"
-        :href="`tel:${dial}`"
-        @click="confirmCall($event, schedule.customerPhone)"
-      >{{ schedule.customerPhone }}</a>
-      <a
-        v-if="schedule.siteAddress && !cancelled"
-        class="open"
-        :href="mapHref(schedule.siteAddress)"
-        :target="isApp ? undefined : '_blank'"
-        rel="noopener"
-      >{{ UI.common.navigate }}</a>
+      <div class="contact">
+        <a
+          v-if="dial"
+          class="tel"
+          :href="`tel:${dial}`"
+          @click="confirmCall($event, schedule.customerPhone)"
+        >{{ schedule.customerPhone }}</a>
+        <a
+          v-if="schedule.siteAddress && !cancelled"
+          class="open"
+          :href="mapHref(schedule.siteAddress)"
+          :target="isApp ? undefined : '_blank'"
+          rel="noopener"
+        >{{ UI.common.navigate }}</a>
+      </div>
     </template>
     <p class="sub">
       {{ crewNames ? `${UI.schedule.assignee} ${crewNames}` : UI.schedule.noCrew }}
@@ -281,9 +284,16 @@ function saved(): void {
   font-variant-numeric: tabular-nums;
 }
 
+.contact {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 20px;
+}
+
 .tel,
 .open {
   display: inline-flex;
+  min-width: 44px;
   align-self: flex-start;
   align-items: center;
   min-height: 44px;

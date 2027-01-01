@@ -20,10 +20,11 @@ const calls = (name: string): Args[] => h.rpc.mock.calls.filter((c) => c[0] === 
 const ids = (name: string) => calls(name).map((a) => a.p_id)
 
 const vendor = (id: string, over: Partial<Vendor> = {}): Vendor => ({
-  id, name: `거래처 ${id}`, kind: 'supplier', memo: '', active: true, version: 1, payable: 0, receivable: 0, ...over,
+  id, name: `거래처 ${id}`, kind: 'supplier', memo: '', active: true, version: 1, payable: 0, receivable: 0,
+  bizNo: '', ownerName: '', phone: '', email: '', address: '', ...over,
 })
 const INPUT: EntryInput = { date: '2026-12-23', kind: 'purchase', amount: 1000, memo: '유리' }
-const VENDOR: VendorInput = { name: '가자재', kind: 'supplier', memo: '', active: true }
+const VENDOR: VendorInput = { name: '가자재', kind: 'supplier', memo: '', active: true, bizNo: '', ownerName: '', phone: '', email: '', address: '' }
 
 // 서버 흉내: 저장된 것들. 각 시험이 add·save 응답을 바꾼다
 let rows: Record<string, LedgerEntry[]> = {}

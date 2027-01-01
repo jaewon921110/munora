@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { QUOTE_LIMITS, type PriceList, type QuoteInput } from '@munora/pricing'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ask } from '../../lib/ask'
 import { MONEY_MAX, dropCustomAt, parseCostDraft, parseCount, parseRange, shiftDrafts, type Costs } from '../../lib/quote'
 import { UI } from '../../messages'
 
@@ -117,10 +118,10 @@ function addRow(): void {
 }
 
 // 줄을 지우면 칸 글자도 버린다(줄 번호가 바뀌므로). 원가는 같은 자리에서 함께 지운다.
-function removeRow(i: number): void {
+async function removeRow(i: number): Promise<void> {
   // 적은 것이 있는 줄만 묻는다
   const line = props.input.custom[i]
-  if ((line.name !== '' || line.price !== 0) && !window.confirm(UI.quote.contract.confirmRemove)) return
+  if ((line.name !== '' || line.price !== 0) && !(await ask(UI.quote.contract.confirmRemove))) return
   drafts.value = shiftDrafts(drafts.value, i)
   emit('edit', (input, costs) => {
     dropCustomAt(input.custom, costs, i)

@@ -16,6 +16,7 @@ import { UI } from '../messages'
 <style scoped>
 .home-link {
   display: inline-flex;
+  align-self: flex-start;
   align-items: center;
   gap: 4px;
   min-width: 44px;

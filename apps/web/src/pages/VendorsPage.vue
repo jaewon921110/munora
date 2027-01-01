@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HomeLink from '../components/HomeLink.vue'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import VendorForm from '../components/ledger/VendorForm.vue'
@@ -32,12 +33,7 @@ function openVendor(id: string): void {
 
 <template>
   <main class="quote-page">
-    <RouterLink
-      class="back"
-      to="/"
-    >
-      <span aria-hidden="true">←</span>{{ UI.ledger.home }}
-    </RouterLink>
+    <HomeLink />
     <div class="list-head">
       <h1 tabindex="-1">
         {{ UI.ledger.heading }}
@@ -142,14 +138,6 @@ h1 {
   margin: 0;
   font-size: 27px;
   line-height: 1.3;
-}
-
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  color: var(--ink);
 }
 
 .list-head {

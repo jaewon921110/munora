@@ -43,12 +43,8 @@ async function save() {
             type="text"
             autocomplete="name"
             :maxlength="UI.profile.maxLength"
-            aria-describedby="profile-name-hint"
           >
         </div>
-        <p id="profile-name-hint">
-          {{ UI.profile.hint }}
-        </p>
         <p
           role="alert"
           class="alert"

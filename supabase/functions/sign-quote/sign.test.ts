@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { docDigest, priceQuote, renderQuoteDoc } from '../../../packages/pricing/src/index.ts'
+import { docDigest, previousLayout, priceQuote, renderQuoteDoc } from '../../../packages/pricing/src/index.ts'
 import { qdoc, golden } from '../../../packages/pricing/src/quote.fixture.ts'
 import { dbErrorCode, kstStamp, signQuote, type ConsultRow, type Membership, type QuoteRow, type SignDeps } from './sign.ts'
 import { makePng } from './png.fixture.ts'
@@ -60,9 +60,9 @@ function fakeDeps(over: Partial<SignDeps> = {}) {
 }
 
 // 화면이 보여 주는 미리보기(원가 없음)의 지문
-function hashOf(over: { customer?: Partial<ConsultRow>; date?: string } = {}): Promise<string> {
+function previewData(over: { customer?: Partial<ConsultRow>; date?: string } = {}) {
   const c = { ...consultRow, ...over.customer }
-  return docDigest(renderQuoteDoc({
+  return {
     quoteNo: quoteRow.quoteNo,
     date: over.date ?? '2027-01-01',
     supplier: { name: '', owner: '', bizNo: '', address: '', phone: '', footer: '' },
@@ -70,8 +70,9 @@ function hashOf(over: { customer?: Partial<ConsultRow>; date?: string } = {}): P
     input: golden(),
     result: EXPECTED,
     vatDisplay: qdoc().settings.vatDisplay,
-  }))
+  }
 }
+const hashOf = (over: Parameters<typeof previewData>[0] = {}) => docDigest(renderQuoteDoc(previewData(over)))
 const HASH = await hashOf()
 
 function body(over: Record<string, unknown> = {}): string {
@@ -111,6 +112,17 @@ describe('signQuote 정상 흐름', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ signatureId: 'sig-1' })
     expect(deps.commit).toHaveBeenCalledTimes(1)
+  })
+
+  it('줄바꿈을 고치기 전 모양을 본 옛 앱의 서명도 받고, 본 모양으로 남긴다', async () => {
+    const now = renderQuoteDoc(previewData())
+    const before = previousLayout(now)
+    expect(before).not.toBe(now)
+    expect(before).not.toMatch(/keep-all|class="nw"/)
+    const deps = fakeDeps()
+    const res = await signQuote(post(body({ docHash: await docDigest(before) })), deps)
+    expect(res.status).toBe(200)
+    expect(deps.commit).toHaveBeenCalledWith(expect.objectContaining({ docHtml: expect.not.stringMatching(/keep-all|class="nw"/) }))
   })
 
   it('스냅샷에는 원가 키가 없고, 문서에는 원가 숫자가 없다', async () => {

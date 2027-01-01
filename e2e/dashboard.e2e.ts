@@ -1,7 +1,7 @@
 import { devices, expect, test } from '@playwright/test'
 import { addMember, prepareOwner } from './support/api.ts'
 import { drawSignature } from './support/signature.ts'
-import { newConsult, newQuoteWithDoor, signIn } from './support/ui.ts'
+import { autoAsk, newConsult, newQuoteWithDoor, signIn } from './support/ui.ts'
 
 const CUSTOMER = '대시고객'
 const CREW_NAME = 'E2E 시공'
@@ -11,7 +11,7 @@ const seoulDay = (offset: number) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(Date.now() + offset * 86_400_000)
 
 test('사장은 알림을 눌러 시공을 완료하면 매출에 나타나고, 시공팀은 금액 없이 일정만 본다', async ({ page, browser }) => {
-  page.on('dialog', (dialog) => void dialog.accept())
+  await autoAsk(page, () => true)
 
   const owner = await prepareOwner()
   const crew = await addMember(owner, 'staff', CREW_NAME)

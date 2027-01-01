@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { prepareOwner, type Owner } from './support/api.ts'
+import { answer } from './support/ui.ts'
 
 const CUSTOMER = '김사진'
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
@@ -181,16 +182,16 @@ test('현장 사진: 메모는 새로고침 뒤에도 남고, 적던 중 나가�
   await expect(page.getByText('현관 문틀 손상 확인', { exact: true })).toBeVisible()
 
   // 고치다가 다른 화면으로: 취소하면 그대로 남는다
-  await page.getByRole('button', { name: '고치기', exact: true }).click()
+  await page.getByRole('button', { name: '메모 수정', exact: true }).click()
   await page.getByLabel(label, { exact: true }).fill('고치는 중인 글')
-  page.once('dialog', (dialog) => dialog.dismiss())
-  await page.getByRole('link', { name: '손님 목록', exact: true }).click()
+  await page.getByRole('link', { name: '고객 목록', exact: true }).click()
+  await answer(page, false)
   await expect(page.getByLabel(label, { exact: true })).toHaveValue('고치는 중인 글')
   expect(page.url()).toContain(`/consults/${consultId}`)
 
   // 확인하면 나간다
-  page.once('dialog', (dialog) => dialog.accept())
-  await page.getByRole('link', { name: '손님 목록', exact: true }).click()
+  await page.getByRole('link', { name: '고객 목록', exact: true }).click()
+  await answer(page)
   await page.waitForURL((url) => url.pathname === '/consults')
 })
 
@@ -273,9 +274,9 @@ test('현장 사진: 지우면 목록과 저장소에서 사라지고, 날짜의
     expect(await storageGet(owner.token, paths(r.tenant_id, consultId, r.id).thumb)).toBe(200)
   }
   const dialog = page.getByRole('dialog')
-  page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: tileName(1), exact: true }).click()
   await dialog.getByRole('button', { name: '지우기', exact: true }).click()
+  await answer(page)
   await expectTiles(page, 1)
   // 앞 장이 남아 있으면 크게 보기는 그 장으로 옮겨 열려 있다. 닫고 다음 지우기를 한다.
   await dialog.getByRole('button', { name: '닫기', exact: true }).click()
@@ -289,9 +290,9 @@ test('현장 사진: 지우면 목록과 저장소에서 사라지고, 날짜의
 
   // 남은 한 장이 마지막 장: 지우면 메모도 사라진다
   const [last] = after
-  page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: tileName(1), exact: true }).click()
   await dialog.getByRole('button', { name: '지우기', exact: true }).click()
+  await answer(page)
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('button', { name: tileName(1), exact: true })).toHaveCount(0)
   await expect(page.getByText('지울 메모', { exact: true })).toHaveCount(0)
@@ -306,12 +307,12 @@ test('현장 사진: 종료된 상담은 올리기·메모·지우기가 없고 
   await newConsult(page)
   await uploadOne(page)
 
-  page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: '종료', exact: true }).click()
+  await answer(page)
   await expect(page.getByLabel('사진 선택', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('사진 촬영', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '메모 쓰기', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '고치기', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '메모 수정', exact: true })).toHaveCount(0)
   await expectDecoded(page.getByRole('button', { name: tileName(1), exact: true }).locator('img'))
 
   await page.getByRole('button', { name: tileName(1), exact: true }).click()
@@ -361,8 +362,8 @@ test('현장 사진: 메모를 적는 중 상담이 종료되면 적던 글은 �
   const label = `${todayTitle()} 메모`
   await page.getByLabel(label, { exact: true }).fill('종료 전에 적던 글')
 
-  page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: '종료', exact: true }).click()
+  await answer(page)
 
   const memo = page.getByLabel(label, { exact: true })
   await expect(memo).toHaveValue('종료 전에 적던 글')
@@ -391,9 +392,9 @@ test('현장 사진: 크게 보기에서 날짜의 마지막 장을 지우면 �
   await newConsult(page)
   await uploadOne(page)
 
-  page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: tileName(1), exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: '지우기', exact: true }).click()
+  await answer(page)
   await expect(page.getByRole('dialog')).toBeHidden()
   await expect(page.getByRole('heading', { name: '사진', exact: true })).toBeFocused()
 })
@@ -406,10 +407,10 @@ test('현장 사진: 지운 장이 날짜에 남은 장이 있으면 그 날짜 
   await pickPhotos(page, 2)
   await expectTiles(page, 2)
 
-  page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: tileName(2), exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: '지우기', exact: true }).click()
+  await answer(page)
   // 앞 장으로 옮겨 가서 창은 그대로 열려 있다. 닫으면 지운 장의 썸네일이 없으므로 날짜 제목으로 간다.
   // 삭제가 끝난 뒤(남은 장 1 / 1)에 닫는다. 끝나기 전에 닫는 경우는 아래 시험이 본다
   await expect(dialog.getByRole('heading', { name: `${todayTitle()} 현장 사진 1 / 1`, exact: true })).toBeVisible()
@@ -435,10 +436,10 @@ test('현장 사진: 삭제가 끝나기 전에 닫아도 날짜 제목에 초�
     await route.continue()
   })
 
-  page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: tileName(2), exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: '지우기', exact: true }).click()
+  await answer(page)
   await dialog.getByRole('button', { name: '닫기', exact: true }).click()
   await expect(page.getByRole('button', { name: tileName(2), exact: true })).toBeFocused()
 

@@ -1,7 +1,7 @@
 import { devices, expect, test } from '@playwright/test'
 import { addMember, prepareOwner } from './support/api.ts'
 import { drawSignature } from './support/signature.ts'
-import { newConsult, newQuoteWithDoor, signIn } from './support/ui.ts'
+import { answer, autoAsk, newConsult, newQuoteWithDoor, signIn } from './support/ui.ts'
 
 const CUSTOMER = '일정고객'
 const CREW_NAME = 'E2E 시공'
@@ -9,9 +9,9 @@ const CREW_NAME = 'E2E 시공'
 test('일정을 잡아 시공팀에 배정하면 시공팀은 금액 없이 보고, 사장이 완료한다', async ({ page, browser }) => {
   // 시공 완료 확인 창은 받아들이고, 뜬 창은 모두 기록한다
   const dialogs: string[] = []
-  page.on('dialog', (dialog) => {
-    dialogs.push(dialog.message())
-    void dialog.accept()
+  await autoAsk(page, (message) => {
+    dialogs.push(message)
+    return true
   })
 
   const owner = await prepareOwner()
@@ -70,11 +70,11 @@ test('일정을 잡아 시공팀에 배정하면 시공팀은 금액 없이 보�
   await expect(page.getByText('완료를 취소했습니다.', { exact: true })).toBeVisible()
 
   // 고치는 사이 다른 탭이 날짜를 옮기면, 저장 충돌 뒤 옮겨 간 카드에도 입력한 값이 남는다
-  await page.getByRole('button', { name: '고치기', exact: true }).click()
+  await page.getByRole('button', { name: '일정 수정', exact: true }).click()
   await page.getByLabel('메모').fill('열쇠는 경비실')
   const other = await page.context().newPage()
   await other.goto('/schedule')
-  await other.getByRole('button', { name: '고치기', exact: true }).click()
+  await other.getByRole('button', { name: '일정 수정', exact: true }).click()
   // 내일(한국 시각)
   const tomorrow = new Date(Date.now() + (9 + 24) * 3_600_000).toISOString().slice(0, 10)
   await other.getByLabel('날짜').fill(tomorrow)
@@ -99,7 +99,7 @@ test('일정을 잡아 시공팀에 배정하면 시공팀은 금액 없이 보�
     await page.getByRole('button', { name: moved }).click()
   }
   await switchTo(other2)
-  await expect(page.getByRole('button', { name: '고치기', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '일정 수정', exact: true })).toBeVisible()
   await expect(page.getByLabel('메모')).toHaveCount(0)
 
   // 본인이 다시 들어오면 이어서 볼 수 있다
@@ -127,34 +127,26 @@ test('일정의 길안내는 주소를 지도로 넘기고, 전화번호는 물�
   await expect(section.getByText('일정을 저장했습니다.', { exact: true })).toBeVisible()
 
   const mapUrl = `https://map.kakao.com/link/search/${encodeURIComponent(address)}`
-  const asked: string[] = []
-  let accept = false
-  page.on('dialog', (dialog) => {
-    asked.push(dialog.message())
-    void (accept ? dialog.accept() : dialog.dismiss())
-  })
-  // 링크를 따라갔는지는 클릭이 취소됐는지로 본다. 클릭이 화면에 닿을 때까지 기다려야 한다.
-  const clickTel = async (name: string): Promise<boolean> => {
+  // tel:은 실제로 따라가지 않고, 열려던 주소만 적는다
+  const tapTel = async (name: string, ok: boolean): Promise<string[]> => {
     await page.evaluate(() => {
-      delete document.body.dataset.prevented
-      // 앱의 처리가 끝난 값을 적고, tel:은 실제로 따라가지 않는다(따라가면 헤드리스 브라우저가 다음 클릭을 받지 않는다)
-      window.addEventListener('click', (e) => {
-        document.body.dataset.prevented = String(e.defaultPrevented)
-        e.preventDefault()
-      }, { once: true })
+      const w = window as unknown as { opened: string[] }
+      w.opened = []
+      window.open = (url) => {
+        w.opened.push(String(url))
+        return null
+      }
     })
     await page.getByRole('main').getByRole('link', { name, exact: true }).click()
-    await expect(page.locator('body')).toHaveAttribute('data-prevented', /true|false/)
-    return (await page.locator('body').getAttribute('data-prevented')) === 'true'
+    await expect(page.locator('.ask-dialog p')).toHaveText('010-0000-0000 전화를 연결할까요?')
+    await answer(page, ok)
+    return page.evaluate(() => (window as unknown as { opened: string[] }).opened)
   }
 
   for (const [path, tel] of [['/schedule', '010-0000-0000'], ['/', '전화하기']]) {
     await page.goto(path)
     await expect(page.getByRole('main').getByRole('link', { name: '길안내', exact: true })).toHaveAttribute('href', mapUrl)
-    accept = false
-    expect(await clickTel(tel)).toBe(true)
-    accept = true
-    expect(await clickTel(tel)).toBe(false)
+    expect(await tapTel(tel, false)).toEqual([])
+    expect(await tapTel(tel, true)).toEqual(['tel:01000000000'])
   }
-  expect(asked).toEqual(Array(4).fill('010-0000-0000\n전화를 연결할까요?'))
 })

@@ -2,7 +2,7 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { reportNetwork } from '../lib/connection'
-import type { EntryInput, LedgerEntry, Vendor, VendorInput, VendorLedger } from '../lib/ledger'
+import { VENDOR_INFO, type EntryInput, type LedgerEntry, type Vendor, type VendorInput, type VendorLedger } from '../lib/ledger'
 import { supabase } from '../lib/supabase'
 import { messageFor, UI } from '../messages'
 import { useSession } from './session'
@@ -10,7 +10,7 @@ import { useSession } from './session'
 const sameEntry = (e: LedgerEntry, v: EntryInput): boolean =>
   e.voidedAt === null && e.date === v.date && e.kind === v.kind && e.amount === v.amount && e.memo === v.memo.trim()
 const sameVendor = (a: Vendor, v: VendorInput): boolean =>
-  a.name === v.name.trim() && a.kind === v.kind && a.memo === v.memo.trim()
+  a.name === v.name.trim() && a.kind === v.kind && a.memo === v.memo.trim() && VENDOR_INFO.every((k) => a[k] === v[k].trim())
 
 export const useLedger = defineStore('ledger', () => {
   const session = useSession()
@@ -145,6 +145,7 @@ export const useLedger = defineStore('ledger', () => {
         p_kind: input.kind,
         p_memo: input.memo,
         p_active: input.active,
+        p_info: Object.fromEntries(VENDOR_INFO.map((k) => [k, input[k]])),
       },
       () => (current ? readDetail(current.id) : readVendors()),
       () => {

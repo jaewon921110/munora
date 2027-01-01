@@ -1,6 +1,7 @@
 import type { PriceList, QuoteInput } from '@munora/pricing'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { ask } from '../lib/ask'
 import { isNavigatorOffline, isNetworkError, offline, reportNetwork, within } from '../lib/connection'
 import { consultAbility } from '../lib/consultAbility'
 import type { Draft, DraftData } from '../lib/draftBackend'
@@ -735,21 +736,31 @@ export const useQuoteEditor = defineStore('quoteEditor', () => {
   }
 
   // 로그아웃 앞: 올려 보고, 남는 초안이 있으면 확인받은 뒤에만 지운다. false면 로그아웃하지 않는다.
-  async function prepareSignOut(confirm: (count: number) => boolean): Promise<boolean> {
+  // leftover: 초안을 읽거나 지우지 못했을 때, 기기에 남긴 채 로그아웃할지 묻는다.
+  async function prepareSignOut(
+    confirm: (count: number) => boolean | Promise<boolean>,
+    leftover: () => boolean | Promise<boolean> = () => false,
+  ): Promise<boolean> {
     const userId = session.user?.id
     if (userId === undefined) return true
     await within(flush()).catch(reportNetwork)
     await within(syncDrafts()).catch(reportNetwork)
-    const left = await drafts.count(userId)
-    if (left > 0 && !confirm(left)) return false
-    await drafts.removeAll(userId)
-    return true
+    // 동의받은 그대로일 때만 한꺼번에 지운다. 그사이 바뀌었으면 다시 읽어 묻는다.
+    for (;;) {
+      const left = await drafts.revs(userId)
+      if (left === null) return leftover()
+      if (left.size === 0) return true
+      if (!(await confirm(left.size))) return false
+      const result = await drafts.removeAll(userId, left)
+      // 지운 뒤에도 다시 읽는다. 그 직후 다른 탭이 남긴 초안이 있으면 묻는다.
+      if (result === 'failed') return leftover()
+    }
   }
   // 화면의 로그아웃은 모두 이것을 쓴다. 기기에만 있는 것(대기 중 사진, 못 올린 견적)은 확인받고 버린다.
   async function signOutSafely(): Promise<void> {
     const photos = usePhotoUploads().items.length
-    if (photos > 0 && !window.confirm(UI.photos.confirmLogout(photos))) return
-    if (!(await prepareSignOut((n) => window.confirm(UI.offline.confirmLogout(n))))) return
+    if (photos > 0 && !(await ask(UI.photos.confirmLogout(photos)))) return
+    if (!(await prepareSignOut((n) => ask(UI.offline.confirmLogout(n)), () => ask(UI.offline.confirmLeftover)))) return
     await session.signOut()
   }
 

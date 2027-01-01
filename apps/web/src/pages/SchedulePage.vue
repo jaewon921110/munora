@@ -5,7 +5,6 @@ import { clock } from '../lib/clock'
 import { offline } from '../lib/connection'
 import { byDate, dayHeading, monthDay, monthGrid, overdue, shiftDays, shiftMonth, today, withMember } from '../lib/schedule'
 import { useMedia } from '../lib/useMedia'
-import HomeLink from '../components/HomeLink.vue'
 import { UI } from '../messages'
 import { useConsults } from '../stores/consults'
 import { useSchedules, type ScheduleQuery } from '../stores/schedules'
@@ -71,7 +70,6 @@ function move(by: number): void {
 
 <template>
   <main class="quote-page">
-    <HomeLink />
     <h1 tabindex="-1">
       {{ UI.schedule.heading }}
     </h1>

@@ -13,6 +13,13 @@ export async function docDigest(html: string): Promise<string> {
 }
 
 // result는 같은 input으로 만든 priceQuote(doc, input)이어야 한다. 문 수·문 이름이 어긋나면 invalid_input을 던진다.
+// 줄바꿈을 고치기 전의 모양. 옛 앱·열려 있던 웹이 서명할 수 있게 서명 함수가 함께 받아 준다.
+// shortcut: 한 세대만 받는다. 양식을 또 바꾸면 버전 표시를 넣고, 옛 앱이 사라지면 지운다.
+export const previousLayout = (html: string): string => html
+  .replace('word-break:keep-all;', '')
+  .replace('.nw{white-space:nowrap}', '')
+  .replace(/<span class="nw">(날짜 [^<]*)<\/span>/, '$1')
+
 export interface DocSignature { signerName: string; signedAt: string; imagePng: string; online?: boolean }
 
 // 문 그림: 3D 그림과 정면 도면. 서명 화면의 기기가 만들고 서버는 형식과 크기만 확인한다.
@@ -42,13 +49,14 @@ const dims = (w: number, h: number): string => `${groupDigits(w)} × ${groupDigi
 
 const STYLE = [
   '@page{size:A4;margin:12mm}',
-  'body{margin:0;font-family:"Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;font-size:12px;line-height:1.5;color:#3b2b21;white-space:pre-line;overflow-wrap:anywhere;-webkit-print-color-adjust:exact;print-color-adjust:exact}',
+  'body{margin:0;font-family:"Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;font-size:12px;line-height:1.5;color:#3b2b21;white-space:pre-line;word-break:keep-all;overflow-wrap:anywhere;-webkit-print-color-adjust:exact;print-color-adjust:exact}',
   '@media screen{body{font-size:15px}}',
   '@media screen{body{padding:14px}}',
   '.top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;border-bottom:3px solid #b4532a;padding-bottom:8px}',
   'h1{font-size:28px;line-height:1.2;letter-spacing:.2em;margin:0}',
   '.brand{text-align:right;font-size:16px;font-weight:bold}',
   '.meta{color:#74604f;font-weight:normal;font-size:.92em}',
+  '.nw{white-space:nowrap}',
   '.parties{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}',
   '.card{flex:1 1 230px;min-width:0;background:#f6efe6;border-radius:8px;padding:8px 10px}',
   'h3{font-size:1em;color:#b4532a;margin:0 0 2px}',
@@ -158,7 +166,7 @@ export function renderQuoteDoc(data: QuoteDocData): string {
     `<title>견적서 ${esc(quoteNo)}</title>`,
     `<style>${STYLE}</style></head><body>`,
     '<header class="top"><div><h1>견적서</h1>',
-    `<div class="meta">견적 번호 ${esc(quoteNo)} · 날짜 ${esc(date)}</div></div>`,
+    `<div class="meta">견적 번호 ${esc(quoteNo)} · <span class="nw">날짜 ${esc(date)}</span></div></div>`,
     supplier.name ? `<div class="brand">${esc(supplier.name)}</div>` : '',
     '</header><div class="parties">',
     '<section class="card"><h3>받는 분</h3><table class="info"><tbody>',

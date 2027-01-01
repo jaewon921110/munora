@@ -32,7 +32,7 @@ test('링크로 홈에 돌아간다(375px)', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   const owner = await prepareOwner()
   await signIn(page, owner)
-  for (const path of ['/consults', '/schedule', '/settings/pricing', '/settings/company', '/profile']) {
+  for (const path of ['/settings/pricing', '/settings/company', '/profile', '/vendors', '/settlement', '/members']) {
     await page.goto(path)
     const home = page.getByRole('main').getByRole('link', { name: '홈', exact: true })
     await expect(home).toBeVisible()

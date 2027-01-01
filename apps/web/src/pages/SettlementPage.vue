@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import HomeLink from '../components/HomeLink.vue'
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { ask, tell } from '../lib/ask'
 import { saveTextFile } from '../lib/platform'
+import { dotDate } from '../lib/format'
 import { formatWon } from '../lib/pricing'
 import { banner, monthName, monthOptions, monthTitle, personName, profit, toCsv } from '../lib/settlement'
 import { DEFAULT_ERROR, UI } from '../messages'
@@ -58,14 +61,14 @@ async function close(): Promise<void> {
   const d = data.value
   if (d === null) return
   const asked = t.confirmClose(monthName(d.month), d.sales.count, formatWon(d.sales.total), formatWon(d.ledger.purchase))
-  if (!window.confirm(asked)) return
+  if (!(await ask(asked))) return
   done.value = ''
   if (await store.close(note.value)) note.value = ''
 }
 
 async function reopen(): Promise<void> {
   const d = data.value
-  if (d === null || !window.confirm(t.confirmReopen(monthName(d.month)))) return
+  if (d === null || !(await ask(t.confirmReopen(monthName(d.month))))) return
   done.value = ''
   if (await store.reopen()) done.value = t.reopened
 }
@@ -76,19 +79,14 @@ async function download(): Promise<void> {
   try {
     await saveTextFile(t.fileName(d.month), toCsv(d), 'text/csv;charset=utf-8')
   } catch {
-    window.alert(DEFAULT_ERROR)
+    void tell(DEFAULT_ERROR)
   }
 }
 </script>
 
 <template>
   <main class="quote-page settlement">
-    <RouterLink
-      class="back"
-      to="/"
-    >
-      <span aria-hidden="true">←</span>{{ t.home }}
-    </RouterLink>
+    <HomeLink />
     <div class="head">
       <h1 tabindex="-1">
         {{ t.heading }}
@@ -300,7 +298,7 @@ async function download(): Promise<void> {
             <thead>
               <tr>
                 <th scope="col">
-                  {{ t.doneOn }}
+                  {{ dotDate(t.doneOn) }}
                 </th>
                 <th scope="col">
                   {{ t.customer }}
@@ -324,7 +322,7 @@ async function download(): Promise<void> {
                 v-for="(j, i) in data.jobs"
                 :key="i"
               >
-                <td>{{ j.date }}</td>
+                <td>{{ dotDate(j.date) }}</td>
                 <th scope="row">
                   {{ j.customerName }}
                 </th>
@@ -406,15 +404,6 @@ h1 {
 h2 {
   margin: 24px 0 8px;
   font-size: 18px;
-}
-
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 44px;
-  min-height: 44px;
-  color: var(--ink);
 }
 
 .head {

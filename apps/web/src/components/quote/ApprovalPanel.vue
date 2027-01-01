@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
+import { ask } from '../../lib/ask'
 import { clock } from '../../lib/clock'
 import { type ApprovalInfo, approvalPhase, cancelApproval, readApproval } from '../../lib/approval'
 import { kstStamp } from '../../lib/signing'
@@ -64,7 +65,7 @@ watch(() => [props.quoteId, props.status], () => void refresh(), { immediate: tr
 
 // 초안으로 되돌리기: 취소(대기 중 링크 막기)와 수정 시작(고객 수정 요청 뒤)에 쓴다. 확인 문구가 null이면 묻지 않는다.
 async function returnToDraft(question: string | null): Promise<void> {
-  if (locked.value || (question !== null && !window.confirm(question))) return
+  if (locked.value || (question !== null && !(await ask(question)))) return
   const id = props.quoteId
   busy.value = true
   notice.value = ''

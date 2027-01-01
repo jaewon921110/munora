@@ -6,6 +6,7 @@ import ProductsTab from '../components/pricing/ProductsTab.vue'
 import RulesTab from '../components/pricing/RulesTab.vue'
 import SettingsTab from '../components/pricing/SettingsTab.vue'
 import HomeLink from '../components/HomeLink.vue'
+import { ask } from '../lib/ask'
 import { UI } from '../messages'
 import { usePricing } from '../stores/pricing'
 import { useSession } from '../stores/session'
@@ -36,7 +37,7 @@ async function publish(): Promise<void> {
   if (publishOff.value) return
   const n = store.pending
   const question = n === null ? UI.pricing.confirmPublishUnknown : UI.pricing.confirmPublish(n)
-  if (!window.confirm(question)) return
+  if (!(await ask(question))) return
   const ok = await store.publish()
   if (!ok) return
   store.say(store.publishedSeq === null ? UI.pricing.publishedNoSeq : UI.pricing.published(store.publishedSeq))
@@ -549,7 +550,8 @@ html {
   padding: 8px;
   border-bottom: 1px solid var(--line);
   text-align: left;
-  vertical-align: middle;
+  /* 좁은 화면에서 이름 칸이 두 줄이 되어도 이름 칸과 금액 칸이 같은 높이에서 시작한다 */
+  vertical-align: top;
 }
 
 .catalog-table th[scope="col"] {

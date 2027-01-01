@@ -1,7 +1,7 @@
 import { devices, expect, test } from '@playwright/test'
 import { addMember, prepareOwner } from './support/api.ts'
 import { drawSignature } from './support/signature.ts'
-import { newConsult, newQuoteWithDoor, signIn } from './support/ui.ts'
+import { autoAsk, newConsult, newQuoteWithDoor, signIn } from './support/ui.ts'
 
 const CUSTOMER = '정산고객'
 const LOCKED = '마감한 달이라 바꿀 수 없습니다. 사장이 마감을 취소해야 합니다.'
@@ -14,7 +14,7 @@ function lastDayOfPreviousMonth(): string {
 }
 
 test('사장은 지난달을 마감하면 그 달을 못 바꾸고, 취소하면 다시 바꾼다. 상담 역할에게는 정산이 없다', async ({ page, browser }) => {
-  page.on('dialog', (dialog) => void dialog.accept())
+  await autoAsk(page, () => true)
 
   const owner = await prepareOwner()
   const counselor = await addMember(owner, 'counselor', 'E2E 상담')
@@ -93,7 +93,7 @@ test('사장은 지난달을 마감하면 그 달을 못 바꾸고, 취소하면
   })
   const other = await context.newPage()
   await signIn(other, counselor)
-  await expect(other.getByRole('link', { name: '손님', exact: true })).toBeVisible()
+  await expect(other.getByRole('link', { name: '고객', exact: true })).toBeVisible()
   await other.getByRole('link', { name: '더보기', exact: true }).click()
   await expect(other.getByRole('heading', { level: 1, name: '더보기' })).toBeVisible()
   await expect(other.getByRole('link', { name: '정산', exact: true })).toHaveCount(0)

@@ -125,22 +125,25 @@ export const useDrafts = defineStore('drafts', () => {
     return run<Draft[]>([], reload)
   }
 
-  function removeAll(userId: string): Promise<void> {
-    return run<undefined>(undefined, async (b) => {
-      for (const d of await b.all()) {
-        if (d.userId !== userId) continue
-        const key = keyOf(d.userId, d.head.id)
-        await b.update(key, () => null)
-        seen.delete(key)
-      }
-      await reload(b)
+  // 사용자의 초안이 approved(revs의 결과) 그대로일 때만 한꺼번에 지운다. 그사이 새로 생기거나 고친 것이 있으면
+  // 'changed', 저장소가 실패하면 'failed'. 둘 다 아무것도 지우지 않는다.
+  function removeAll(userId: string, approved: Map<string, DraftRev>): Promise<'ok' | 'changed' | 'failed'> {
+    return run<'ok' | 'changed' | 'failed'>('failed', async (b) => {
+      if (!(await b.removeExactly(userId, approved))) return 'changed'
+      for (const key of approved.keys()) seen.delete(key)
+      // 화면의 목록만 다시 읽는다. 지우기는 이미 끝났으므로 실패해도 결과는 같다.
+      await reload(b).catch(() => undefined)
+      return 'ok'
     })
   }
 
-  // 업체와 상관없이 이 사용자의 올리지 못한 초안 수(로그아웃 확인에 쓴다)
-  function count(userId: string): Promise<number> {
-    return run<number>(0, async (b) => (await b.all()).filter((d) => d.userId === userId).length)
+  // 업체와 상관없이 이 사용자의 올리지 못한 초안과 그 번호(로그아웃 확인에 쓴다)
+  // 읽지 못하면 null(초안이 없는 것과 다르다). 저장소를 아예 못 쓰는 환경은 초안도 없다.
+  function revs(userId: string): Promise<Map<string, DraftRev> | null> {
+    if (backend === null) return Promise.resolve(new Map())
+    return run<Map<string, DraftRev> | null>(null, async (b) => new Map((await b.all())
+      .filter((d) => d.userId === userId).map((d) => [keyOf(d.userId, d.head.id), d.rev])))
   }
 
-  return { available, list, use, put, get, remove, removeIfUnchanged, refresh, removeAll, count, forget }
+  return { available, list, use, put, get, remove, removeIfUnchanged, refresh, removeAll, revs, forget }
 })

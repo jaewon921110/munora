@@ -4,6 +4,7 @@ import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRoute
 import ConsultForm from '../components/consult/ConsultForm.vue'
 import PhotoSection from '../components/consult/PhotoSection.vue'
 import ServiceSection from '../components/consult/ServiceSection.vue'
+import { ask } from '../lib/ask'
 import { downloadCases, readCase } from '../lib/cases'
 import ScheduleCard from '../components/schedule/ScheduleCard.vue'
 import ScheduleForm from '../components/schedule/ScheduleForm.vue'
@@ -17,7 +18,7 @@ import { ERROR_MESSAGES, UI } from '../messages'
 import {
   consultStatusLabel,
   dayLabel,
-  isConsultNameValid,
+  isConsultValid,
   quoteStatusLabel,
   sameFields,
   totalLabel,
@@ -72,8 +73,8 @@ function photoDirty(): boolean {
 }
 
 // 저장하지 않은 변경이 있으면 나가기 전에 확인한다(뒤로 가기·다른 상담 링크 포함)
-function confirmLeave(): boolean {
-  return (!dirty.value && !photoDirty()) || window.confirm(UI.consult.confirmLeave)
+function confirmLeave(): boolean | Promise<boolean> {
+  return (!dirty.value && !photoDirty()) || ask(UI.consult.confirmLeave)
 }
 onBeforeRouteLeave(() => confirmLeave())
 onBeforeRouteUpdate(() => confirmLeave())
@@ -116,7 +117,7 @@ const ability = computed(() => {
   if (c === null || m === null || session.user === null) return null
   return consultAbility(c, { userId: session.user.id, can: m.can, suspended: m.suspended })
 })
-const draftValid = computed(() => isConsultNameValid(draft.value.customerName))
+const draftValid = computed(() => isConsultValid(draft.value, consults.current?.customerPhone))
 const conflict = computed(() => consults.error === ERROR_MESSAGES.conflict)
 const names = computed(() => new Map(consults.members.map((m) => [m.userId, m.name])))
 
@@ -219,7 +220,7 @@ async function reload(): Promise<void> {
 }
 
 async function changeStatus(kind: 'close' | 'reopen' | 'delete', message: string): Promise<void> {
-  if (busy.value || !window.confirm(message)) return
+  if (busy.value || !(await ask(message))) return
   const id = String(route.params.id)
   await once(async () => {
     const ok = await consults.act(kind)
@@ -247,11 +248,11 @@ async function requote(quoteId: string): Promise<void> {
 }
 
 async function discardDraft(quoteId: string): Promise<void> {
-  if (window.confirm(UI.offline.confirmDiscard)) await editor.discardDraft(quoteId)
+  if (await ask(UI.offline.confirmDiscard)) await editor.discardDraft(quoteId)
 }
 
 async function removeQuote(quoteId: string): Promise<void> {
-  if (busy.value || !window.confirm(UI.consult.confirmDeleteQuote)) return
+  if (busy.value || !(await ask(UI.consult.confirmDeleteQuote))) return
   await once(async () => {
     await consults.deleteQuote(quoteId)
   })
@@ -349,12 +350,15 @@ async function removeQuote(quoteId: string): Promise<void> {
               :href="`tel:${current.customerPhone.replace(/[^0-9+*#]/g, '')}`"
               @click="confirmCall($event, current.customerPhone)"
             >{{ current.customerPhone }}</a>
+            <template v-else>
+              {{ UI.common.none }}
+            </template>
           </dd>
           <dt>{{ UI.consult.fields.siteAddress }}</dt>
-          <dd>{{ current.siteAddress }}</dd>
+          <dd>{{ current.siteAddress || UI.common.none }}</dd>
           <dt>{{ UI.consult.fields.memo }}</dt>
           <dd class="memo">
-            {{ current.memo }}
+            {{ current.memo || UI.common.none }}
           </dd>
           <dt>{{ UI.consult.fields.assigneeId }}</dt>
           <dd>{{ assigneeName(current.assigneeId) }}</dd>
@@ -379,6 +383,7 @@ async function removeQuote(quoteId: string): Promise<void> {
             :me-id="meId"
             :readonly="busy"
             :can-reassign="ability.reassign"
+            :saved-phone="consults.current?.customerPhone"
           />
           <div class="form-actions">
             <button

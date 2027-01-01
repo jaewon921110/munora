@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { ask } from '../../lib/ask'
 import type { Photo } from '../../lib/photos'
 import { dayTitle, photoErrorText, removesDayMemo, timeLabel } from '../../lib/photoView'
 import { UI } from '../../messages'
@@ -107,7 +108,7 @@ async function remove(): Promise<void> {
   if (c === null || busy.value) return
   const message =
     UI.photos.confirmDelete + (removesNote.value ? UI.photos.confirmDeleteNote : '')
-  if (!window.confirm(message)) return
+  if (!(await ask(message))) return
   // 다음 사진(없으면 이전 사진)을 먼저 골라 두어, 목록이 바뀌어도 창이 닫히지 않게 한다
   const before = currentId.value
   const neighbor = props.items[index.value + 1] ?? props.items[index.value - 1] ?? null
