@@ -1,6 +1,31 @@
 // 월 정산의 타입과 화면 계산. 집계는 서버가 하고, 여기서는 손익·달 목록·안내 문구·CSV만 만든다.
-import { UI } from '../messages'
+import { ROLES, type Role } from '@munora/schema'
+import { ROLE_LABELS, UI } from '../messages'
 import { shiftMonth, today } from './schedule'
+
+// 사람마다: 상담 담당 건수·매출, 시공 건수, 작업비. role은 지금의 역할
+export interface Performance {
+  name: string
+  role: Role | null
+  count: number
+  total: number
+  jobs: number
+  fee: number
+}
+
+export type Team = Omit<Performance, 'name'>
+
+// 팀 = 역할. 시공 건수는 사람별 건수의 합이다(함께 한 시공은 사람마다 1건).
+export function teams(people: Performance[]): Team[] {
+  return [...ROLES, null].flatMap((role) => {
+    const mine = people.filter((p) => p.role === role)
+    if (mine.length === 0) return []
+    const sum = (key: 'count' | 'total' | 'jobs' | 'fee') => mine.reduce((a, p) => a + p[key], 0)
+    return [{ role, count: sum('count'), total: sum('total'), jobs: sum('jobs'), fee: sum('fee') }]
+  })
+}
+
+export const teamName = (role: Role | null): string => (role === null ? UI.settlement.noTeam : ROLE_LABELS[role])
 
 // 서버 함수 settlement_get의 data 그대로. 금액은 부가세를 포함한 원(supply만 공급가)
 export interface SettlementData {
@@ -10,6 +35,8 @@ export interface SettlementData {
   // name이 ''이면 담당 없음
   byAssignee: { name: string; count: number; total: number }[]
   byCrew: { name: string; count: number }[]
+  // 개인별 실적(0050). 그 전에 마감한 달의 저장값에는 없다
+  people?: Performance[]
   jobs: { date: string; customerName: string; assigneeName: string; crewNames: string[]; total: number }[]
 }
 
@@ -18,6 +45,7 @@ export interface Settlement {
   // 업체 시간대의 오늘
   today: string
   data: SettlementData
+  version?: string
   closed: { at: string; byName: string; note: string } | null
   closedMonths: string[]
 }
@@ -30,13 +58,16 @@ export interface Seen {
   payment: number
   sale: number
   receipt: number
+  // 그 달 작업비의 버전. 본 뒤에 작업비가 바뀌면 마감하지 않는다
+  version?: string
 }
 
 export function profit(d: SettlementData): number {
   return d.sales.total + d.ledger.sale - d.ledger.purchase
 }
 
-export const seenOf = (d: SettlementData): Seen => ({ count: d.sales.count, total: d.sales.total, ...d.ledger })
+export const seenOf = (d: SettlementData, version?: string): Seen =>
+  ({ count: d.sales.count, total: d.sales.total, ...d.ledger, ...(version !== undefined && { version }) })
 
 function shift(month: string, by: number): string {
   const [year = 0, m = 1] = month.split('-').map(Number)
@@ -98,6 +129,16 @@ export function toCsv(d: SettlementData): string {
     [],
     [t.crew, t.count],
     ...d.byCrew.map((c) => [personName(c.name), c.count]),
+    ...(d.people
+      ? [
+          [],
+          [t.team, t.consultCount, t.revenue, t.installCount, t.fee],
+          ...teams(d.people).map((x) => [teamName(x.role), x.count, x.total, x.jobs, x.fee]),
+          [],
+          [t.name, t.team, t.consultCount, t.revenue, t.installCount, t.fee],
+          ...d.people.map((x) => [personName(x.name), teamName(x.role), x.count, x.total, x.jobs, x.fee]),
+        ]
+      : []),
     [],
     [t.doneOn, t.customer, t.assignee, t.crew, t.amount],
     ...d.jobs.map((j) => [

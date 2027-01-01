@@ -79,12 +79,14 @@ function optionNames(door: QuoteInput['doors'][number]): string {
         <dt>{{ UI.quote.total.discount(total.discountRate) }}</dt>
         <dd>-{{ fmt(total.discount) }}</dd>
       </template>
-      <dt>{{ UI.quote.total.supply }}</dt>
-      <dd>{{ fmt(total.supply) }}</dd>
-      <dt>{{ UI.quote.total.vat }}</dt>
-      <dd>{{ fmt(total.vat) }}</dd>
+      <template v-if="total.vat > 0">
+        <dt>{{ UI.quote.total.supply }}</dt>
+        <dd>{{ fmt(total.supply) }}</dd>
+        <dt>{{ UI.quote.total.vat }}</dt>
+        <dd>{{ fmt(total.vat) }}</dd>
+      </template>
       <dt class="grand">
-        {{ UI.quote.total.totalWithVat }}
+        {{ total.vat > 0 ? UI.quote.total.totalWithVat : UI.quote.total.totalNoVat }}
       </dt>
       <dd class="grand">
         {{ fmt(total.total) }}

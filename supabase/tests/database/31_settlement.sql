@@ -73,8 +73,9 @@ as $$ select public.settlement_get(coalesce(p_month, current_setting('t.m'))) $$
 create function pg_temp.seen(p_month text, p_patch jsonb default '{}') returns jsonb
 language sql
 as $$
-  select jsonb_build_object('count', d #> '{sales,count}', 'total', d #> '{sales,total}') || (d -> 'ledger') || p_patch
-  from (select public.settlement_get(p_month) -> 'data' as d) x
+  select jsonb_build_object('count', d #> '{sales,count}', 'total', d #> '{sales,total}') || (d -> 'ledger')
+         || jsonb_build_object('version', s -> 'version') || p_patch
+  from (select s, s -> 'data' as d from (select public.settlement_get(p_month) as s) y) x
 $$;
 create function pg_temp.close(p_month text, p_note text default '', p_patch jsonb default '{}') returns void
 language sql
@@ -88,8 +89,15 @@ select set_config('t.r', pg_temp.signed_consult('지운고객', 5000, null)::tex
 
 select tests.as_user(current_setting('t.owner')::uuid);
 select pg_temp.done('t.p', current_setting('t.d1'), array[current_setting('t.s1')::uuid, current_setting('t.s2')::uuid]);
+-- 시공자 없이 완료한 상담은 0050 전의 자료로만 생긴다
+reset role;
+alter table private.schedules disable trigger schedules_require_crew;
+select tests.as_user(current_setting('t.owner')::uuid);
 select pg_temp.done('t.q', current_setting('t.d'), null);
 select pg_temp.done('t.r', current_setting('t.d'), null);
+reset role;
+alter table private.schedules enable trigger schedules_require_crew;
+select tests.as_user(current_setting('t.owner')::uuid);
 select public.consult_delete(current_setting('t.r')::uuid,
   (select version from public.consults where id = current_setting('t.r')::uuid));
 select public.vendor_save(current_setting('t.v1')::uuid, null, '가자재', 'both', '', true);
@@ -152,6 +160,8 @@ select throws_ok($$select pg_temp.close(current_setting('t.m'), '', '{"purchase"
 select throws_ok($$select pg_temp.close(current_setting('t.m'), '', '{"total":3301}')$$, 'P0001', 'conflict',
   '보던 시공 합계가 다르면 거절');
 select throws_ok($$select public.settlement_close(current_setting('t.m'), '', null)$$, 'P0001', 'conflict', '본 값 없음');
+select throws_ok($$select public.settlement_close(current_setting('t.m'), '', pg_temp.seen(current_setting('t.m')) - 'version')$$,
+  'P0001', 'conflict', '팀별·개인별 실적이 있는 달은 확인 값 없이 마감 안 함');
 select throws_ok($$select pg_temp.close(current_setting('t.m'), repeat('a', 201))$$, 'P0001', 'invalid_input', '201자 메모');
 select is(pg_temp.get() -> 'closed', 'null'::jsonb, '거절한 마감은 흔적이 없다');
 select set_config('t.before', (pg_temp.get() -> 'data')::text, true);

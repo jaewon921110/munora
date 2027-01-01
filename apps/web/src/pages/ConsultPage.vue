@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import ConsultForm from '../components/consult/ConsultForm.vue'
+import FeeSection from '../components/consult/FeeSection.vue'
 import PhotoSection from '../components/consult/PhotoSection.vue'
 import ServiceSection from '../components/consult/ServiceSection.vue'
 import { ask } from '../lib/ask'
@@ -10,7 +11,7 @@ import ScheduleCard from '../components/schedule/ScheduleCard.vue'
 import ScheduleForm from '../components/schedule/ScheduleForm.vue'
 import { clock } from '../lib/clock'
 import { offline } from '../lib/connection'
-import { consultAbility } from '../lib/consultAbility'
+import { consultAbility, isManager } from '../lib/consultAbility'
 import { confirmCall } from '../lib/contact'
 import { downloadErrorText, useCaseDownload } from '../lib/useCaseDownload'
 import { installBadge, today } from '../lib/schedule'
@@ -115,7 +116,7 @@ const ability = computed(() => {
   const c = consults.current
   const m = session.membership
   if (c === null || m === null || session.user === null) return null
-  return consultAbility(c, { userId: session.user.id, can: m.can, suspended: m.suspended })
+  return consultAbility(c, { userId: session.user.id, role: m.role, can: m.can, suspended: m.suspended })
 })
 const draftValid = computed(() => isConsultValid(draft.value, consults.current?.customerPhone))
 const conflict = computed(() => consults.error === ERROR_MESSAGES.conflict)
@@ -614,6 +615,11 @@ async function removeQuote(quoteId: string): Promise<void> {
             {{ downloadError }}
           </p>
         </div>
+        <FeeSection
+          v-if="isManager(session.membership?.role)"
+          :key="current.id"
+          :consult-id="current.id"
+        />
         <ServiceSection
           :key="current.id"
           :consult-id="current.id"

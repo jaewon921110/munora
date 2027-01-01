@@ -401,6 +401,11 @@ function room(view: DoorView, kit: Kit): THREE.Group {
     plate.position.z = wallFront + 12
     g.add(plate)
     const y = H * 0.52
+    // 눌러서 여닫는 자리(render가 화면 좌표를 canvas.dataset.switch에 적는다)
+    const mark = new THREE.Object3D()
+    mark.name = 'switch'
+    mark.position.set(x, y, -9)
+    plate.add(mark)
     const ring = kit.mat('#cfd4d9', 0.9, 0.25)
     const face = kit.mat(color, 0.2, 0.25)
     if (oval) {
@@ -572,6 +577,11 @@ function setUp(renderer: THREE.WebGLRenderer, canvas: HTMLCanvasElement): DoorSc
     world.rotation.y = yaw
     renderer.render(scene, camera)
     drop()
+    const mark = world.getObjectByName('switch')
+    if (mark) {
+      const p = mark.getWorldPosition(new THREE.Vector3()).project(camera)
+      canvas.dataset.switch = `${Math.round(((p.x + 1) / 2) * cw)},${Math.round(((1 - p.y) / 2) * ch)}`
+    } else delete canvas.dataset.switch
   }
 
   function show(view: DoorView, animate: boolean): void {

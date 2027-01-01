@@ -38,7 +38,7 @@ test('사장은 알림을 눌러 시공을 완료하면 매출에 나타나고, 
     owner.rpc('schedule_save', {
       p_id: null, p_version: null, p_consult: consultId, p_kind: kind, p_on: on, p_at: null, p_memo: '', p_crew: crewIds,
     })
-  await save('install', seoulDay(-1), [])
+  await save('install', seoulDay(-1), [owner.userId])
   await save('measure', seoulDay(0), [crew.userId])
 
   // 4. 알림을 눌러 상담으로 간다(같은 이름이 오늘 일정에도 있어 '확인할 것' 안에서 누른다)

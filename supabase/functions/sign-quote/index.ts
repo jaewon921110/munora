@@ -83,7 +83,7 @@ async function readPriceDoc(versionId: string): Promise<unknown> {
 async function readQuoteCosts(quoteId: string): Promise<QuoteCosts | null> {
   const { data, error } = await server
     .from('quote_costs')
-    .select('custom, updated_at')
+    .select('custom, items, updated_at')
     .eq('quote_id', quoteId)
     .maybeSingle()
   if (error) {
@@ -91,7 +91,7 @@ async function readQuoteCosts(quoteId: string): Promise<QuoteCosts | null> {
     throw error
   }
   if (data === null) return null
-  return { custom: data.custom as (number | null)[], updatedAt: data.updated_at as string }
+  return { custom: data.custom as (number | null)[], items: data.items as QuoteCosts['items'], updatedAt: data.updated_at as string }
 }
 
 async function commit(args: Parameters<SignDeps['commit']>[0]): Promise<string> {

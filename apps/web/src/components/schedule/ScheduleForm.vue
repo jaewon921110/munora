@@ -54,6 +54,8 @@ const overlaps = ref<string[]>([])
 const maxDate = new Date(Date.now() + 1825 * 86_400_000).toISOString().slice(0, 10)
 
 const canAssign = computed(() => props.schedule?.canAssign ?? session.membership?.can.crew === true)
+// 담당자가 배정된 일정의 종류·날짜는 배정 권한자만 바꾼다(서버도 막는다)
+const locked = computed(() => !canAssign.value && (props.schedule?.crew.length ?? 0) > 0)
 
 // 연 때의 값과 버전으로만 저장한다. 그사이 다른 사람이 고쳤으면 충돌로 남고, 입력한 값은 지우지 않는다(상담 편집과 같은 방식).
 const s = props.schedule
@@ -147,7 +149,8 @@ async function save(): Promise<void> {
           :id="`${id}-kind`"
           ref="first"
           v-model="kind"
-          :disabled="saving"
+          :disabled="saving || locked"
+          :aria-describedby="locked ? `${id}-locked` : undefined"
         >
           <option value="measure">
             {{ UI.schedule.kinds.measure }}
@@ -166,7 +169,8 @@ async function save(): Promise<void> {
           min="2020-01-01"
           :max="maxDate"
           required
-          :disabled="saving"
+          :disabled="saving || locked"
+          :aria-describedby="locked ? `${id}-locked` : undefined"
         >
       </div>
       <div class="field">
@@ -186,6 +190,13 @@ async function save(): Promise<void> {
         </p>
       </div>
     </div>
+    <p
+      v-if="locked"
+      :id="`${id}-locked`"
+      class="field-hint"
+    >
+      {{ UI.schedule.lockedHint }}
+    </p>
     <div class="field">
       <label :for="`${id}-memo`">{{ UI.schedule.fields.memo }}</label>
       <textarea
@@ -208,7 +219,7 @@ async function save(): Promise<void> {
       class="crew"
       :disabled="saving"
     >
-      <legend>{{ UI.schedule.fields.crew }}</legend>
+      <legend>{{ kind === 'install' ? UI.schedule.installer : UI.schedule.fields.crew }}</legend>
       <label
         v-for="m in members"
         :key="m.userId"

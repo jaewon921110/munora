@@ -414,7 +414,7 @@ watch(
     >
       <div class="doc-col">
         <p class="sum">
-          <span class="label">{{ UI.quote.total.totalWithVat }}</span>
+          <span class="label">{{ preview && preview.vat === 0 ? UI.quote.total.totalNoVat : UI.quote.total.totalWithVat }}</span>
           <span class="amount">{{ totalText }}</span>
         </p>
         <div class="doc-stage">

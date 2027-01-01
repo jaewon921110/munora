@@ -8,7 +8,7 @@ import CondEditor from './CondEditor.vue'
 import RuleCell from './RuleCell.vue'
 
 // 할인 표 또는 자동 추가 항목 표 하나. 종류(kind)에 따라 열과 문구가 정해진다. 모든 폭에서 table 하나다.
-// 640px 미만에서는 이름과 금액 칸만 보이고, 나머지 칸은 펼침 줄에, 조건 편집기도 펼침 줄에 둔다.
+// 1024px 미만에서는 이름과 금액 칸만 보이고, 나머지 칸은 펼침 줄에, 조건 편집기도 펼침 줄에 둔다.
 const props = defineProps<{
   kind: 'promo_rules' | 'auto_items'
   rows: (PromoRow | AutoItemRow)[]
@@ -43,7 +43,7 @@ const HEAD: Record<Col, string> = {
   delete: UI.pricing.colDelete,
 }
 
-const narrow = useMedia('(max-width: 639px)')
+const narrow = useMedia('(max-width: 1023px)')
 
 const visibleCols = computed<Col[]>(() => (narrow.value ? [MONEY] : COLS))
 const colCount = computed(() => (narrow.value ? 2 : COLS.length + 1))

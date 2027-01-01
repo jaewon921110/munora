@@ -14,6 +14,7 @@
     "@capacitor/app": "^9.0.3",
     "@capacitor/core": "^9.2.1",
     "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/push-notifications": "^9.0.3",
     "@capacitor/share": "^9.0.3",
     "@fontsource/jua": "^6.0.0",
     "@munora/pricing": "workspace:*",

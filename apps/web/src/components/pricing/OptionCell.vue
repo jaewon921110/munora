@@ -3,9 +3,11 @@ import { computed, nextTick, ref } from 'vue'
 import { ask } from '../../lib/ask'
 import { DESIGN_CODES } from '../../lib/doorDesign'
 import { DEFAULT_LOOK, parseEffect, type Effect } from '../../lib/doorLook'
+import { removeOptionImage } from '../../lib/optionImages'
 import { lookPatch } from '../../lib/pricing'
 import { UI } from '../../messages'
 import { usePricing, type GroupRow, type OptionRow } from '../../stores/pricing'
+import { useSession } from '../../stores/session'
 import MoneyInput from './MoneyInput.vue'
 
 // 옵션 한 줄의 나머지 칸 하나(원가·그림 효과·숨김·순서·상태·삭제). 넓은 화면은 td, 좁은 화면은 펼침 줄의 칸에 담는다.
@@ -18,6 +20,7 @@ const props = defineProps<{
 }>()
 
 const store = usePricing()
+const session = useSession()
 const id = computed(() => props.option.id)
 const siblings = computed(() => store.options.filter((o) => o.group_id === props.group.id))
 const at = computed(() => siblings.value.findIndex((o) => o.id === props.option.id))
@@ -135,6 +138,9 @@ async function remove(): Promise<void> {
     document.getElementById(`option-delete-${id.value}`)?.focus()
     return
   }
+  // 옵션이 지워졌으면 그림도 지운다. 실패해도 그림 파일만 남는다
+  const tenantId = session.membership?.tenantId
+  if (tenantId) removeOptionImage(tenantId, props.option.id).catch(() => {})
   const after = store.options.filter((o) => o.group_id === props.group.id)
   const next = after[i] ?? after[i - 1]
   if (next !== undefined) document.getElementById(`option-name-${next.id}`)?.focus()

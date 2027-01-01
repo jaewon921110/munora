@@ -360,7 +360,8 @@ async function createConsult(): Promise<void> {
           :members="consults.members"
           :me-id="meId"
           :readonly="creating"
-          :can-reassign="true"
+          :can-reassign="false"
+          is-new
         />
         <p
           v-if="createError"

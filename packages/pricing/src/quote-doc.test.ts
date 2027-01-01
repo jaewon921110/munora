@@ -57,6 +57,16 @@ describe('renderQuoteDoc', () => {
     expect(() => renderQuoteDoc(data({ images: [] }))).toThrow(PricingError)
   })
 
+  it('현금 결제는 부가세 없이 합계만 보인다', () => {
+    const d = data()
+    const result = priceQuote(qdoc(), { ...d.input, pay: 'cash' })
+    expect([result.vat, result.total]).toEqual([0, result.supply])
+    const html = renderQuoteDoc({ ...d, result })
+    expect(html).toContain('1,333,800원')
+    expect(html).not.toContain('부가세')
+    expect(html).not.toContain('공급가')
+  })
+
   it('원가는 넣지 않는다', () => {
     const html = renderQuoteDoc(data())
     expect(html).not.toContain('978,000')

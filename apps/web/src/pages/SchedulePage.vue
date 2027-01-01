@@ -19,9 +19,9 @@ const VIEWS = ['list', 'calendar'] as const
 const store = useSchedules()
 const consults = useConsults()
 const session = useSession()
-const wide = useMedia('(min-width: 768px)')
-// 고르기 전에는 휴대폰은 목록, 넓은 화면은 캘린더
-const view = computed(() => store.view ?? (wide.value ? 'calendar' : 'list'))
+// 고르기 전에는 휴대폰은 목록, 넓은 화면은 캘린더. 연 뒤에 화면을 돌려도 바꾸지 않는다(수정 중인 폼이 사라진다).
+const initial = useMedia('(min-width: 768px)').value ? 'calendar' : 'list'
+const view = computed(() => store.view ?? initial)
 
 const now = computed(() => today(clock.value))
 const month = ref({ year: Number(now.value.slice(0, 4)), month: Number(now.value.slice(5, 7)) })

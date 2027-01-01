@@ -98,7 +98,7 @@ export const useSettlement = defineStore('settlement', () => {
   }
 
   const close = (note: string) =>
-    write('settlement_close', (s) => ({ p_month: s.month, p_note: note, p_seen: seenOf(s.data) }), true)
+    write('settlement_close', (s) => ({ p_month: s.month, p_note: note, p_seen: seenOf(s.data, s.version) }), true)
   const reopen = () => write('settlement_reopen', (s) => ({ p_month: s.month }), false)
 
   return { data, today, closedMonths, loading, saving, error, loadError, load, close, reopen }

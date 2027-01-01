@@ -85,7 +85,8 @@ select is((select memo from public.consults where id = current_setting('t.y')::u
 -- 5. 담당자는 같은 업체 구성원만
 select tests.as_user(current_setting('t.owner')::uuid);
 select throws_ok(
-  format($$insert into public.consults (customer_name, assignee_id) values ('x', %L)$$, current_setting('t.other_owner')),
+  -- 만들 때는 본인만 담당이라(0050) 바꾸는 쪽으로 확인한다
+  format($$update public.consults set assignee_id = %L$$, current_setting('t.other_owner')),
   '23503', null, '다른 업체 사람은 담당자가 될 수 없다');
 
 -- 6. 소프트 삭제된 상담은 안 보인다 (삭제 RPC는 0018 몫, 여기서는 표 상태만 본다)

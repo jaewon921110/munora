@@ -12,6 +12,8 @@ const props = defineProps<{
   readonly: boolean
   // 담당을 바꿀 수 있는지(false면 담당 칸을 잠근다)
   canReassign: boolean
+  // 새 상담은 만든 사람으로 고정될 뿐이라 안내하지 않는다
+  isNew?: boolean
   // 이미 저장돼 있던 번호. 그대로면 모양이 달라도 오류로 보지 않는다
   savedPhone?: string
 }>()
@@ -141,7 +143,7 @@ function memberLabel(m: Member): string {
         id="consult-assignee-hint"
         class="field-hint"
       >
-        {{ canReassign ? '' : UI.consult.reassignLocked }}
+        {{ canReassign || isNew ? '' : UI.consult.reassignLocked }}
       </p>
     </div>
   </div>

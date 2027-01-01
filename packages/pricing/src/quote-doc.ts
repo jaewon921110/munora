@@ -155,9 +155,10 @@ export function renderQuoteDoc(data: QuoteDocData): string {
   const discountRow = result.discount > 0
     ? `<tr><td>할인 (${result.discountRate}%)</td><td></td><td class="num">${won(-result.discount)}</td></tr>`
     : ''
-  const headline = data.vatDisplay === 'inclusive'
-    ? `${won(result.total)} (부가세 포함)`
-    : `${won(result.supply)} + 부가세`
+  // 부가세가 없는 견적(현금 결제)은 부가세에 대한 말을 하지 않는다
+  const vat = result.vat > 0
+  const headline = !vat ? won(result.total)
+    : data.vatDisplay === 'inclusive' ? `${won(result.total)} (부가세 포함)` : `${won(result.supply)} + 부가세`
 
   const signature = data.signature ? signatureSection(data.signature) : ''
 
@@ -190,8 +191,8 @@ export function renderQuoteDoc(data: QuoteDocData): string {
     extraRows ? `<section class="extra"><h2>추가 항목</h2><table><tbody>${extraRows}</tbody></table></section>` : '',
     '<table class="totals"><tbody>',
     discountRow,
-    `<tr><td>공급가</td><td></td><td class="num">${won(result.supply)}</td></tr>`,
-    `<tr><td>부가세</td><td></td><td class="num">${won(result.vat)}</td></tr>`,
+    vat ? `<tr><td>공급가</td><td></td><td class="num">${won(result.supply)}</td></tr>` : '',
+    vat ? `<tr><td>부가세</td><td></td><td class="num">${won(result.vat)}</td></tr>` : '',
     `<tr class="sum"><td>합계</td><td></td><td class="num">${won(result.total)}</td></tr>`,
     '</tbody></table>',
     supplier.footer ? `<div class="foot">${esc(supplier.footer)}</div>` : '',

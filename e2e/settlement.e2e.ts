@@ -42,7 +42,7 @@ test('사장은 지난달을 마감하면 그 달을 못 바꾸고, 취소하면
     p_id: crypto.randomUUID(), p_vendor: vendorId, p_date: day, p_kind: 'purchase', p_amount: 1_000_000, p_memo: '',
   })
   const scheduleId = await owner.rpc('schedule_save', {
-    p_id: null, p_version: null, p_consult: consultId, p_kind: 'install', p_on: day, p_at: null, p_memo: '', p_crew: [],
+    p_id: null, p_version: null, p_consult: consultId, p_kind: 'install', p_on: day, p_at: null, p_memo: '', p_crew: [owner.userId],
   })
   await owner.rpc('schedule_done', { p_id: scheduleId, p_version: 1 })
 

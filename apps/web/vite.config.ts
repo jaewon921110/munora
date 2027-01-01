@@ -1,5 +1,5 @@
 import vue from '@vitejs/plugin-vue'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 
 function deployedCsp(): string {
@@ -51,6 +51,8 @@ export default defineConfig(({ mode }) => {
     }
   }
   return {
+    // 일정 알림은 Firebase 설정 파일이 있는 안드로이드 빌드에서만 켠다
+    define: { 'import.meta.env.VITE_PUSH': JSON.stringify(android && existsSync(new URL('./android/app/google-services.json', import.meta.url)) ? '1' : '') },
     // 루트 .env.local만 읽는다. VITE_ 접두사가 없는 값은 번들에 들어가지 않는다.
     envDir: '../..',
     preview: { headers: { 'Content-Security-Policy': previewCsp } },

@@ -6,6 +6,7 @@ import { offline } from '../../lib/connection'
 import { confirmCall, mapHref } from '../../lib/contact'
 import { isApp } from '../../lib/platform'
 import { dayHeading, type Schedule } from '../../lib/schedule'
+import { unsavedFees } from '../../lib/workItems'
 import { UI } from '../../messages'
 import type { Member } from '../../stores/consults'
 import { useSchedules } from '../../stores/schedules'
@@ -45,6 +46,8 @@ const canOpenConsult = computed(
   () => props.schedule.canEdit || !(session.membership?.role === 'staff' && session.membership.can.view_all !== true),
 )
 const dial = computed(() => props.schedule.customerPhone.replace(/[^\d+]/g, ''))
+// 시공 일정은 시공자가 있어야 완료한다(서버도 막는다)
+const needsCrew = computed(() => props.schedule.kind === 'install' && props.schedule.crew.length === 0)
 const crewNames = computed(() => props.schedule.crew.map((c) => c.name || UI.schedule.unnamed).join(', '))
 
 async function act(question: string, run: () => Promise<boolean>, message: string): Promise<void> {
@@ -67,7 +70,7 @@ const finish = () =>
     () => store.done(props.schedule),
     UI.schedule.finished,
   )
-const undo = () => act(UI.schedule.confirmUndo, () => store.undone(props.schedule), UI.schedule.undone)
+const undo = () => act(unsavedFees.value ? UI.schedule.confirmUndoUnsaved : UI.schedule.confirmUndo, () => store.undone(props.schedule), UI.schedule.undone)
 
 const editButton = ref<HTMLButtonElement | null>(null)
 // 폼을 닫으면 연 단추로 포커스를 돌려준다
@@ -130,7 +133,7 @@ function saved(): void {
       </div>
     </template>
     <p class="sub">
-      {{ crewNames ? `${UI.schedule.assignee} ${crewNames}` : UI.schedule.noCrew }}
+      {{ crewNames ? `${schedule.kind === 'install' ? UI.schedule.installer : UI.schedule.assignee} ${crewNames}` : UI.schedule.noCrew }}
     </p>
     <p
       v-if="schedule.memo"
@@ -176,11 +179,17 @@ function saved(): void {
         v-if="schedule.canDone"
         type="button"
         class="primary"
-        :disabled="working || offline"
+        :disabled="working || offline || needsCrew"
         @click="finish"
       >
         {{ UI.schedule.finish[schedule.kind] }}
       </button>
+      <p
+        v-if="schedule.canDone && needsCrew"
+        class="field-hint"
+      >
+        {{ UI.schedule.needsCrew }}
+      </p>
       <button
         v-if="schedule.canEdit"
         ref="editButton"
@@ -192,7 +201,7 @@ function saved(): void {
         {{ UI.schedule.edit }}
       </button>
       <button
-        v-if="schedule.canEdit"
+        v-if="schedule.canEdit && (schedule.canAssign || schedule.crew.length === 0)"
         type="button"
         class="secondary"
         :disabled="working || offline"

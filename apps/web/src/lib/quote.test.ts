@@ -2,7 +2,7 @@ import { parsePriceList, priceQuote, type DoorInput, type PriceList, type QuoteI
 import { describe, expect, it } from 'vitest'
 import {
   changedDoors, doorChoices, dropCustomAt, emptyInput, firstProblem, fitDoor, newDoor, parseCostDraft, parseCount, parseQtyDraft,
-  parseRange, parseSizeDraft, quoteView, removeDoor, restoreDoor, shiftDrafts, signBlocker, stripCost, toInput,
+  parseRange, parseSizeDraft, quoteView, removeDoor, restoreDoor, shiftDrafts, signBlocker, followDoors, stripCost, toInput,
 } from './quote'
 import { UI } from '../messages'
 
@@ -154,6 +154,25 @@ describe('stripCost', () => {
     const input: QuoteInput = { ...base, custom: [{ name: '보강', qty: 1, price: 1000, cost: 500 }] }
     expect(JSON.stringify(stripCost(input))).not.toContain('"cost"')
     expect(input.custom[0].cost).toBe(500)
+  })
+
+  it('작업 항목 표시는 원가를 지우거나 DB 값을 되살려도 남는다', () => {
+    const custom = [{ name: '철거비', qty: 2, price: 50_000, item: 'w1', perDoor: true }]
+    expect(stripCost({ ...base, custom }).custom).toEqual(custom)
+    expect(toInput({ ...base, custom }).custom).toEqual(custom)
+  })
+})
+
+describe('followDoors', () => {
+  it('문당 줄의 수량은 문 수를 따라가고, 다른 줄은 둔다', () => {
+    const doors = [makeDoor('p1'), makeDoor('p1'), makeDoor('p1')]
+    const input: QuoteInput = { ...base, doors, custom: [
+      { name: '철거비', qty: 2, price: 1, perDoor: true },
+      { name: '어긋난 줄', qty: 5, price: 1, perDoor: true },
+      { name: '현장당', qty: 2, price: 1 },
+    ] }
+    followDoors(input)
+    expect(input.custom.map((c) => c.qty)).toEqual([3, 3, 2])
   })
 })
 

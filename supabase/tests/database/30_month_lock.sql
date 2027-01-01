@@ -49,7 +49,7 @@ end;
 $$;
 create function pg_temp.install(p_consult text, p_on date) returns uuid
 language sql
-as $$ select public.schedule_save(null, null, current_setting(p_consult)::uuid, 'install', p_on, null, '', null) $$;
+as $$ select public.schedule_save(null, null, current_setting(p_consult)::uuid, 'install', p_on, null, '', array[current_setting('t.owner')::uuid]) $$;
 create function pg_temp.cv(p_consult text) returns integer
 language sql
 as $$ select version from public.consults where id = current_setting(p_consult)::uuid $$;

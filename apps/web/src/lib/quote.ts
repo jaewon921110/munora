@@ -9,6 +9,8 @@ export const SIZE_RANGE = { min: 300, max: 3000 } as const
 
 // 계약 항목 원가(직접 입력 줄과 같은 길이). null이면 원가를 넣지 않고 추정한다.
 export type Costs = (number | null)[]
+// 청구 줄의 원가(작업 항목 id → 원가, 0050)
+export type ItemCosts = Record<string, number | null>
 
 const QTY_KEYS: QtyBasis[] = ['leaves', 'handle_leaves', 'panes']
 
@@ -78,9 +80,10 @@ export function toInput(raw: unknown): QuoteInput {
     areaId: typeof o.areaId === 'string' ? o.areaId : null,
     custom: arr(o.custom).map((c) => {
       const x = obj(c)
-      return { name: str(x.name), qty: num(x.qty), price: num(x.price) }
+      return { name: str(x.name), qty: num(x.qty), price: num(x.price), ...(typeof x.item === 'string' ? { item: x.item } : {}), ...(x.perDoor === true ? { perDoor: true } : {}) }
     }),
     discountPct: num(o.discountPct),
+    ...(o.pay === 'cash' || o.pay === 'card' ? { pay: o.pay } : {}),
   }
 }
 
@@ -88,10 +91,16 @@ export function newDoor(productId: string, n: number): DoorInput {
   return { label: `문 ${n}`, productId, options: {}, context: { widthMm: 0, heightMm: 0, qty: {}, flags: [] } }
 }
 
+// 문당 청구 줄의 수량은 문 수다(서명 때 서버도 확인한다)
+export function followDoors(input: QuoteInput): void {
+  for (const line of input.custom) if (line.perDoor) line.qty = Math.max(1, input.doors.length)
+}
+
 // 복사본을 만들고 직접 입력 항목의 cost를 뺀다. 원본은 바꾸지 않는다.
 export function stripCost(input: QuoteInput): QuoteInput {
   const copy = JSON.parse(JSON.stringify(input)) as QuoteInput
-  return { ...copy, custom: copy.custom.map(({ name, qty, price }) => ({ name, qty, price })) }
+  for (const line of copy.custom) delete line.cost
+  return copy
 }
 
 // 문의 상품을 바꾼다. 연결 안 된 그룹·비활성 옵션·없는 옵션을 빼고, 단일 그룹은 하나만 남긴다. 치수·label은 그대로.

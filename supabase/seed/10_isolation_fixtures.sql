@@ -178,3 +178,10 @@ insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
   $p$select tests.make_done_consult(%1$L)$p$,
   $i$insert into public.consult_services (tenant_id, consult_id, served_on, content, created_by) values (%1$L, %2$L, date '2026-01-02', 'iso', gen_random_uuid())$i$
 );
+
+-- work_items(0050): 이름은 업체 안에서 유일하므로 매번 새로 만든다
+insert into tests.fixtures (table_name, prepare_sql, insert_sql) values (
+  'work_items',
+  null,
+  $i$insert into public.work_items (tenant_id, name, amount, unit, work) values (%1$L, 'iso-' || left(md5(gen_random_uuid()::text), 8), 0, 'site', 'install')$i$
+);

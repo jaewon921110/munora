@@ -230,6 +230,9 @@ importers:
       '@capacitor/filesystem':
         specifier: ^9.0.0
         version: 9.0.0(@capacitor/core@9.2.1)
+      '@capacitor/push-notifications':
+        specifier: ^9.0.3
+        version: 9.0.3(@capacitor/core@9.2.1)
       '@capacitor/share':
         specifier: ^9.0.3
         version: 9.0.3(@capacitor/core@9.2.1)
@@ -347,6 +350,11 @@ packages:
 
   '@capacitor/filesystem@9.0.0':
     resolution: {integrity: sha512-+vyUuzuWFpBAhzOUF1AbfX4BqnUhRZBRrIDyYsBMjwoW9Y9PgJ/4RXDVQTm8pADasdvpGV6qF9jMJgSV+/GXCg==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
+
+  '@capacitor/push-notifications@9.0.3':
+    resolution: {integrity: sha512-ekG9QkIi4nigyMdmUGbmJWe4s7ANuupI2+RLnDd8qT5bM5mteB/Y31kAb9+Nj51BlU5mBbAn4hIVrcNTQ5vgXw==}
     peerDependencies:
       '@capacitor/core': '>=9.0.0'
 
@@ -2228,6 +2236,10 @@ snapshots:
     dependencies:
       '@capacitor/core': 9.2.1
       '@capacitor/synapse': 1.0.4
+
+  '@capacitor/push-notifications@9.0.3(@capacitor/core@9.2.1)':
+    dependencies:
+      '@capacitor/core': 9.2.1
 
   '@capacitor/share@9.0.3(@capacitor/core@9.2.1)':
     dependencies:

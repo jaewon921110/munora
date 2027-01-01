@@ -3,6 +3,7 @@ import { createRouter, type RouterHistory, type RouteRecordRaw } from 'vue-route
 import { takeAuthRedirectMessage } from './lib/authRedirect'
 import { useSession } from './stores/session'
 import { UI } from './messages'
+import { isManager } from './lib/consultAbility'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -124,6 +125,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: UI.titles.company, requiresAuth: true },
   },
   {
+    path: '/settings/work-items',
+    name: 'work-items',
+    component: () => import('./pages/WorkItemsPage.vue'),
+    meta: { title: UI.titles.workItems, requiresAuth: true },
+  },
+  {
     path: '/profile',
     name: 'profile',
     component: () => import('./pages/ProfilePage.vue'),
@@ -133,7 +140,7 @@ const routes: RouteRecordRaw[] = [
 ]
 
 // 로그인·멤버십이 있어도 표시 이름이 비어 있으면 이 화면들은 /profile로 먼저 보낸다
-const NAME_GATED: readonly string[] = ['home', 'members', 'pricing', 'consults', 'consult', 'quote', 'quote-sign', 'quote-signed', 'company', 'vendors', 'vendor', 'settlement', 'schedule', 'more']
+const NAME_GATED: readonly string[] = ['home', 'members', 'pricing', 'consults', 'consult', 'quote', 'quote-sign', 'quote-signed', 'company', 'work-items', 'vendors', 'vendor', 'settlement', 'schedule', 'more']
 
 // Chrome·Firefox·Safari의 동적 import 실패 문구와 Vite의 CSS 선로딩 실패 문구
 const CHUNK_ERROR = /dynamically imported module|Importing a module script failed|Unable to preload CSS/i
@@ -173,6 +180,7 @@ export function createAppRouter(history: RouterHistory) {
       return session.membership?.can.finance === true ? true : '/'
     }
     if (to.name === 'company') return session.membership?.can.settings === true ? true : '/'
+    if (to.name === 'work-items') return isManager(session.membership?.role) ? true : '/'
     return true
   })
 

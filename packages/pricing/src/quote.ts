@@ -54,7 +54,7 @@ export function priceQuote(doc: PriceList, input: QuoteInput): QuoteResult {
   const extras: LineItem[] = [...(area ? [area] : []), ...customLines(quote.custom, estimatePct)]
 
   const base = doors.reduce((s, d) => s + d.net, 0) + sumAmount(extras)
-  const { rate: discountRate, discount, supply, vat, total } = settle(base, quote.discountPct, priced.settings)
+  const { rate: discountRate, discount, supply, vat, total } = settle(base, quote.discountPct, priced.settings, quote.pay)
   const cost = doors.reduce((s, d) => s + sumCost(d.items), 0) + sumCost(extras)
 
   const lines = [...doors.flatMap((d) => d.items), ...extras]

@@ -21,6 +21,10 @@ export interface CustomItem {
   qty: number
   price: number
   cost?: number
+  // 작업 항목(0050)에서 넣은 청구 줄. 시공 완료 때 이 표시로 작업비를 잡는다
+  item?: string
+  // 문당 항목: 수량이 문 수를 따라간다
+  perDoor?: boolean
 }
 
 export interface QuoteInput {
@@ -28,6 +32,8 @@ export interface QuoteInput {
   areaId: string | null
   custom: CustomItem[]
   discountPct: number
+  // 결제 수단. 현금이면 부가세를 더하지 않는다. 고르지 않았으면 카드와 같다
+  pay?: 'cash' | 'card'
 }
 
 export const QUOTE_LIMITS = {
@@ -66,6 +72,8 @@ const custom = z.strictObject({
   qty: z.int().min(1),
   price: won,
   cost: won.optional(),
+  item: id.optional(),
+  perDoor: z.boolean().optional(),
 })
 
 const quoteInput = z.strictObject({
@@ -73,6 +81,7 @@ const quoteInput = z.strictObject({
   areaId: id.nullable(),
   custom: z.array(custom).max(QUOTE_LIMITS.maxCustom),
   discountPct: z.int().min(0).max(100),
+  pay: z.enum(['cash', 'card']).optional(),
 })
 
 // 견적안 입력 모양을 검사한다. 첫 문제를 PricingError('invalid_input')로 던진다.

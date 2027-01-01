@@ -187,7 +187,7 @@ html {
 
 .catalog {
   box-sizing: border-box;
-  max-width: 1040px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 0 16px 48px;
 }

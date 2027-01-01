@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { DoorInput, PriceList } from '@munora/pricing'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { offline } from '../../lib/connection'
 import { AUTO_HOLD_MS, choose, drives, leaves, press, slides, stageSize, type Side } from '../../lib/door3d'
 import { doorCatalog as live, readDoorCatalog as read } from '../../lib/doorCatalog'
@@ -77,8 +77,11 @@ const sideName = (s: Side) => (s === 'left' ? UI.quote.preview.left : UI.quote.p
 const yaw = ref(-18)
 const turn = (by: number) => (yaw.value = Math.max(-50, Math.min(50, yaw.value + by)))
 let lastX: number | null = null
+// 끌지 않고 누른 자리. 스위치를 눌렀는지 볼 때 쓴다
+let tap: { x: number; y: number } | null = null
 function down(e: PointerEvent): void {
   lastX = e.clientX
+  tap = { x: e.clientX, y: e.clientY }
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
 }
 function move(e: PointerEvent): void {
@@ -86,7 +89,27 @@ function move(e: PointerEvent): void {
   turn((e.clientX - lastX) * 0.4)
   lastX = e.clientX
 }
-const up = () => (lastX = null)
+function up(e: PointerEvent): void {
+  lastX = null
+  const start = tap
+  tap = null
+  const spot = canvas.value?.dataset.switch
+  if (e.type !== 'pointerup' || !start || !spot || !canvas.value || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) return
+  const [x, y] = spot.split(',').map(Number)
+  const box = canvas.value.getBoundingClientRect()
+  // 그림 속 스위치는 작아서 둘레 24px까지 누른 것으로 본다
+  if (Math.hypot(e.clientX - box.left - x, e.clientY - box.top - y) <= 24) toggle()
+}
+
+// 크게 보기. 문 그림과 단추를 창 안으로 옮긴다(canvas를 다시 만들지 않아 보던 모습이 이어진다)
+const big = ref(false)
+const dialog = ref<HTMLDialogElement | null>(null)
+const bigBody = ref<HTMLDivElement | null>(null)
+async function enlarge(): Promise<void> {
+  big.value = true
+  await nextTick()
+  dialog.value?.showModal()
+}
 
 // 그리는 코드(three.js)는 미리보기가 처음 보일 때 받는다. WebGL을 못 쓰면 안내만 보인다
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -155,95 +178,145 @@ onBeforeUnmount(stop)
       {{ UI.quote.preview.noShape }}
     </p>
     <template v-else>
-      <div
-        class="door-stage"
-        :tabindex="failed ? undefined : 0"
-        role="group"
-        :aria-label="failed ? UI.quote.preview.noWebgl : UI.quote.preview.aria(UI.pricing.templateNames[look.template], sideName(side), open || (small && look.template === 'swing_unequal'))"
-        :data-leaf-x="list.map((l) => Math.round(l.x)).join(',')"
-        :data-leaf-rot="list.map((l) => l.rotate).join(',')"
-        @pointerdown="down"
-        @pointermove="move"
-        @pointerup="up"
-        @pointercancel="up"
-        @keydown.left.prevent="turn(-10)"
-        @keydown.right.prevent="turn(10)"
+      <Teleport
+        :to="bigBody"
+        :disabled="!big"
       >
-        <p
-          v-if="failed"
-          class="hint"
-        >
-          {{ UI.quote.preview.noWebgl }}
-        </p>
-        <canvas
-          v-else
-          ref="canvas"
-          aria-hidden="true"
-        />
-      </div>
-      <div class="row">
-        <template v-if="swinging && door.swing === 'both'">
+        <div class="viewer">
+          <div
+            class="door-stage"
+            :tabindex="failed ? undefined : 0"
+            role="group"
+            :aria-label="failed ? UI.quote.preview.noWebgl : UI.quote.preview.aria(UI.pricing.templateNames[look.template], sideName(side), open || (small && look.template === 'swing_unequal'))"
+            :data-leaf-x="list.map((l) => Math.round(l.x)).join(',')"
+            :data-leaf-rot="list.map((l) => l.rotate).join(',')"
+            @pointerdown="down"
+            @pointermove="move"
+            @pointerup="up"
+            @pointercancel="up"
+            @keydown.left.prevent="turn(-10)"
+            @keydown.right.prevent="turn(10)"
+          >
+            <p
+              v-if="failed"
+              class="hint"
+            >
+              {{ UI.quote.preview.noWebgl }}
+            </p>
+            <template v-else>
+              <canvas
+                ref="canvas"
+                aria-hidden="true"
+              />
+              <button
+                v-if="!big"
+                type="button"
+                class="enlarge"
+                @pointerdown.stop
+                @click="enlarge"
+              >
+                {{ UI.quote.preview.enlarge }}
+              </button>
+            </template>
+          </div>
+
+          <div class="controls">
+            <div class="acts">
+              <template v-if="swinging && door.swing === 'both'">
+                <button
+                  v-for="way in ['hall', 'house'] as const"
+                  :key="way"
+                  type="button"
+                  class="act"
+                  @click="openToward(way)"
+                >
+                  {{ open && picked === way ? UI.quote.preview.close : UI.quote.preview.openToward[way] }}
+                </button>
+              </template>
+              <button
+                v-else
+                type="button"
+                class="act"
+                @click="toggle"
+              >
+                {{ open && !auto ? UI.quote.preview.close : UI.quote.preview.open }}
+              </button>
+              <button
+                v-if="look.template === 'swing_unequal'"
+                type="button"
+                class="act"
+                @click="toggleSmall"
+              >
+                {{ small ? UI.quote.preview.closeSmall : UI.quote.preview.openSmall }}
+              </button>
+            </div>
+            <div
+              class="seg"
+              role="group"
+              :aria-label="UI.quote.preview.sideLabel"
+            >
+              <span aria-hidden="true">{{ UI.quote.preview.sideLabel }}</span>
+              <button
+                v-for="s in ['left', 'right'] as const"
+                :key="s"
+                type="button"
+                :aria-pressed="door.openSide === s ? 'true' : 'false'"
+                :disabled="locked"
+                @click="emit('side', shown.at, s)"
+              >
+                {{ sideName(s) }}
+              </button>
+            </div>
+            <!-- 문 모양이 고정되지 않은 견적은 나중에 미닫이로 바뀔 수 있어 방식을 저장하지 않는다 -->
+            <div
+              v-if="swinging && priceList?.looks"
+              class="seg"
+              role="group"
+              :aria-label="UI.quote.preview.swingLabel"
+            >
+              <span aria-hidden="true">{{ UI.quote.preview.swingLabel }}</span>
+              <button
+                v-for="s in ['hall', 'house', 'both'] as const"
+                :key="s"
+                type="button"
+                :aria-pressed="door.swing === s ? 'true' : 'false'"
+                :disabled="locked"
+                @click="emit('swing', shown.at, s)"
+              >
+                {{ UI.quote.preview.swing[s] }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Teleport>
+      <dialog
+        ref="dialog"
+        class="big-view"
+        :aria-label="UI.quote.preview.title"
+        @close="big = false"
+      >
+        <div class="big-head">
+          <h2>{{ UI.quote.preview.title }}</h2>
           <button
-            v-for="way in ['hall', 'house'] as const"
-            :key="way"
             type="button"
             class="secondary inline"
-            @click="openToward(way)"
+            @click="dialog?.close()"
           >
-            {{ open && picked === way ? UI.quote.preview.close : UI.quote.preview.openToward[way] }}
+            {{ UI.quote.sheetClose }}
           </button>
-        </template>
-        <button
-          v-else
-          type="button"
-          class="secondary inline"
-          @click="toggle"
-        >
-          {{ open && !auto ? UI.quote.preview.close : UI.quote.preview.open }}
-        </button>
-        <button
-          v-if="look.template === 'swing_unequal'"
-          type="button"
-          class="secondary inline"
-          @click="toggleSmall"
-        >
-          {{ small ? UI.quote.preview.closeSmall : UI.quote.preview.openSmall }}
-        </button>
-        <button
-          v-for="s in ['left', 'right'] as const"
-          :key="s"
-          type="button"
-          class="secondary inline pick"
-          :aria-pressed="door.openSide === s ? 'true' : 'false'"
-          :disabled="locked"
-          @click="emit('side', shown.at, s)"
-        >
-          {{ sideName(s) }}
-        </button>
-      </div>
-      <!-- 문 모양이 고정되지 않은 견적은 나중에 미닫이로 바뀔 수 있어 방식을 저장하지 않는다 -->
-      <div
-        v-if="swinging && priceList?.looks"
-        class="row"
-        role="group"
-        :aria-label="UI.quote.preview.swingLabel"
-      >
-        <button
-          v-for="s in ['hall', 'house', 'both'] as const"
-          :key="s"
-          type="button"
-          class="secondary inline pick"
-          :aria-pressed="door.swing === s ? 'true' : 'false'"
-          :disabled="locked"
-          @click="emit('swing', shown.at, s)"
-        >
-          {{ UI.quote.preview.swing[s] }}
-        </button>
-      </div>
+        </div>
+        <div
+          ref="bigBody"
+          class="big-body"
+        />
+      </dialog>
       <p class="hint">
         {{ UI.quote.preview.note }}
         <template v-if="auto">
           {{ UI.quote.preview.autoNote(AUTO_HOLD_MS / 1000) }}
+        </template>
+        <template v-if="look.switch && !swinging">
+          {{ UI.quote.preview.switchNote }}
         </template>
       </p>
     </template>
@@ -271,7 +344,12 @@ onBeforeUnmount(stop)
   text-align: center;
 }
 
+.viewer {
+  display: contents;
+}
+
 .door-stage {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -299,12 +377,142 @@ canvas {
   width: 100%;
   height: 100%;
 }
+
+/* 태블릿은 문을 더 크게 */
+@media (min-width: 768px) and (min-height: 700px) {
+  .door-stage {
+    height: 340px;
+  }
+}
+
+.enlarge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: auto;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  color: var(--ink);
+  background: var(--card);
+  font-size: 13px;
+}
+
+.controls {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  max-width: 480px;
+  margin: 8px auto 0;
+}
+
+.acts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+}
+
+.controls button {
+  min-height: 44px;
+  margin: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--card);
+  font-size: 14px;
+  word-break: keep-all;
+}
+
+.controls .act {
+  border-color: var(--main);
+  color: #fff;
+  background: var(--main);
+  font-weight: 700;
+}
+
+.seg {
+  display: grid;
+  grid-template-columns: 5.5em;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-items: center;
+  gap: 6px;
+}
+
+.seg span {
+  color: var(--mut);
+  font-size: 13px;
+  word-break: keep-all;
+}
+
+.controls .seg button[aria-pressed='true'] {
+  border-color: var(--main);
+  color: #fff;
+  background: var(--main);
+}
+
+.controls button:disabled {
+  opacity: 0.5;
+}
+
+.big-view {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  border: 0;
+  color: var(--ink);
+  background: var(--card);
+}
+
+.big-view[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.big-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.big-head h2 {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.big-head button {
+  flex: none;
+  width: auto;
+}
+
+.big-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.big-body .door-stage {
+  position: relative;
+  top: 0;
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
 </style>
 
 <style>
 /* 초점을 옮길 때 붙어 있는 문 그림 밑에 가려지지 않게 한다(WCAG 2.4.11) */
 @media (min-height: 600px) {
-  .quote-page:has(> .door-stage) .quote-body :is(input, select, textarea, button) {
+  .quote-page:has(.door-stage) .quote-body :is(input, select, textarea, button) {
     scroll-margin-top: calc(var(--topbar-h, 0px) + 240px);
   }
 }

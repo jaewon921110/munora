@@ -33,7 +33,7 @@ function consult(over: Partial<Consult> = {}): Consult {
   }
 }
 
-const me = (can: Record<PermissionKey, boolean> = perms(), suspended = false) => ({ userId: ME, can, suspended })
+const me = (can: Record<PermissionKey, boolean> = perms(), suspended = false, role = 'counselor') => ({ userId: ME, role, can, suspended })
 
 describe('consultAbility', () => {
   it('남의 상담이고 edit_all이 없으면 모든 버튼이 꺼진다', () => {
@@ -45,7 +45,13 @@ describe('consultAbility', () => {
     const a = consultAbility(consult({ createdBy: OTHER }), me(perms('edit_all')))
     expect(a.write).toBe(true)
     expect(a.newQuote).toBe(true)
-    expect(a.reassign).toBe(true)
+    expect(a.reassign).toBe(false)
+  })
+
+  it('담당은 사장·관리자만 바꾼다. 자기가 만든 상담이어도 영업팀은 못 바꾼다', () => {
+    expect(consultAbility(consult(), me()).reassign).toBe(false)
+    expect(consultAbility(consult(), me(perms(), false, 'owner')).reassign).toBe(true)
+    expect(consultAbility(consult(), me(perms(), false, 'admin')).reassign).toBe(true)
   })
 
   it('담당자이지만 작성자가 아니고 edit_all이 없으면 쓸 수는 있어도 담당자는 바꿀 수 없다', () => {

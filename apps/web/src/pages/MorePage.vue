@@ -5,6 +5,7 @@ import { ROLE_LABELS, UI, errorText } from '../messages'
 import { useQuoteEditor } from '../stores/quoteEditor'
 import { useSession } from '../stores/session'
 import LegalLinks from '../components/LegalLinks.vue'
+import { isManager } from '../lib/consultAbility'
 
 const session = useSession()
 const editor = useQuoteEditor()
@@ -62,9 +63,9 @@ async function logout() {
           {{ UI.home.company }}
         </RouterLink>
       </li>
-      <li>
-        <RouterLink to="/profile">
-          {{ UI.home.profile }}
+      <li v-if="isManager(session.membership?.role)">
+        <RouterLink to="/settings/work-items">
+          {{ UI.home.workItems }}
         </RouterLink>
       </li>
       <li>

@@ -7,10 +7,10 @@ import { UI } from '../../messages'
 import { usePricing, type ProductRow } from '../../stores/pricing'
 import MoneyInput from './MoneyInput.vue'
 
-// 상품 탭: 한 표(모든 폭). 640px 미만에서는 이름·판매가·펼침 버튼만 보이고, 나머지 입력은 펼침 줄에 둔다.
+// 상품 탭: 한 표(모든 폭). 1024px 미만에서는 이름·판매가·펼침 버튼만 보이고, 나머지 입력은 펼침 줄에 둔다.
 const store = usePricing()
 
-const narrow = useMedia('(max-width: 639px)')
+const narrow = useMedia('(max-width: 1023px)')
 
 const colCount = computed(() => (narrow.value ? 2 : 10))
 

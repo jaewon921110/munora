@@ -6,7 +6,7 @@ import { ask, tell } from '../lib/ask'
 import { saveTextFile } from '../lib/platform'
 import { dotDate } from '../lib/format'
 import { formatWon } from '../lib/pricing'
-import { banner, monthName, monthOptions, monthTitle, personName, profit, toCsv } from '../lib/settlement'
+import { banner, monthName, monthOptions, monthTitle, personName, teamName, teams, profit, toCsv } from '../lib/settlement'
 import { DEFAULT_ERROR, UI } from '../messages'
 import { useSession } from '../stores/session'
 import { useSettlement } from '../stores/settlement'
@@ -30,6 +30,15 @@ const options = computed(() =>
 )
 const ended = computed(() => store.data !== null && store.data.month < store.data.today.slice(0, 7))
 const isOwner = computed(() => session.membership?.role === 'owner')
+// 팀별·개인별 실적 두 표(시공 완료 기준)
+const performance = computed(() => {
+  const people = data.value?.people
+  if (!people) return []
+  return [
+    { title: t.byTeam, first: t.team, rows: teams(people).map((x) => ({ ...x, label: teamName(x.role), team: '' })) },
+    { title: t.byPerson, first: t.name, rows: people.map((x) => ({ ...x, label: personName(x.name), team: x.name ? teamName(x.role) : '' })) },
+  ]
+})
 const note = ref('')
 const done = ref('')
 
@@ -178,7 +187,72 @@ async function download(): Promise<void> {
         </p>
       </section>
 
-      <section>
+      <section
+        v-for="table in performance"
+        :key="table.title"
+      >
+        <h2>{{ table.title }}</h2>
+        <p
+          v-if="table.rows.length === 0"
+          class="field-hint"
+        >
+          {{ t.empty }}
+        </p>
+        <div
+          v-else
+          class="scroll"
+          role="region"
+          tabindex="0"
+          :aria-label="table.title"
+        >
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">
+                  {{ table.first }}
+                </th>
+                <th
+                  v-for="head in [t.consultCount, t.revenue, t.installCount, t.fee]"
+                  :key="head"
+                  scope="col"
+                  class="num"
+                >
+                  {{ head }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(row, i) in table.rows"
+                :key="i"
+              >
+                <th scope="row">
+                  {{ row.label }}
+                  <span
+                    v-if="row.team"
+                    class="sub team"
+                  >{{ row.team }}</span>
+                </th>
+                <td class="num">
+                  {{ row.count }}
+                </td>
+                <td class="num">
+                  {{ won(row.total) }}
+                </td>
+                <td class="num">
+                  {{ row.jobs }}
+                </td>
+                <td class="num">
+                  {{ won(row.fee) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 0050 전에 마감한 달은 개인별 실적이 없어 예전 표를 보인다 -->
+      <section v-if="!data.people">
         <h2>{{ t.byAssignee }}</h2>
         <p
           v-if="data.byAssignee.length === 0"
@@ -233,7 +307,7 @@ async function download(): Promise<void> {
         </div>
       </section>
 
-      <section>
+      <section v-if="!data.people">
         <h2>{{ t.byCrew }}</h2>
         <p
           v-if="data.byCrew.length === 0"
@@ -395,6 +469,10 @@ async function download(): Promise<void> {
 </template>
 
 <style scoped>
+.team {
+  display: block;
+}
+
 h1 {
   margin: 0;
   font-size: 27px;

@@ -3,6 +3,7 @@ import { computed, onUnmounted, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import TabBar from './components/TabBar.vue'
 import { isNavigatorOffline, isNetworkError, offline, reportNetwork, within } from './lib/connection'
+import { startPush } from './lib/push'
 import { supabase } from './lib/supabase'
 import { UI } from './messages'
 import { useDrafts } from './stores/drafts'
@@ -19,6 +20,15 @@ watch(
   (user) => {
     if (user === null && route.meta.requiresAuth) void router.replace('/login')
   },
+)
+
+// 업체에 들어오면 이 기기를 일정 알림에 등록한다(앱에서만)
+watch(
+  () => session.membership?.tenantId,
+  (tenant) => {
+    if (tenant !== undefined) void startPush(() => void router.push('/schedule')).catch(() => {})
+  },
+  { immediate: true },
 )
 
 // 끊긴 채 켜서 로그인 화면에 있다가 연결이 돌아와 세션이 살아나면 첫 화면으로 간다
@@ -193,6 +203,10 @@ main h1:focus-visible {
   .quote-page {
     padding: 0 24px 48px;
   }
+}
+
+.quote-page > .card {
+  margin-inline: auto;
 }
 
 .card {
