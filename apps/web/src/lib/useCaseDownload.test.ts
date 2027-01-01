@@ -5,19 +5,13 @@ import { useSession, type SessionMembership } from '../stores/session'
 import { ERROR_MESSAGES, UI } from '../messages'
 import { downloadErrorText, useCaseDownload, type DownloadJob } from './useCaseDownload'
 
-const h = vi.hoisted(() => ({ row: null as unknown, read: [] as string[] }))
+const h = vi.hoisted(() => ({ calls: [] as unknown[][], result: { data: true as unknown, error: null as unknown } }))
 vi.mock('./supabase', () => ({
   supabase: {
-    from: (table: string) => ({
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => {
-            h.read.push(table)
-            return { data: table === 'memberships' ? h.row : null, error: null }
-          },
-        }),
-      }),
-    }),
+    rpc: async (...args: unknown[]) => {
+      h.calls.push(args)
+      return h.result
+    },
   },
 }))
 
@@ -67,20 +61,23 @@ describe('useCaseDownload', () => {
     expect(job.signal.aborted).toBe(true)
   })
 
-  it.each([
-    ['허용', { download: true }, 't1', true],
-    ['회수', {}, 't1', false],
-    ['다른 업체', { download: true }, 't2', false],
-  ])('서버의 지금 권한을 다시 읽는다: %s', async (_name, perms, tenant, expected) => {
-    h.row = { role: 'staff', tenant_id: tenant, perms, perm_sets: null, tenants: { name: '업체', status: 'active' } }
-    await expect(begin().job.allowed()).resolves.toBe(expected)
+  // 권한·업체·열람 범위의 판정은 pgTAP(40_cold_review)이 본다
+  it('권한과 열람 범위를 서버에 한 번에 묻는다. 나눠 물으면 그사이의 회수를 놓친다', async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `c${i}`)
+    h.calls.length = 0
+    h.result = { data: true, error: null }
+    await expect(begin().job.allowed(ids)).resolves.toBe(true)
+    expect(h.calls).toEqual([['case_download_allowed', { p_tenant: 't1', p_consults: ids }]])
   })
 
-  it('권한만 읽는다. 다른 조회를 끼우면 그사이의 회수를 놓친다', async () => {
-    h.row = { role: 'staff', tenant_id: 't1', perms: { download: true }, perm_sets: null, tenants: { name: '업체', status: 'active' } }
-    h.read.length = 0
-    await begin().job.allowed()
-    expect(h.read).toEqual(['memberships'])
+  it.each([false, null])('서버가 %s면 거절한다', async (data) => {
+    h.result = { data, error: null }
+    await expect(begin().job.allowed(['c1'])).resolves.toBe(false)
+  })
+
+  it('확인하지 못하면 실패로 알린다', async () => {
+    h.result = { data: null, error: new Error('offline') }
+    await expect(begin().job.allowed(['c1'])).rejects.toThrow('offline')
   })
 
   it('화면을 벗어나면 취소한다', () => {

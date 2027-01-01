@@ -13,9 +13,6 @@ const props = defineProps<{
 
 const fmt = (n: number) => `${n.toLocaleString('ko-KR')}${UI.pricing.unitWon}`
 const total = computed(() => props.view.total)
-const vatLabel = computed(() =>
-  props.doc.settings.vatDisplay === 'inclusive' ? UI.quote.total.totalInclusive : UI.quote.total.totalExclusive,
-)
 const areaFee = computed(() => total.value?.extras.find((e) => e.kind === 'area')?.amount ?? null)
 const customLines = computed(() => (total.value?.extras ?? []).filter((e) => e.kind === 'custom'))
 
@@ -24,7 +21,10 @@ function productName(productId: string): string {
 }
 function optionNames(door: QuoteInput['doors'][number]): string {
   const ids = Object.values(door.options).flat()
-  const names = props.doc.options.filter((o) => ids.includes(o.id)).map((o) => o.name)
+  const counted = new Set(props.doc.groups.filter((g) => g.unit === 'per_count').map((g) => g.id))
+  const names = props.doc.options
+    .filter((o) => ids.includes(o.id))
+    .map((o) => (counted.has(o.groupId) ? `${o.name} ×${door.counts?.[o.id] ?? 1}` : o.name))
   return names.length === 0 ? UI.quote.customer.optionsNone : names.join(', ')
 }
 </script>
@@ -84,7 +84,7 @@ function optionNames(door: QuoteInput['doors'][number]): string {
       <dt>{{ UI.quote.total.vat }}</dt>
       <dd>{{ fmt(total.vat) }}</dd>
       <dt class="grand">
-        {{ vatLabel }}
+        {{ UI.quote.total.totalWithVat }}
       </dt>
       <dd class="grand">
         {{ fmt(total.total) }}

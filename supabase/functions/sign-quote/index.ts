@@ -3,7 +3,6 @@ import { createClient } from '@supabase/supabase-js'
 import type { EffectiveInput } from '../../../packages/schema/src/index.ts'
 import type { Supplier } from '../../../packages/pricing/src/index.ts'
 import { signQuote, type ConsultRow, type Membership, type QuoteCosts, type QuoteRow, type SignDeps } from './sign.ts'
-import type { ApprovalView } from './approval.ts'
 
 // 웹 stores/session.ts와 같은 select. memberships_select는 같은 업체 구성원 전부를 돌려주므로 user_id 필터를 함께 쓴다.
 const MEMBERSHIP_SELECT = 'role, tenant_id, perms, tenants(name, status), perm_sets(perms)'
@@ -95,57 +94,6 @@ async function readQuoteCosts(quoteId: string): Promise<QuoteCosts | null> {
   return { custom: data.custom as (number | null)[], updatedAt: data.updated_at as string }
 }
 
-// 승인 링크 RPC(서버 키). 오류는 sign.ts의 dbErrorCode가 code와 message를 읽도록 그대로 던진다.
-async function approvalCreate(args: Parameters<SignDeps['approvalCreate']>[0]): Promise<{ token: string; expiresAt: string }> {
-  const { data, error } = await server.rpc('quote_approval_create', {
-    p_user: args.userId,
-    p_quote_id: args.quoteId,
-    p_quote_version: args.version,
-    p_snapshot: args.snapshot,
-    p_costs: args.costs,
-    p_costs_at: args.costsAt,
-    p_doc_html: args.docHtml,
-    p_supplier: args.supplier,
-  })
-  if (error) {
-    logCode('approvalCreate', error)
-    throw error
-  }
-  return data as { token: string; expiresAt: string }
-}
-
-async function approvalView(token: string): Promise<ApprovalView> {
-  const { data, error } = await server.rpc('quote_approval_view', { p_token: token })
-  if (error) {
-    logCode('approvalView', error)
-    throw error
-  }
-  return data as ApprovalView
-}
-
-async function approvalApprove(args: Parameters<SignDeps['approvalApprove']>[0]): Promise<void> {
-  const { error } = await server.rpc('quote_approval_approve', {
-    p_token: args.token,
-    p_signer_name: args.signerName,
-    p_signature_png: args.signaturePng,
-    p_doc_html: args.docHtml,
-    p_client_ip: args.clientIp,
-    p_client_ua: args.clientUa,
-  })
-  if (error) {
-    logCode('approvalApprove', error)
-    throw error
-  }
-}
-
-async function approvalRevise(token: string, note: string): Promise<void> {
-  const { error } = await server.rpc('quote_approval_revise', { p_token: token, p_note: note })
-  if (error) {
-    logCode('approvalRevise', error)
-    throw error
-  }
-}
-
 async function commit(args: Parameters<SignDeps['commit']>[0]): Promise<string> {
   const { data, error } = await server.rpc('quote_sign_commit', {
     p_user: args.userId,
@@ -156,6 +104,7 @@ async function commit(args: Parameters<SignDeps['commit']>[0]): Promise<string> 
     p_snapshot: args.snapshot,
     p_costs: args.costs,
     p_costs_at: args.costsAt,
+    p_signed_at: args.signedAt,
     p_doc_html: args.docHtml,
     p_supplier: args.supplier,
   })
@@ -280,10 +229,6 @@ function makeDeps(): SignDeps {
     },
 
     commit,
-    approvalCreate,
-    approvalView,
-    approvalApprove,
-    approvalRevise,
     now: () => new Date(),
   }
 }

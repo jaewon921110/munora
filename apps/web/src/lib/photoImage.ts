@@ -35,10 +35,14 @@ async function encode(bitmap: ImageBitmap, edge: number): Promise<{ blob: Blob; 
 
 export async function prepareImage(file: Blob): Promise<{ full: Blob; thumb: Blob; width: number; height: number }> {
   let bitmap: ImageBitmap
+  // 디코드는 메모리 부족 따위로 한 번씩 실패한다. 한 번 더 해 본다.
+  const decode = () => createImageBitmap(file, { imageOrientation: 'from-image' })
   try {
     // ponytail: 원본을 전체 해상도로 디코드한다. 4800만 화소급 사진은 저사양 폰에서 메모리가 모자라 실패하고 UnsupportedImageError로 보인다. 크기를 디코드 전에 알 수 없어 두 번째 경로는 만들지 않았다. 올릴 때는 createImageBitmap의 resizeWidth/resizeHeight 옵션으로 디코드 단계에서 줄인다.
-    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+    bitmap = await decode().catch(decode)
   } catch {
+    // 파일을 못 읽는 것(일시적)과 못 푸는 형식은 다르다. 못 읽으면 그 오류가 그대로 나가 다시 시도할 수 있다.
+    await file.slice(0, 1).arrayBuffer()
     throw new UnsupportedImageError()
   }
   try {

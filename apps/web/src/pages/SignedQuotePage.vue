@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import DocFrame from '../components/quote/DocFrame.vue'
+import { shareDocument } from '../lib/platform'
 import { kstStamp, readSigned, type SignedCopy } from '../lib/signing'
 import { supabase } from '../lib/supabase'
 import { ERROR_MESSAGES, UI, messageFor } from '../messages'
@@ -72,6 +73,21 @@ watch(
 function print(): void {
   frame.value?.print()
 }
+
+// 화면에 보이는 서명본 그대로를 파일로 넘긴다
+const sharing = ref(false)
+async function share(): Promise<void> {
+  const doc = shown.value
+  if (doc === null || sharing.value) return
+  sharing.value = true
+  try {
+    await shareDocument(doc.copy.docHtml, `${UI.quote.signed.fileName}_${doc.quoteNo}`)
+  } catch {
+    window.alert(UI.quote.signed.shareFailed)
+  } finally {
+    sharing.value = false
+  }
+}
 </script>
 
 <template>
@@ -95,6 +111,15 @@ function print(): void {
           @click="print"
         >
           {{ UI.quote.signed.print }}
+        </button>
+        <button
+          v-if="shown !== null"
+          type="button"
+          class="primary print"
+          :disabled="sharing"
+          @click="share"
+        >
+          {{ UI.quote.signed.share }}
         </button>
       </div>
     </header>
@@ -237,13 +262,13 @@ h1 {
   color: var(--mut);
 }
 
-/* 인쇄는 이 화면의 주요 행동이라 48px다 */
+/* 인쇄·공유는 이 화면의 주요 행동이라 48px다. 휴대폰 한 줄에 둘 다 들어가게 폭은 글자에 맞춘다 */
 .print {
   width: auto;
-  min-width: 96px;
+  min-width: 0;
   min-height: 48px;
   margin-top: 0;
-  padding: 0 16px;
+  padding: 0 14px;
 }
 
 .alert-box {

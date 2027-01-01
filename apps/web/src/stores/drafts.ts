@@ -1,6 +1,9 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { idbBackend, type Draft, type DraftBackend, type DraftData } from '../lib/draftBackend'
+import { idbBackend, type Draft, type DraftBackend, type DraftData, type DraftRev } from '../lib/draftBackend'
+
+// 부르는 쪽이 마지막으로 남긴 초안의 번호를 담는다
+export interface DraftMark { rev?: DraftRev }
 
 const keyOf = (userId: string, quoteId: string) => `${userId}:${quoteId}`
 
@@ -14,7 +17,7 @@ export const useDrafts = defineStore('drafts', () => {
   // forget()마다 올라간다. 그 전에 부른 쓰기는 주인을 되살리지 않는다.
   let generation = 0
   // 이 탭이 본 rev. get과 성공한 put만 기록한다(refresh는 다른 탭의 쓰기를 가리지 않는다).
-  const seen = new Map<string, number>()
+  const seen = new Map<string, DraftRev>()
   // 모든 작업은 호출 순서대로 하나씩 돈다.
   let chain: Promise<unknown> = Promise.resolve()
 
@@ -55,24 +58,26 @@ export const useDrafts = defineStore('drafts', () => {
     seen.clear()
   }
 
-  function put(data: DraftData): Promise<'ok' | 'stale' | 'unavailable'> {
+  function put(data: DraftData, mark?: DraftMark): Promise<'ok' | 'stale' | 'unavailable'> {
     // 호출 시점의 값을 평범한 객체로 붙잡는다(반응형 프록시는 저장이 실패하고, 나중에 바뀔 수 있다).
     const plain = JSON.parse(JSON.stringify(data)) as DraftData
     const key = keyOf(plain.userId, plain.head.id)
     const at = generation
     return run<'ok' | 'stale' | 'unavailable'>('unavailable', async (b) => {
       let stale = false
-      let rev = 0
+      // 지운 뒤 다시 만든 초안이 옛 번호와 겹치지 않게 저장마다 새로 뽑는다
+      const rev = crypto.randomUUID()
       await b.update(key, (prev) => {
-        if (prev !== undefined && prev.rev !== seen.get(key)) {
+        // 기록이 번호를 주면 그 번호로 본다. 다시 읽었다고 옛 편집 기록이 남의 초안을 덮을 수 있게 되지 않는다.
+        if (prev !== undefined && prev.rev !== (mark ? mark.rev : seen.get(key))) {
           stale = true
           return undefined
         }
-        rev = (prev?.rev ?? 0) + 1
         return { ...plain, rev, updatedAt: Date.now() }
       })
       if (stale) return 'stale'
       seen.set(key, rev)
+      if (mark) mark.rev = rev
       available.value = true
       if (at === generation) owner ??= { userId: plain.userId, tenantId: plain.tenantId }
       await reload(b)
@@ -99,6 +104,22 @@ export const useDrafts = defineStore('drafts', () => {
     })
   }
 
+  // 올릴 것이 없어졌을 때의 자동 삭제. 서버에 반영한 그 초안(mark)만 지우고, 그 뒤에 쓴 초안은 남긴다.
+  function removeIfUnchanged(userId: string, quoteId: string, mark?: DraftMark): Promise<void> {
+    const key = keyOf(userId, quoteId)
+    return run<undefined>(undefined, async (b) => {
+      let removed = false
+      await b.update(key, (prev) => {
+        // 앞서 줄 선 쓰기까지 반영한 값이어야 하므로 여기서 읽는다
+        if (prev !== undefined && prev.rev !== (mark ? mark.rev : seen.get(key))) return undefined
+        removed = true
+        return null
+      })
+      if (removed) seen.delete(key)
+      await reload(b)
+    })
+  }
+
   function refresh(userId: string, tenantId: string): Promise<Draft[]> {
     owner = { userId, tenantId }
     return run<Draft[]>([], reload)
@@ -121,5 +142,5 @@ export const useDrafts = defineStore('drafts', () => {
     return run<number>(0, async (b) => (await b.all()).filter((d) => d.userId === userId).length)
   }
 
-  return { available, list, use, put, get, remove, refresh, removeAll, count, forget }
+  return { available, list, use, put, get, remove, removeIfUnchanged, refresh, removeAll, count, forget }
 })

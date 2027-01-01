@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { memoryBackend, type DraftBackend, type DraftData } from '../lib/draftBackend'
 import { emptyInput } from '../lib/quote'
@@ -36,7 +36,7 @@ describe('useDrafts', () => {
     expect(await s.put({ ...draft(), input: reactive(emptyInput()) })).toBe('ok')
     const got = await s.get('u1', 'q1')
     expect(() => structuredClone(got)).not.toThrow()
-    expect(got?.rev).toBe(1)
+    expect(typeof got?.rev).toBe('string')
     expect(s.list.map((d) => d.head.id)).toEqual(['q1'])
   })
 
@@ -92,5 +92,59 @@ describe('useDrafts', () => {
     expect(await s.put(draft())).toBe('unavailable')
     expect(await s.get('u1', 'q1')).toBeNull()
     expect(s.available).toBe(false)
+  })
+})
+
+describe('useDrafts 자동 삭제', () => {
+  it('다른 탭이 더 새로 쓴 초안은 남기고, 내가 본 초안만 지운다', async () => {
+    const b = memoryBackend()
+    const a = store(b)
+    await a.put(draft())
+    const other = store(b)
+    await other.get('u1', 'q1')
+    await other.put(draft({ costs: [7] }))
+
+    await a.removeIfUnchanged('u1', 'q1')
+    expect((await store(b).get('u1', 'q1'))?.costs).toEqual([7])
+
+    await other.removeIfUnchanged('u1', 'q1')
+    expect(await store(b).get('u1', 'q1')).toBeNull()
+  })
+
+  it('반영한 초안의 번호를 주면, 같은 탭에서 읽었어도 그 초안만 지운다', async () => {
+    const s = store(memoryBackend())
+    const synced = {}
+    await s.put(draft(), synced)
+    await s.put(draft({ costs: [3] }))
+    await s.removeIfUnchanged('u1', 'q1', synced)
+    expect((await s.get('u1', 'q1'))?.costs).toEqual([3])
+  })
+
+  it('다른 탭이 그 뒤에 쓴 초안은, 내가 다시 읽었어도 옛 기록의 번호로는 덮어쓰지 못한다', async () => {
+    const b = memoryBackend()
+    const a = store(b)
+    const older = {}
+    await a.put(draft(), older)
+    const other = store(b)
+    await other.get('u1', 'q1')
+    await other.put(draft({ costs: [2] }))
+
+    await a.get('u1', 'q1')
+    expect(await a.put(draft({ costs: [1] }), older)).toBe('stale')
+    expect((await a.get('u1', 'q1'))?.costs).toEqual([2])
+  })
+
+  it('지웠다가 다시 만든 초안은 옛 번호를 다시 쓰지 않아, 늦은 자동 삭제에 지워지지 않는다', async () => {
+    const b = memoryBackend()
+    const a = store(b)
+    await a.put(draft())
+    const other = store(b)
+    await other.remove('u1', 'q1')
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1)
+    await other.put(draft({ costs: [9] }))
+    vi.restoreAllMocks()
+
+    await a.removeIfUnchanged('u1', 'q1')
+    expect((await store(b).get('u1', 'q1'))?.costs).toEqual([9])
   })
 })

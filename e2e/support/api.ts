@@ -13,6 +13,8 @@ export interface Owner {
   // 사장 권한으로 읽는다(RLS). 서버 키는 쓰지 않는다.
   get(path: string): Promise<unknown>
   rpc(name: string, args?: Record<string, unknown>): Promise<unknown>
+  // 화면 밖에서 다른 사람이 고친 상황을 만든다
+  patch(path: string, body: Record<string, unknown>): Promise<unknown>
 }
 
 interface RequestOptions {
@@ -207,7 +209,24 @@ export async function prepareOwner(): Promise<Owner> {
     areaId,
     get: (path) => call('조회', path, { key: publishable, token }),
     rpc: (name, args = {}) => call(`호출 ${name}`, `/rest/v1/rpc/${name}`, { key: publishable, token, method: 'POST', body: args }),
+    patch: (path, body) => call('고치기', path, { key: publishable, token, method: 'PATCH', body, prefer: 'return=minimal' }),
   }
+}
+
+// 문 모양을 함께 게시하기 전(0045 전)의 가격표를 최신 버전으로 얹는다. 화면으로는 만들 수 없어 서버 키로 넣는다.
+export async function publishWithoutLooks(owner: Owner): Promise<void> {
+  const [last] = (await owner.get('/rest/v1/price_list_versions?select=tenant_id,seq,doc&order=seq.desc&limit=1')) as [
+    { tenant_id: string; seq: number; doc: { looks?: boolean; products: { template?: string }[]; options: { look?: unknown }[] } },
+  ]
+  delete last.doc.looks
+  for (const p of last.doc.products) delete p.template
+  for (const o of last.doc.options) delete o.look
+  await call('옛 모양 가격표', '/rest/v1/price_list_versions', {
+    key: requireEnv('E2E_SECRET_KEY'),
+    method: 'POST',
+    body: { tenant_id: last.tenant_id, seq: last.seq + 1, doc: last.doc },
+    prefer: 'return=minimal',
+  })
 }
 
 export interface Member {

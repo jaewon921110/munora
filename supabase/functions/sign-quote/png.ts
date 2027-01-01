@@ -47,6 +47,8 @@ function readChunks(bytes: Uint8Array): { ihdr: DataView; idat: Uint8Array[] } |
     const start = pos + 8
     if (start + len + 4 > bytes.length) return null
     if (type === 'IHDR') ihdr = new DataView(bytes.buffer, bytes.byteOffset + start, len)
+    // 투명색 지정(tRNS)은 화면에서 안 보이는 색을 만든다. 서명 캔버스는 쓰지 않으므로 받지 않는다.
+    if (type === 'tRNS') return null
     if (type === 'IDAT') idat.push(bytes.subarray(start, start + len))
     pos = start + len + 4
     if (type === 'IEND') break
@@ -93,8 +95,12 @@ export async function hasInk(dataUrl: string): Promise<boolean> {
     if (inflated === null) return false
     const pixels = unfilter(inflated, width, height, bpp)
     if (pixels === null) return false
-    // 첫 픽셀과 다른 픽셀이 하나라도 있으면 획이 있다.
-    for (let i = bpp; i < pixels.length; i++) if (pixels[i] !== pixels[i % bpp]) return true
+    // 화면에 보이는 색(흰 바탕에 얹은 값)이 첫 픽셀과 다르면 획이 있다. 완전히 투명한 픽셀의 색은 보이지 않는다.
+    const shown = (i: number, ch: number) =>
+      bpp === 3 ? pixels[i + ch] : Math.round((pixels[i + ch] * pixels[i + 3] + 255 * (255 - pixels[i + 3])) / 255)
+    for (let i = bpp; i < pixels.length; i += bpp) {
+      for (let ch = 0; ch < 3; ch++) if (shown(i, ch) !== shown(0, ch)) return true
+    }
     return false
   } catch {
     return false

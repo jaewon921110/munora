@@ -63,7 +63,7 @@ insert into public.service_areas (tenant_id, id, name, fee, keywords, sort_order
 
 -- price-doc:begin
 select set_config('t.doc', $doc$
-{"version":1,
+{"version":1,"looks":true,
  "settings":{"vatRatePct":10,"vatDisplay":"exclusive","maxDiscountPct":50,"discountWarnPct":20,"costEstimatePct":60},
  "products":[
   {"id":"10000000-0000-0000-0000-000000000001","name":"3연동","price":1200000,"leaves":3,"auto":false,

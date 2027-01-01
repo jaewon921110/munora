@@ -42,6 +42,21 @@ select set_config('t.pw', gen_random_uuid()::text, true);
 select set_config('t.pyn', gen_random_uuid()::text, true);
 
 -- 경로 도우미: {업체}/{상담}/{사진}.jpg
+-- 로그인한 사람의 사진 행은 두 파일이 있어야 들어간다(0042). 이 파일은 행의 규칙을 보므로 삽입마다 파일을 만들어 둔다.
+create function pg_temp.put_files() returns trigger
+language plpgsql security definer
+as $$
+begin
+  insert into storage.objects (bucket_id, name)
+  values ('consult-photos', format('%s/%s/%s.jpg', new.tenant_id, new.consult_id, new.id)),
+         ('consult-photos', format('%s/%s/%s.thumb.jpg', new.tenant_id, new.consult_id, new.id))
+  on conflict do nothing;
+  return new;
+end;
+$$;
+create trigger zz_test_photo_files before insert on public.consult_photos
+  for each row execute function pg_temp.put_files();
+
 create function pg_temp.photo_path(p_tenant uuid, p_consult uuid, p_photo uuid) returns text
 language sql
 as $$
@@ -248,6 +263,7 @@ select ok(private.photo_object_access(current_setting('t.path_py'), false), '종
 select ok(not private.photo_object_deletable(current_setting('t.path_py'), current_setting('t.c1')), '종료 상담: 행이 있으면 본인 파일도 지울 수 없다');
 select ok(private.photo_object_deletable(current_setting('t.path_pyn'), current_setting('t.c1')), '종료 상담: 행이 없는 본인 파일은 지울 수 있다');
 select ok(not private.photo_object_deletable(current_setting('t.path_pyn'), current_setting('t.c2')), '종료 상담: 남이 올린 파일은 지울 수 없다');
+select ok(not private.photo_object_deletable(current_setting('t.path_pyn'), null), '종료 상담: 올린 사람이 비어 있는 파일은 지울 수 없다');
 
 -- 10. 삭제 상담: 사진·메모는 0행, 저장소 읽기·쓰기 모두 거짓
 select tests.as_service();

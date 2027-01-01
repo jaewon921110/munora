@@ -18,6 +18,7 @@ android {
     defaultConfig {
         applicationId "com.munora.app"
         minSdkVersion rootProject.ext.minSdkVersion
+        // 스토어에 다시 올릴 때마다 1씩 올린다(같은 번호는 거절된다)
         versionCode 1
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

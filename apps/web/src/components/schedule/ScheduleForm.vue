@@ -1,5 +1,15 @@
+<script lang="ts">
+import { reactive } from 'vue'
+
+// 저장에 실패한 사이 카드가 옮겨 가면, 입력한 값과 오류를 새 자리의 카드가 이어받는다.
+// 키는 'user id:일정 id'다. 같은 브라우저에 다른 계정이 들어와도 남의 입력이 보이지 않는다.
+export const kept = reactive(
+  new Map<string, { base: number | null; kind: ScheduleKind; date: string; time: string; memo: string; crew: string[]; error: string }>(),
+)
+</script>
+
 <script setup lang="ts">
-import { computed, onMounted, ref, useId, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { offline } from '../../lib/connection'
 import { busyText, today, type Schedule, type ScheduleKind } from '../../lib/schedule'
 import { ERROR_MESSAGES, UI } from '../../messages'
@@ -14,8 +24,12 @@ const props = defineProps<{
   members: Member[]
   // 새 일정에서 미리 고를 담당자
   defaultCrew?: string[]
+  // emit이 아니라 prop이다: 저장해 다시 읽으면 이 폼이 든 카드가 옮겨 가며 사라질 수 있다
+  onSaved?: () => void
+  // 저장에 실패했는데 그 사이 폼이 사라졌을 때(다시 읽은 목록에서 카드가 옮겨 감)
+  onLost?: (message: string) => void
 }>()
-const emit = defineEmits<{ saved: []; cancel: [] }>()
+const emit = defineEmits<{ cancel: [] }>()
 
 const store = useSchedules()
 const session = useSession()
@@ -28,6 +42,10 @@ const memo = ref('')
 const crew = ref<string[]>([])
 const saving = ref(false)
 const error = ref('')
+let gone = false
+onUnmounted(() => {
+  gone = true
+})
 const overlaps = ref<string[]>([])
 
 // 서버가 받는 날짜 범위(0037). 끝은 서버의 current_date처럼 UTC로 센다.
@@ -36,13 +54,18 @@ const maxDate = new Date(Date.now() + 1825 * 86_400_000).toISOString().slice(0, 
 const canAssign = computed(() => props.schedule?.canAssign ?? session.membership?.can.crew === true)
 
 // 연 때의 값과 버전으로만 저장한다. 그사이 다른 사람이 고쳤으면 충돌로 남고, 입력한 값은 지우지 않는다(상담 편집과 같은 방식).
-const base = props.schedule?.version ?? null
 const s = props.schedule
-kind.value = s?.kind ?? 'measure'
-date.value = s?.onDate ?? today()
-time.value = s?.atTime ?? ''
-memo.value = s?.memo ?? ''
-crew.value = s !== undefined ? s.crew.map((c) => c.userId) : [...(props.defaultCrew ?? [])]
+// 폼을 연 사람의 키. 저장이 늦게 끝났을 때 그 사이 들어온 계정의 것으로 남지 않는다.
+const keptKey = s ? `${session.user?.id}:${s.id}` : ''
+const draft = kept.get(keptKey)
+kept.delete(keptKey)
+const base = draft ? draft.base : (s?.version ?? null)
+kind.value = draft?.kind ?? s?.kind ?? 'measure'
+date.value = draft?.date ?? s?.onDate ?? today()
+time.value = draft?.time ?? s?.atTime ?? ''
+memo.value = draft?.memo ?? s?.memo ?? ''
+crew.value = draft?.crew ?? (s !== undefined ? s.crew.map((c) => c.userId) : [...(props.defaultCrew ?? [])])
+error.value = draft?.error ?? ''
 
 const first = ref<HTMLSelectElement | null>(null)
 onMounted(() => first.value?.focus())
@@ -89,8 +112,16 @@ async function save(): Promise<void> {
     crew: canAssign.value ? crew.value : null,
   })
   saving.value = false
-  if (ok) emit('saved')
-  else error.value = store.error === ERROR_MESSAGES.conflict ? UI.schedule.conflict : store.error
+  if (ok) return props.onSaved?.()
+  error.value = store.error === ERROR_MESSAGES.conflict ? UI.schedule.conflict : store.error
+  if (!gone) return
+  if (props.schedule) {
+    kept.set(keptKey, {
+      base, kind: kind.value, date: date.value, time: time.value, memo: memo.value, crew: crew.value, error: error.value,
+    })
+  }
+  // 옮겨 간 곳이 화면에 없을 수 있어(달력의 다른 날짜) 안내도 띄운다
+  props.onLost?.(store.error === ERROR_MESSAGES.conflict ? UI.schedule.conflictMoved : error.value)
 }
 </script>
 

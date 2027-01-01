@@ -3,6 +3,8 @@ import type { QuoteHead } from '../stores/quoteEditor'
 import type { Costs } from './quote'
 
 // 서버에 아직 올라가지 않은 견적 한 건. 편집 스토어의 편집 기록(값 + 마지막 저장 기준선)을 그대로 담는다.
+// 저장마다 새로 뽑는 번호. 같은지만 본다(예전에 남긴 초안은 숫자다).
+export type DraftRev = number | string
 export interface Draft {
   userId: string
   tenantId: string
@@ -14,7 +16,9 @@ export interface Draft {
   savedCustom: string
   savedCosts: Costs
   blocked: null | 'conflict' | 'locked' | 'deleted'
-  rev: number
+  // 2: 열림 방향을 아는 화면이 쓴 초안. 없으면 예전 화면의 초안이라 올릴 때 DB가 방향을 지키게 한다(0043)
+  writer?: 2
+  rev: DraftRev
   updatedAt: number
 }
 

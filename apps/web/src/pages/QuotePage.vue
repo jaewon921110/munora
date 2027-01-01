@@ -5,6 +5,7 @@ import { RouterLink, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRoute
 import ApprovalPanel from '../components/quote/ApprovalPanel.vue'
 import ContractFields from '../components/quote/ContractFields.vue'
 import CustomerView from '../components/quote/CustomerView.vue'
+import Door3D from '../components/quote/Door3D.vue'
 import DoorCard from '../components/quote/DoorCard.vue'
 import PickSheet, { type SheetItem } from '../components/quote/PickSheet.vue'
 import TotalBar from '../components/quote/TotalBar.vue'
@@ -34,7 +35,6 @@ const current = computed(() => (store.quote !== null && store.quote.id === quote
 // 입력을 잠그는 조건. change()도 같은 조건에서 버린다.
 const locked = computed(() => store.loading || store.repricing || store.readonly || store.state === 'conflict')
 const canCost = computed(() => session.membership?.can.cost === true)
-const canSign = computed(() => session.membership?.can.sign === true)
 // 승인 요청 취소·수정 시작은 상담 쓰기 권한이 있어야 한다(화면 칸만 막는다. 진짜 차단은 서버다)
 const canWrite = computed(() => {
   const c = store.consult
@@ -50,8 +50,7 @@ const lockNote = computed(() => (current.value === null ? '' : (lockReason(curre
 // 서명 화면에서 돌아올 때(customer=1)는 첫 그림부터 고객 보기다(원가가 잠깐이라도 보이지 않게)
 const customer = ref(route.query.customer === '1')
 const customerNotice = ref('')
-// 승인 요청 패널(링크 토큰은 패널 안에만 있다)
-const approvalPanel = ref<InstanceType<typeof ApprovalPanel> | null>(null)
+// 승인 요청 패널
 const problem = computed(() => (store.view === null ? null : firstProblem(store.view, store.input.doors)))
 const signReason = computed(() =>
   signBlocker({
@@ -132,11 +131,29 @@ function setUndo(u: { door: DoorInput; index: number }): void {
 function editDoor(index: number, fn: (d: DoorInput) => void): void {
   if (locked.value) return
   dropUndo()
+  // 옵션을 바꾼 문이 3D 미리보기에 보인다
+  picked.value = index
   store.change((input) => fn(input.doors[index]))
 }
 
 // 펼친 문(한 번에 하나)
 const expanded = ref<number | null>(null)
+// 3D 미리보기가 보여 주는 문: 펼친 문을 따라가고, 미리보기에서도 고를 수 있다
+const picked = ref(0)
+watch(expanded, (i) => {
+  if (i !== null) picked.value = i
+})
+// 머리줄 높이는 상태 줄에 따라 달라진다. 3D 문 그림이 그 아래에 붙는다
+const topbar = ref<HTMLElement | null>(null)
+const topbarHeight = ref(0)
+const measure = new ResizeObserver(() => (topbarHeight.value = topbar.value?.offsetHeight ?? 0))
+onMounted(() => {
+  if (topbar.value) measure.observe(topbar.value)
+})
+onBeforeUnmount(() => measure.disconnect())
+// 자동문 상품의 id. 미리보기의 센서와 문 열기 동작이 다르다
+const autos = computed(() => store.doc?.products.filter((p) => p.auto).map((p) => p.id) ?? [])
+const previewAt = computed(() => Math.min(picked.value, store.input.doors.length - 1))
 function toggle(index: number): void {
   expanded.value = expanded.value === index ? null : index
 }
@@ -206,7 +223,7 @@ async function goSign(): Promise<void> {
   void router.push({ name: 'quote-sign', params: { id: quoteId.value } })
 }
 
-// 승인 관련 작업 한 번에 하나만. 저장→만들기→다시 읽기 전체를 막는다(두 번 눌러 링크가 두 개 생기지 않게).
+// 승인 요청을 되돌린 뒤 다시 읽는 동안 패널 버튼을 막는다.
 const approvalBusy = ref(false)
 async function withApprovalBusy(task: () => Promise<void>): Promise<void> {
   if (approvalBusy.value) return
@@ -218,22 +235,7 @@ async function withApprovalBusy(task: () => Promise<void>): Promise<void> {
   }
 }
 
-// 승인 링크 만들기: 저장을 먼저 보내고, 지금 화면의 합계로 만든다. 토큰은 패널이 받아 이 화면에서만 보여 준다.
-function requestApproval(): Promise<void> {
-  return withApprovalBusy(async () => {
-    if (signNote.value !== '' || customer.value) return
-    // 저장을 기다리는 동안 다른 견적을 열 수 있다. 시작할 때의 견적 번호를 붙잡고, 그 견적일 때만 링크를 만든다.
-    const id = quoteId.value
-    if (!(await store.flush())) return
-    const q = store.quote
-    const total = store.view?.total?.total
-    if (q === null || total === undefined || q.id !== id || quoteId.value !== id) return
-    await approvalPanel.value?.create({ quoteId: id, version: q.version, total })
-    await store.load(quoteId.value)
-  })
-}
-
-// 패널이 상태를 바꾼 뒤 견적을 다시 읽는다(잠금·버전·합계 반영). 만들기 중이면 requestApproval이 다시 읽는다.
+// 패널이 상태를 바꾼 뒤 견적을 다시 읽는다(잠금·버전·합계 반영).
 function onApprovalChanged(): Promise<void> {
   return withApprovalBusy(() => store.load(quoteId.value))
 }
@@ -342,6 +344,8 @@ function onPick(ids: string[]): void {
     const fit = fitDoor(doc, d, id)
     d.productId = fit.productId
     d.options = fit.options
+    // 여닫이 방식은 상품이 바뀌면 다시 고른다(미닫이에는 없다)
+    delete d.swing
   })
 }
 
@@ -424,8 +428,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="quote-page">
-    <header class="topbar">
+  <main
+    class="quote-page"
+    :style="{ '--topbar-h': `${topbarHeight}px` }"
+  >
+    <header
+      ref="topbar"
+      class="topbar"
+    >
       <div class="bar-row">
         <RouterLink
           :to="backTo"
@@ -616,15 +626,25 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <!-- 고객에게 보여 줄 때는 직원용 승인 버튼을 감춘다(링크가 패널 안에 있어 없애지는 않는다) -->
+    <Door3D
+      v-if="ready && store.input.doors.length > 0"
+      :doors="store.input.doors"
+      :at="previewAt"
+      :customer="customer"
+      :locked="locked"
+      :autos="autos"
+      :price-list="store.doc"
+      @pick="(i) => (picked = i)"
+      @side="(i, side) => editDoor(i, (d) => (d.openSide = side))"
+      @swing="(i, swing) => editDoor(i, (d) => (d.swing = swing))"
+    />
+
+    <!-- 고객에게 보여 줄 때는 직원용 승인 패널을 감춘다 -->
     <div v-show="!customer">
       <ApprovalPanel
         v-if="ready && current !== null"
-        ref="approvalPanel"
         :quote-id="quoteId"
         :status="current.status"
-        :customer-phone="store.consult?.customerPhone ?? ''"
-        :can-sign="canSign && !offline"
         :can-write="canWrite && !offline"
         :pending="approvalBusy"
         @changed="onApprovalChanged"
@@ -717,10 +737,8 @@ onBeforeUnmount(() => {
             :customer="false"
             :sign-note="signNote"
             :problem="problem"
-            :approving="approvalBusy"
             @problem="goProblem"
             @sign="goSign"
-            @approve="requestApproval"
           />
         </div>
       </template>
@@ -902,7 +920,9 @@ h2 {
 }
 
 .band-exit {
+  width: auto;
   min-height: 44px;
+  margin-top: 0;
   padding: 0 4px;
   border: 0;
   color: #fff;

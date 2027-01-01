@@ -16,7 +16,8 @@ export interface KakaoMaps {
   LatLng: new (lat: number, lng: number) => object
   LatLngBounds: new () => { extend(p: object): void }
   Map: new (el: HTMLElement, options: { center: object; level: number }) => { setBounds(b: object): void; setCenter(p: object): void }
-  Marker: new (options: { map: object; position: object; title: string }) => object
+  Marker: new (options: { map: object; position: object; title: string }) => { setMap(map: object | null): void }
+  CustomOverlay: new (options: { map: object; position: object; content: HTMLElement; yAnchor: number; clickable: boolean }) => { setMap(map: null): void }
   event: { addListener(target: object, type: string, handler: () => void): void }
   services: {
     Geocoder: new () => { addressSearch(q: string, done: Found): void }
@@ -56,7 +57,7 @@ export function loadMaps(): Promise<KakaoMaps> {
 const found = new Map<string, Point | null>()
 
 // 주소로만 찾는다. 건물 이름은 호수 같은 상세주소가 섞일 수 있어 지도에 보내지 않는다.
-// shortcut: 지번 주소와 번지 없는 주소는 핀이 동·구 단위라 겹친다. 상세주소 칸을 따로 받으면 건물 검색을 되살릴 수 있다.
+// shortcut: 번호를 보내지 않아 핀이 동·도로 단위라 겹친다. 상세주소 칸을 따로 받으면 번호와 건물 검색을 되살릴 수 있다.
 export async function locate(maps: KakaoMaps, place: Place): Promise<Point | null> {
   const { query } = place
   if (!query) return null

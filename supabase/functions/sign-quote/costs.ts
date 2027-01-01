@@ -1,4 +1,4 @@
-import type { LineItem, QuoteInput, QuoteResult } from '../../../packages/pricing/src/index.ts'
+import { quoteSnapshot, type LineItem, type QuoteInput, type QuoteResult } from '../../../packages/pricing/src/index.ts'
 
 export interface SignatureCosts {
   total: number
@@ -25,20 +25,6 @@ export function mergeCustomCosts(
   return { input: { ...input, custom }, customCosts }
 }
 
-// 스냅샷(서명 대상 내용)에서 원가 키를 모두 뺀다. 원가는 costs로만 따로 보낸다.
-function stripCost<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(stripCost) as T
-  if (value !== null && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value)) {
-      if (k === 'cost' || k === 'costEstimated') continue
-      out[k] = stripCost(v)
-    }
-    return out as T
-  }
-  return value
-}
-
 export function splitResult(
   input: QuoteInput,
   result: QuoteResult,
@@ -53,10 +39,5 @@ export function splitResult(
     })),
     extras: result.extras.map((l: LineItem) => l.cost),
   }
-  // 서명본에는 원가 추정 경고를 남기지 않는다(원가 추정 여부는 내부 정보다). 원본 result는 그대로다.
-  const shown = { ...result, warnings: result.warnings.filter((w) => w.code !== 'cost_estimated') }
-  return {
-    snapshot: { input: stripCost(input), result: stripCost(shown) },
-    costs,
-  }
+  return { snapshot: quoteSnapshot(input, result), costs }
 }

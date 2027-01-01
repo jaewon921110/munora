@@ -154,7 +154,7 @@ function builder(table: string) {
       call.ops.push({ name, args })
       return chain
     }
-  for (const name of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'order', 'range', 'abortSignal']) chain[name] = step(name)
+  for (const name of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'order', 'range', 'abortSignal', 'setHeader']) chain[name] = step(name)
   const run = (): Promise<Result> => Promise.resolve(h.respond(call))
   chain.maybeSingle = () => {
     call.ops.push({ name: 'maybeSingle', args: [] })
@@ -173,7 +173,12 @@ const updates = (table: string) => h.calls.filter((c) => c.table === table && ha
 function defaultRespond(call: Call): Result {
   if (call.table === 'quotes' && has(call, 'maybeSingle')) return { data: quoteRow(String(eqOf(call, 'id'))), error: null }
   if (call.table === 'consults' && has(call, 'maybeSingle')) return { data: { ...CONSULT_ROW, status: dbConsultStatus }, error: null }
-  if (call.table === 'quotes' && has(call, 'update')) return { data: [{ version: 2 }], error: null }
+  if (call.table === 'quotes' && has(call, 'update')) {
+    // DB 트리거처럼, 직접 입력이 바뀐 저장은 원가 행을 지운다
+    const next = (payloadOf(call) as { input: QuoteInput }).input
+    if (JSON.stringify(next.custom) !== JSON.stringify(dbInput.custom)) dbCosts = null
+    return { data: [{ version: 2 }], error: null }
+  }
   if (call.table === 'quote_costs' && has(call, 'maybeSingle')) {
     return { data: dbCosts === null ? null : { custom: dbCosts }, error: null }
   }
@@ -228,6 +233,33 @@ beforeEach(() => {
   setActivePinia(createPinia())
   h.from.mockImplementation((table: string) => builder(table))
   h.rpc.mockImplementation((name: string, args: unknown) => {
+    // 직접 입력 저장 함수는 원가를 다시 확인한 뒤의 견적안 갱신이다. 갱신 한 건으로 기록해 견적안 쓰기를 보는 시험이 그대로 통한다.
+    if (name === 'quote_input_update') {
+      const a = args as { p_quote: string; p_version: number; p_input: QuoteInput; p_expected_costs: unknown }
+      if (JSON.stringify(dbCosts ?? []) !== JSON.stringify(a.p_expected_costs)) {
+        const rejected = Promise.resolve({ data: null, error: { message: 'conflict' } })
+        return Object.assign(rejected, { abortSignal: () => rejected, setHeader: () => ({ abortSignal: () => rejected }) })
+      }
+      const chain = h.from('quotes') as Record<string, (...v: unknown[]) => unknown>
+      chain.update({ input: a.p_input })
+      chain.eq('id', a.p_quote)
+      chain.eq('version', a.p_version)
+      return chain
+    }
+    // 원가 저장 함수는 조건부 원가 갱신 한 건으로 기록한다. 0행(값이 달라짐)은 서버가 conflict로 거절한다.
+    if (name === 'quote_costs_save') {
+      const a = args as { p_quote: string; p_expected: unknown; p_custom: unknown }
+      const chain = h.from('quote_costs') as Record<string, (...v: unknown[]) => unknown> & PromiseLike<Result>
+      chain.update({ custom: a.p_custom })
+      chain.eq('quote_id', a.p_quote)
+      chain.eq('custom', JSON.stringify(a.p_expected))
+      return {
+        abortSignal: (signal: unknown) => {
+          chain.abortSignal(signal)
+          return chain.then((r) => r.error ? r : (r.data as unknown[] | null)?.length === 0 ? { data: null, error: { message: 'conflict' } } : { data: null, error: null })
+        },
+      }
+    }
     // 실제 rpc 빌더처럼 abortSignal을 이어 부를 수 있다
     const res = Promise.resolve(h.rpcRespond(name, args))
     return Object.assign(res, { abortSignal: () => res })
@@ -236,6 +268,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('useQuoteEditor 자동 저장', () => {
@@ -254,6 +287,26 @@ describe('useQuoteEditor 자동 저장', () => {
     await settle()
     expect(updates('quotes')).toHaveLength(1)
     expect(payloadOf(updates('quotes')[0]).input).toMatchObject({ discountPct: 4 })
+  })
+
+  it('견적 입력을 쓰는 세 경로는 모두 열림 방향을 아는 화면이라는 표시를 보낸다(0043)', async () => {
+    h.rpcRespond = (name) => ({
+      data: name.startsWith('price_list_') ? { id: name === 'price_list_current' ? 'v2' : 'v1', seq: 2, doc: FX } : null,
+      error: null,
+    })
+    const store = await openQuote()
+    store.change((i) => {
+      i.discountPct = 3
+    })
+    await store.flush()
+    store.change((i) => {
+      i.custom[0].name = '보강판'
+    })
+    await store.flush()
+    await store.reprice()
+    const sent = updates('quotes').map((c) => c.ops.find((o) => o.name === 'setHeader')?.args)
+    expect(h.rpc.mock.calls.filter(([name]) => name === 'quote_input_update')).toHaveLength(1)
+    expect(sent).toEqual([['x-munora-quote', '2'], ['x-munora-quote', '2'], ['x-munora-quote', '2']])
   })
 
   it('첫 저장이 version: 2를 돌려주면 다음 저장은 .eq(version, 2)이고 state === saved', async () => {
@@ -334,22 +387,18 @@ describe('useQuoteEditor 자동 저장', () => {
     expect(updates('quotes')).toHaveLength(0)
     expect(updates('quote_costs')).toHaveLength(1)
     expect(payloadOf(updates('quote_costs')[0])).toEqual({ custom: [5000] })
+    expect(h.rpc).toHaveBeenCalledWith('quote_costs_save', expect.objectContaining({ p_version: 1 }))
   })
 
-  it('직접 입력 이름을 바꿈 → quote_costs를 다시 쓴다(update 0행 → insert)', async () => {
+  it('직접 입력 이름을 바꿈 → 새 버전과 빈 기준값으로 원가를 다시 쓴다(행이 없으면 서버가 넣는다)', async () => {
     dbCosts = [5000]
     const store = await openQuote()
-    h.respond = (call) => {
-      if (call.table === 'quote_costs' && has(call, 'update')) return { data: [], error: null }
-      return defaultRespond(call)
-    }
     store.change((i) => {
       i.custom[0].name = '새이름'
     })
     expect(await store.flush()).toBe(true)
     expect(updates('quotes')).toHaveLength(1)
-    const ins = h.calls.find((c) => c.table === 'quote_costs' && has(c, 'insert'))
-    expect(ins && payloadOf(ins)).toEqual({ quote_id: 'q1', custom: [5000] })
+    expect(h.rpc).toHaveBeenCalledWith('quote_costs_save', { p_quote: 'q1', p_version: 2, p_expected: [], p_custom: [5000] })
   })
 
   it('can.cost가 없으면 quote_costs 조회·쓰기 없음', async () => {
@@ -648,6 +697,39 @@ describe('useQuoteEditor 자동 저장', () => {
     expect(payloadOf(updates('quote_costs')[0])).toEqual({ custom: [5000, null] })
   })
 
+  it('직접 입력을 저장한 직후 다른 기기가 원가를 넣었으면 덮어쓰지 않고 충돌', async () => {
+    dbCosts = [5000]
+    const store = await openQuote()
+    h.respond = (call) => {
+      const res = defaultRespond(call)
+      if (call.table === 'quotes' && has(call, 'update')) dbCosts = [9999, 1]
+      return res
+    }
+    store.change((i) => {
+      i.custom.push({ name: '추가', qty: 1, price: 1 })
+    })
+    expect(await store.flush()).toBe(false)
+    expect(store.state).toBe('conflict')
+    expect(updates('quote_costs')).toHaveLength(0)
+  })
+
+  it('원가를 읽고 저장하는 사이에 다른 기기가 원가를 바꾸면 서버가 거절하고 충돌', async () => {
+    dbCosts = [5000]
+    const store = await openQuote()
+    h.respond = (call) => {
+      const res = defaultRespond(call)
+      if (call.table === 'quote_costs' && has(call, 'maybeSingle')) dbCosts = [9999]
+      return res
+    }
+    store.change((i) => {
+      i.custom[0].name = '새이름'
+    })
+    expect(await store.flush()).toBe(false)
+    expect(store.state).toBe('conflict')
+    expect(updates('quotes')).toHaveLength(0)
+    expect(updates('quote_costs')).toHaveLength(0)
+  })
+
   it('저장 응답이 유실돼 서버에는 저장됐으면 재시도가 saved로 끝난다', async () => {
     const store = await openQuote()
     let first = true
@@ -680,22 +762,6 @@ describe('useQuoteEditor 자동 저장', () => {
     })
     expect(await store.flush()).toBe(false)
     expect(store.state).toBe('conflict')
-  })
-
-  it('원가 쓰기(update) 중 사용자가 바뀌면 원가 행을 새로 넣지 않는다', async () => {
-    const store = await openQuote()
-    let release!: (r: Result) => void
-    h.respond = (call) =>
-      call.table === 'quote_costs' && has(call, 'update') ? new Promise<Result>((r) => (release = r)) : defaultRespond(call)
-    store.change((_i, c) => {
-      c[0] = 5000
-    })
-    const job = store.flush()
-    await settle()
-    useSession().user = { id: 'u2', email: 'u2@example.com' }
-    release({ data: [], error: null })
-    expect(await job).toBe(false)
-    expect(h.calls.filter((c) => c.table === 'quote_costs' && has(c, 'insert'))).toHaveLength(0)
   })
 
   it('앞선 저장이 진행 중일 때 사용자가 바뀌면 뒤에 기다리던 저장을 보내지 않는다', async () => {
@@ -871,6 +937,72 @@ describe('초안', () => {
     return reopen()
   }
 
+  // 예전 화면이 남긴 초안: 끊긴 채 고친 뒤 초안에서 표시를 지운다
+  async function oldDraft() {
+    const opened = await openWithDrafts()
+    goOffline()
+    opened.store.change((i) => {
+      i.discountPct = 3
+    })
+    await opened.store.flush()
+    await opened.backend.update('u1:q1', (d) => (d === undefined ? undefined : { ...d, writer: undefined }))
+    goOnline()
+    h.calls.length = 0
+    return opened
+  }
+  const marks = () => updates('quotes').map((c) => c.ops.find((o) => o.name === 'setHeader')?.args[1])
+
+  it('예전 초안은 예전 표시로 올려 서버가 열림 방향을 지키게 하고, 내 것으로 덮기를 고른 뒤에만 새 표시를 쓴다(0043)', async () => {
+    const { reopen } = await oldDraft()
+    h.respond = (call) =>
+      call.table === 'quotes' && has(call, 'update') && call.ops.find((o) => o.name === 'setHeader')?.args[1] !== '2'
+        ? { data: null, error: { message: 'conflict' } }
+        : defaultRespond(call)
+    const store = await reopen()
+    await store.flush()
+    expect(marks()).toEqual(['1'])
+    expect(store.state).toBe('conflict')
+    expect(await store.resolveMine()).toBe(true)
+    expect(marks()).toEqual(['1', '2'])
+  })
+
+  it('예전 초안이 저장되면(서버에 지킬 방향이 없었다) 그 뒤의 저장과 가격표 적용은 새 표시를 보낸다(0043)', async () => {
+    const { reopen } = await oldDraft()
+    const store = await reopen()
+    await store.flush()
+    store.change((i) => {
+      i.discountPct = 4
+    })
+    await store.flush()
+    expect(marks()).toEqual(['1', '2'])
+  })
+
+  it('예전 초안 뒤에 가격표를 다시 적용해도 그 다음 저장은 새 표시를 보낸다(0043)', async () => {
+    const { reopen, backend } = await oldDraft()
+    // 입력에 남은 편집이 없는 예전 초안: 가격표 적용이 첫 입력 쓰기가 된다
+    await backend.update('u1:q1', (d) => (d === undefined ? undefined : { ...d, savedJson: JSON.stringify(d.input) }))
+    h.rpcRespond = (name) => ({
+      data: name.startsWith('price_list_') ? { id: name === 'price_list_current' ? 'v2' : 'v1', seq: 2, doc: FX } : null,
+      error: null,
+    })
+    const store = await reopen()
+    await store.reprice()
+    store.change((i) => {
+      i.discountPct = 4
+    })
+    await store.flush()
+    expect(marks()).toEqual(['1', '2'])
+  })
+
+  it('예전 초안을 뒤에서 올릴 때도 예전 표시를 보낸다(0043)', async () => {
+    const { backend } = await oldDraft()
+    setActivePinia(createPinia())
+    signIn()
+    useDrafts().use(backend)
+    await useQuoteEditor().syncDrafts()
+    expect(marks()).toEqual(['1'])
+  })
+
   it('change는 서버 저장 전에 초안을 남긴다', async () => {
     const { store } = await openWithDrafts()
     store.change((i) => {
@@ -969,7 +1101,7 @@ describe('초안', () => {
       i.discountPct = 3
     })
     await settle()
-    await backend.update('u1:q1', (p) => ({ ...(p as Draft), rev: (p as Draft).rev + 1 }))
+    await backend.update('u1:q1', (p) => ({ ...(p as Draft), rev: 'other-tab' }))
     store.change((i) => {
       i.discountPct = 4
     })
@@ -987,6 +1119,22 @@ describe('초안', () => {
     expect(await store.flush()).toBe(false)
     expect(store.state).toBe('conflict')
     expect(updates('quote_costs')).toHaveLength(0)
+  })
+
+  it('원가 확인과 쓰기 사이에 다른 기기가 바꾸면 덮어쓰지 않고 충돌', async () => {
+    dbCosts = [1000]
+    const { store } = await openWithDrafts()
+    // 읽을 때는 그대로였지만 쓰는 순간에는 값이 달라 서버가 거절한다
+    h.respond = (call) => {
+      if (call.table === 'quote_costs' && has(call, 'update')) return { data: [], error: null }
+      return defaultRespond(call)
+    }
+    store.change((_i, c) => {
+      c[0] = 7000
+    })
+    expect(await store.flush()).toBe(false)
+    expect(store.state).toBe('conflict')
+    expect(eqOf(updates('quote_costs')[0], 'custom')).toBe('[1000]')
   })
 
   it('원가 권한이 없으면 초안에 원가를 넣지 않는다', async () => {

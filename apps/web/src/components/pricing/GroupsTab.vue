@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { changedFields, optionChanges, unitPatch } from '../../lib/pricing'
+import { useMedia } from '../../lib/useMedia'
 import { UI } from '../../messages'
 import { usePricing, type GroupRow, type OptionRow } from '../../stores/pricing'
 import MoneyInput from './MoneyInput.vue'
@@ -10,22 +11,9 @@ import OptionCell from './OptionCell.vue'
 // 옵션 표는 모든 폭에서 table 하나다. 640px 미만에서는 이름·판매가만 보이고, 나머지 칸은 펼침 줄에 둔다.
 const store = usePricing()
 
-const NARROW = '(max-width: 639px)'
-const narrow = ref(false)
-let media: MediaQueryList | null = null
-function onMedia(e: MediaQueryListEvent): void {
-  narrow.value = e.matches
-}
-onMounted(() => {
-  media = window.matchMedia(NARROW)
-  narrow.value = media.matches
-  media.addEventListener('change', onMedia)
-})
-onUnmounted(() => {
-  media?.removeEventListener('change', onMedia)
-})
+const narrow = useMedia('(max-width: 639px)')
 
-const UNITS = ['fixed', 'per_qty', 'per_length', 'percent'] as const
+const UNITS = ['fixed', 'per_qty', 'per_length', 'percent', 'per_count'] as const
 const BASES = ['leaves', 'handle_leaves', 'panes'] as const
 const MODES = ['single', 'multi'] as const
 // 옵션 표의 나머지 칸(이름·판매가 다음). 좁은 화면에서는 펼침 줄에 같은 칸이 든다.
@@ -121,27 +109,22 @@ function onName(kind: 'option_groups' | 'options', row: GroupRow | OptionRow, ev
   })
 }
 
-// 규칙 종류를 바꿀 때는 단위와 수량 기준을 한 번에 보낸다. 실패하면 select를 원래 값으로 되돌린다.
+// 규칙 종류를 바꿀 때는 단위와 수량 기준을 한 번에 보낸다. 실패하면 select를 저장된 값으로 되돌린다.
 async function onUnit(g: GroupRow, event: Event): Promise<void> {
   const sel = event.target as HTMLSelectElement
   const next = sel.value as GroupRow['unit']
-  // 비율 경계(비율 ↔ 그 밖)를 넘으면 옵션 금액의 뜻이 바뀐다. 묻고, 판매가·원가를 0·비움으로 먼저 저장한 뒤 규칙을 바꾼다.
-  // (중간에 실패해도 옛 금액이 새 단위로 읽히지 않는다)
-  const rows = (g.unit === 'percent') !== (next === 'percent') ? optionsOf(g.id) : []
-  if (rows.length > 0) {
-    if (!window.confirm(UI.pricing.confirmUnitReset(rows.length))) {
-      sel.value = g.unit
-      return
-    }
-    for (const o of rows) {
-      if (!(await store.update('options', o.id, { price: 0, cost: null }))) {
-        sel.value = g.unit
-        return
-      }
-    }
+  // 앞선 저장과 다시 읽기가 끝난 값을 보고 물어야, 확인한 것과 서버에 보내는 것이 같다
+  await store.idle()
+  const now = store.groups.find((r) => r.id === g.id)
+  if (!now) return
+  // 비율 경계(비율 ↔ 그 밖)를 넘으면 옵션 금액의 뜻이 바뀌므로 먼저 묻는다
+  const rows = (now.unit === 'percent') !== (next === 'percent') ? optionsOf(g.id) : []
+  if (rows.length === 0 || window.confirm(UI.pricing.confirmUnitReset(rows.length))) {
+    const patch = unitPatch(next, now.qty_basis)
+    if (await store.switchGroupUnit(g.id, patch.unit, patch.qty_basis)) return
   }
-  const ok = await save('option_groups', g.id, unitPatch(next, g.qty_basis))
-  if (!ok) sel.value = g.unit
+  // 충돌이면 다시 읽은 값이 저장돼 있다
+  sel.value = store.groups.find((r) => r.id === g.id)?.unit ?? g.unit
 }
 
 async function onBasis(g: GroupRow, event: Event): Promise<void> {

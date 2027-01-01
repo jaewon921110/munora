@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { describe, expect, it, beforeAll } from 'vitest'
-import { priceQuote, type PriceList, type QuoteInput } from '../../../packages/pricing/src/index.ts'
+import { docDigest, priceQuote, renderQuoteDoc, type PriceList, type QuoteInput } from '../../../packages/pricing/src/index.ts'
 import { makePng } from './png.fixture.ts'
 
 const URL_BASE = process.env.EDGE_SUPABASE_URL ?? ''
@@ -114,14 +114,34 @@ suite('sign-quote 통합 (로컬 스택)', () => {
     return fetch(FUNCTION_URL, { method: 'POST', headers, body: JSON.stringify(body) })
   }
 
-  function signBody(quoteId: string, total: number) {
-    return { quoteId, version: 1, total, signerName: CUSTOMER, signaturePng: SIGNATURE_PNG, agreed: true }
+  // 화면이 보여 주는 것과 같은 미리보기의 지문을 만들어 보낸다
+  async function signBody(quoteId: string, total: number) {
+    const profile = await owner.from('tenant_profiles').select('name, owner_name, biz_no, address, phone, footer').maybeSingle()
+    if (profile.error) throw profile.error
+    const p = profile.data ?? { name: '', owner_name: '', biz_no: '', address: '', phone: '', footer: '' }
+    const row = await owner.from('quotes').select('quote_no, input, price_list_version_id').eq('id', quoteId).single()
+    if (row.error) throw row.error
+    const version = await owner.from('price_list_versions').select('doc').eq('id', row.data.price_list_version_id).single()
+    if (version.error) throw version.error
+    const doc = version.data.doc as PriceList
+    const input = row.data.input as QuoteInput
+    const quoteDate = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
+    const html = renderQuoteDoc({
+      quoteNo: row.data.quote_no,
+      date: quoteDate,
+      supplier: { name: p.name, owner: p.owner_name, bizNo: p.biz_no, address: p.address, phone: p.phone, footer: p.footer },
+      customer: { name: CUSTOMER, phone: '010-0000-0000', address: '서울시' },
+      input,
+      result: priceQuote(doc, input),
+      vatDisplay: doc.settings.vatDisplay,
+    })
+    return { quoteId, version: 1, total, signerName: CUSTOMER, signaturePng: SIGNATURE_PNG, agreed: true, docHash: await docDigest(html), quoteDate }
   }
 
   it('올바른 합계면 200과 서명 행을 만들고, 견적안을 signed로 바꾼다', async () => {
     const { quoteId, total } = await draftQuote()
 
-    const res = await callSign(signBody(quoteId, total))
+    const res = await callSign(await signBody(quoteId, total))
     expect(res.status).toBe(200)
     const json = (await res.json()) as { signatureId: string }
     expect(typeof json.signatureId).toBe('string')
@@ -138,10 +158,10 @@ suite('sign-quote 통합 (로컬 스택)', () => {
 
   it('같은 요청을 다시 보내면 409 conflict', async () => {
     const { quoteId, total } = await draftQuote()
-    const first = await callSign(signBody(quoteId, total))
+    const first = await callSign(await signBody(quoteId, total))
     expect(first.status).toBe(200)
 
-    const again = await callSign(signBody(quoteId, total))
+    const again = await callSign(await signBody(quoteId, total))
     expect(again.status).toBe(409)
     expect(await again.json()).toEqual({ code: 'conflict' })
   })
@@ -149,7 +169,7 @@ suite('sign-quote 통합 (로컬 스택)', () => {
   it('합계가 다르면 409 amount_mismatch와 서버 합계를 돌려준다', async () => {
     const { quoteId, total } = await draftQuote()
 
-    const res = await callSign(signBody(quoteId, total + 1))
+    const res = await callSign(await signBody(quoteId, total + 1))
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ code: 'amount_mismatch', serverTotal: total })
   })
@@ -157,65 +177,29 @@ suite('sign-quote 통합 (로컬 스택)', () => {
   it('토큰이 없으면 401 unauthorized', async () => {
     const { quoteId, total } = await draftQuote()
 
-    const res = await callSign(signBody(quoteId, total), null)
+    const res = await callSign(await signBody(quoteId, total), null)
     expect(res.status).toBe(401)
     expect(await res.json()).toEqual({ code: 'unauthorized' })
   })
 
-  it('링크를 만들고 로그인 없이 조회한 뒤, 상담 고객 이름을 바꿔도 승인하면 옛 이름의 온라인 서명본이 남는다', async () => {
-    const { quoteId, consultId, total } = await draftQuote()
-
-    const created = await callSign({ action: 'approval_create', quoteId, version: 1, total })
-    expect(created.status).toBe(200)
-    const { token } = (await created.json()) as { token: string }
-    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
-
-    // 조회: Authorization 없이. 고객 이름은 보이고 원가는 없다.
-    const view = await callSign({ action: 'approval_view', token }, null)
-    expect(view.status).toBe(200)
-    const viewJson = (await view.json()) as { state: string; docHtml: string }
-    expect(viewJson.state).toBe('pending')
-    expect(viewJson.docHtml).toContain(CUSTOMER)
-    expect(viewJson.docHtml).not.toContain('원가')
-
-    // 상담 고객 이름을 바꾼다. 저장된 승인 문서에는 옛 이름이 남아야 한다.
-    const renamed = await owner.from('consults').update({ customer_name: '변경된고객' }).eq('id', consultId)
-    if (renamed.error) throw renamed.error
-
-    const approved = await callSign({ action: 'approval_approve', token, signerName: CUSTOMER, signaturePng: SIGNATURE_PNG, agreed: true }, null)
-    expect(approved.status).toBe(200)
-    expect(await approved.json()).toEqual({ ok: true })
-
-    const sigs = await admin.from('quote_signatures').select('doc_html, channel').eq('quote_id', quoteId)
-    if (sigs.error) throw sigs.error
-    expect(sigs.data).toHaveLength(1)
-    expect(sigs.data[0].channel).toBe('online')
-    expect(sigs.data[0].doc_html).toContain(CUSTOMER)
-    expect(sigs.data[0].doc_html).not.toContain('변경된고객')
-    expect(sigs.data[0].doc_html).toContain('온라인 승인')
-
-    const quote = await admin.from('quotes').select('status').eq('id', quoteId).single()
-    if (quote.error) throw quote.error
-    expect(quote.data.status).toBe('signed')
-  })
-
-  it('링크로 수정을 요청하면 견적안은 revision_requested이고, 같은 링크의 승인은 409 conflict', async () => {
+  it('없앤 온라인 승인 요청은 직원은 400, 로그인 없이는 401로 거절되고 견적안은 초안 그대로다', async () => {
     const { quoteId, total } = await draftQuote()
-
-    const created = await callSign({ action: 'approval_create', quoteId, version: 1, total })
-    expect(created.status).toBe(200)
-    const { token } = (await created.json()) as { token: string }
-
-    const revised = await callSign({ action: 'approval_revise', token, note: '가격을 조금 낮춰 주세요' }, null)
-    expect(revised.status).toBe(200)
-    expect(await revised.json()).toEqual({ ok: true })
-
+    const token = 'a'.repeat(43)
+    const removed = [
+      { action: 'approval_create', quoteId, version: 1, total },
+      { action: 'approval_view', token },
+      { action: 'approval_approve', token, signerName: CUSTOMER, signaturePng: SIGNATURE_PNG, agreed: true },
+      { action: 'approval_revise', token, note: '가격을 조금 낮춰 주세요' },
+    ]
+    for (const body of removed) {
+      const staff = await callSign(body)
+      expect(staff.status).toBe(400)
+      expect(await staff.json()).toEqual({ code: 'invalid_input' })
+      // 로그인 없이 쓰던 고객 링크도 이제 직원 인증을 먼저 요구한다.
+      expect((await callSign(body, null)).status).toBe(401)
+    }
     const quote = await admin.from('quotes').select('status').eq('id', quoteId).single()
     if (quote.error) throw quote.error
-    expect(quote.data.status).toBe('revision_requested')
-
-    const approved = await callSign({ action: 'approval_approve', token, signerName: CUSTOMER, signaturePng: SIGNATURE_PNG, agreed: true }, null)
-    expect(approved.status).toBe(409)
-    expect(await approved.json()).toEqual({ code: 'conflict' })
+    expect(quote.data.status).toBe('draft')
   })
 })

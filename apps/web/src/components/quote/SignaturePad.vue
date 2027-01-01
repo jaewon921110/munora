@@ -22,6 +22,14 @@ let cssW = 0
 let cssH = 0
 let dpr = 1
 let observer: ResizeObserver | null = null
+// 키보드 입력(WCAG 2.1.1): 화살표로 펜을 옮기고 스페이스·Enter로 펜을 대거나 뗀다. 만드는 것은 같은 획이다.
+const KEY_STEP = 0.03
+const KEY_MOVES: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+let pen = { x: 0.2, y: 0.5 }
+let penDown = false
+let focused = false
+// 낭독기에 알리는 말(펜 상태, 남은 획 수)
+const status = ref('')
 
 // 획을 ctx에 그린다. 좌표가 0~1이라 w·h만 바꾸면 같은 모양이다.
 function paint(ctx: CanvasRenderingContext2D, list: Stroke[], w: number, h: number, lineWidth: number): void {
@@ -48,6 +56,55 @@ function redraw(): void {
   ctx.clearRect(0, 0, el.width, el.height)
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   paint(ctx, strokes, cssW, cssH, SCREEN_LINE)
+  // 키보드 펜 위치(화면에만 보이고 그림에는 담기지 않는다). 대고 있으면 채운 점이다.
+  if (focused) {
+    ctx.beginPath()
+    ctx.arc(pen.x * cssW, pen.y * cssH, 5, 0, Math.PI * 2)
+    ctx.fillStyle = '#101c2e'
+    ctx.lineWidth = 1.5
+    if (penDown) ctx.fill()
+    else ctx.stroke()
+  }
+}
+
+function onKey(e: KeyboardEvent): void {
+  if (props.disabled || activeId !== null || e.ctrlKey || e.metaKey || e.altKey) return
+  const move = KEY_MOVES[e.key]
+  if (e.key === ' ' || e.key === 'Enter') {
+    e.preventDefault()
+    if (e.repeat) return
+    penDown = !penDown
+    if (penDown) strokes.push([{ ...pen }])
+    status.value = penDown ? UI.quote.sign.penDown : UI.quote.sign.penUp
+  } else if (move) {
+    e.preventDefault()
+    const clamp = (v: number) => Math.min(1, Math.max(0, v))
+    pen = { x: clamp(pen.x + move[0] * KEY_STEP), y: clamp(pen.y + move[1] * KEY_STEP) }
+    if (penDown) strokes[strokes.length - 1].push({ ...pen })
+  } else {
+    return
+  }
+  redraw()
+  emitChange()
+}
+
+// 펜이 저절로 올라가는 때(초점 이탈, 잠금, 손가락 입력)도 알린다
+function liftPen(): void {
+  if (!penDown) return
+  penDown = false
+  status.value = UI.quote.sign.penUp
+}
+
+function onFocus(e: FocusEvent): void {
+  // 손가락·마우스로 누른 초점에는 펜 표시를 띄우지 않는다
+  focused = (e.target as HTMLElement).matches(':focus-visible')
+  redraw()
+}
+
+function onBlur(): void {
+  focused = false
+  liftPen()
+  redraw()
 }
 
 function emitChange(): void {
@@ -84,6 +141,8 @@ function onDown(e: PointerEvent): void {
   // 크기가 0이면 좌표를 나눌 수 없으므로 무시한다
   if (box.width === 0 || box.height === 0) return
   activeId = e.pointerId
+  liftPen()
+  focused = false
   el.setPointerCapture(e.pointerId)
   current = [toPoint(e.clientX, e.clientY, box)]
   strokes.push(current)
@@ -104,14 +163,28 @@ function onUp(e: PointerEvent): void {
 // 한 획 되돌리기. 그리는 중이거나 잠겨 있으면 하지 않는다.
 function undo(): void {
   if (props.disabled || activeId !== null || strokes.length === 0) return
+  penDown = false
   strokes.pop()
+  status.value = UI.quote.sign.strokesLeft(strokes.length)
   redraw()
   emitChange()
 }
 
 function clear(): void {
   if (props.disabled || activeId !== null) return
+  penDown = false
   strokes = []
+  status.value = UI.quote.sign.strokesLeft(0)
+  redraw()
+  emitChange()
+}
+
+// 문서가 바뀌어 처음부터 다시 서명받을 때 쓴다. 잠겨 있어도 비운다.
+function discard(): void {
+  finish()
+  penDown = false
+  strokes = []
+  status.value = UI.quote.sign.strokesLeft(0)
   redraw()
   emitChange()
 }
@@ -134,7 +207,10 @@ function toPng(): string {
 watch(
   () => props.disabled,
   (disabled) => {
-    if (disabled) finish()
+    if (disabled) {
+      finish()
+      liftPen()
+    }
   },
 )
 
@@ -144,21 +220,38 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
-defineExpose({ toPng, undo, clear })
+defineExpose({ toPng, undo, clear, discard })
 </script>
 
 <template>
   <canvas
     ref="canvas"
     class="pad"
-    role="img"
+    role="application"
+    tabindex="0"
     :aria-label="label ?? UI.quote.sign.pad"
+    aria-describedby="signature-pad-keys"
+    @keydown="onKey"
+    @focus="onFocus"
+    @blur="onBlur"
     @pointerdown="onDown"
     @pointermove="onMove"
     @pointerup="onUp"
     @pointercancel="onUp"
     @lostpointercapture="onUp"
   />
+  <p
+    id="signature-pad-keys"
+    class="keys"
+  >
+    {{ UI.quote.sign.padKeys }}
+  </p>
+  <p
+    class="said"
+    aria-live="polite"
+  >
+    {{ status }}
+  </p>
 </template>
 
 <style scoped>
@@ -172,6 +265,28 @@ defineExpose({ toPng, undo, clear })
   user-select: none;
   background: var(--card);
   cursor: crosshair;
+}
+
+/* 키보드 안내는 낭독기에는 늘(aria-describedby), 눈에는 키보드 초점일 때만 보인다.
+   자리는 늘 차지한다. 초점이 옮겨 갈 때 아래가 밀리면 누르려던 칸을 놓친다. */
+.keys {
+  visibility: hidden;
+  margin: 4px 8px;
+  font-size: 0.875rem;
+}
+
+.pad:focus-visible + .keys {
+  visibility: visible;
+}
+
+/* 낭독기에만 들린다 */
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 @media (min-width: 768px) {

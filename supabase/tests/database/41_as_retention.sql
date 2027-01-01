@@ -96,5 +96,8 @@ select is(
   (select count(*)::int from private.retention_due() d where d.consult_id = current_setting('t.quiet')::uuid), 1,
   'AS가 없으면 1년 뒤 파기 대상');
 
+-- 파기는 consults를 잠그고 대상을 고른다. AS 저장이 그 잠금을 기다려야 방금 적은 AS가 함께 지워지지 않는다(0042)
+select has_trigger('public', 'consult_services', 'consult_services_a_purge_wait','AS 저장은 파기와 순서를 맞춘다');
+
 select * from finish();
 rollback;

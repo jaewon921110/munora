@@ -33,13 +33,6 @@ const routes: RouteRecordRaw[] = [
     component: () => import('./pages/InviteAcceptPage.vue'),
     meta: { title: UI.titles.invite },
   },
-  // 고객 승인 화면: 로그인 없이 열린다. 토큰은 해시에만 있다(세션·구성원 조회를 하지 않는다).
-  {
-    path: '/approve',
-    name: 'approve',
-    component: () => import('./pages/ApprovePage.vue'),
-    meta: { title: UI.titles.approve },
-  },
   {
     path: '/no-membership',
     name: 'no-membership',
@@ -149,9 +142,8 @@ export function createAppRouter(history: RouterHistory) {
   const router = createRouter({ history, routes })
 
   router.beforeEach(async (to) => {
-    // 고객 승인 화면은 세션을 기다리지 않는다(로그인·멤버십 조회 없이 바로 연다)
-    // 약관·처리방침도 누구나 연다
-    if (to.name === 'approve' || to.name === 'terms' || to.name === 'privacy') return true
+    // 약관·처리방침은 누구나 연다(세션을 기다리지 않는다)
+    if (to.name === 'terms' || to.name === 'privacy') return true
     const session = useSession()
     await session.init()
     const signedIn = session.user !== null
@@ -166,40 +158,21 @@ export function createAppRouter(history: RouterHistory) {
       if (!signedIn) return '/login'
       return hasMembership ? '/' : true
     }
-    if (to.name === 'home') {
-      if (!signedIn) return '/login'
-      return hasMembership ? true : '/no-membership'
-    }
-    if (to.name === 'members') {
+    // 로그인·소속 확인은 여기 한 곳에서 한다. 화면을 새로 만들 때 meta.requiresAuth만 있으면 막힌다.
+    if (to.meta.requiresAuth) {
       if (!signedIn) return '/login'
       if (!hasMembership) return '/no-membership'
-      return session.membership?.canManageMembers === true ? true : '/'
     }
-    if (to.name === 'pricing') {
-      if (!signedIn) return '/login'
-      if (!hasMembership) return '/no-membership'
-      return session.membership?.canEditPricing === true ? true : '/'
-    }
-    if (to.name === 'more' || to.name === 'profile' || to.name === 'consults' || to.name === 'consult' || to.name === 'quote' || to.name === 'quote-signed') {
-      if (!signedIn) return '/login'
-      return hasMembership ? true : '/no-membership'
-    }
+    if (to.name === 'members') return session.membership?.canManageMembers === true ? true : '/'
+    if (to.name === 'pricing') return session.membership?.canEditPricing === true ? true : '/'
     // 서명 권한이 없으면 서명 화면 대신 견적으로 보낸다
     if (to.name === 'quote-sign') {
-      if (!signedIn) return '/login'
-      if (!hasMembership) return '/no-membership'
       return session.membership?.can.sign === true ? true : { name: 'quote', params: { id: to.params.id }, query: { customer: '1' } }
     }
     if (to.name === 'vendors' || to.name === 'vendor' || to.name === 'settlement') {
-      if (!signedIn) return '/login'
-      if (!hasMembership) return '/no-membership'
       return session.membership?.can.finance === true ? true : '/'
     }
-    if (to.name === 'company') {
-      if (!signedIn) return '/login'
-      if (!hasMembership) return '/no-membership'
-      return session.membership?.can.settings === true ? true : '/'
-    }
+    if (to.name === 'company') return session.membership?.can.settings === true ? true : '/'
     return true
   })
 

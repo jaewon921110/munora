@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { downloadCases, type Case } from './cases'
+import { coverOf, downloadCases, spread, type Case } from './cases'
 
 const h = vi.hoisted(() => ({
   user: 'a',
@@ -81,6 +81,12 @@ describe('downloadCases 취소', () => {
     expect(h.save).not.toHaveBeenCalled()
   })
 
+  it('권한 조회에 ZIP에 담는 상담을 넘긴다', async () => {
+    const allowed = vi.fn<(consultIds: string[]) => Promise<boolean>>(async () => true)
+    await downloadCases('t', [CASE], () => undefined, { userId: 'a', signal: new AbortController().signal, allowed })
+    expect(allowed).toHaveBeenCalledWith(['c'])
+  })
+
   it('권한이 이미 회수됐으면 사진을 받지 않는다', async () => {
     h.allowed = false
     await expect(run()).rejects.toThrow('forbidden')
@@ -110,5 +116,21 @@ describe('downloadCases 취소', () => {
     const check = h.save.mock.calls[0]?.[2] as () => Promise<void>
     h.user = 'b'
     await expect(check()).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
+
+describe('지도 핀', () => {
+  const made = (consultId: string, ...photos: [string, string | null][]) =>
+    ({ consultId, photos: photos.map(([id, serviceId]) => ({ id, day: '2026-12-31', serviceId })) }) as Case
+
+  it('대표 사진은 가장 최근 사례의 AS가 아닌 마지막 사진이다', () => {
+    const list = [made('as-only', ['x', 's']), made('new', ['a', null], ['b', null], ['c', 's']), made('old', ['d', null])]
+    expect(coverOf(list)).toEqual({ consultId: 'new', photoId: 'b' })
+    expect(coverOf([made('as-only', ['x', 's'])])).toBeUndefined()
+  })
+
+  it('같은 좌표의 핀만 가운데를 맞춰 옆으로 벌린다', () => {
+    expect(spread(['a', 'b', 'a', 'a'], 60)).toEqual([-60, 0, 0, 60])
+    expect(spread(['a', 'a'], 60)).toEqual([-30, 30])
   })
 })

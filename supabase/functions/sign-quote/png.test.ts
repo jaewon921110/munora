@@ -32,3 +32,24 @@ describe('hasInk', () => {
     expect(await hasInk('data:image/png;base64,')).toBe(false)
   })
 })
+
+describe('hasInk 투명 픽셀', () => {
+  it('완전히 투명한 픽셀의 색 차이는 획이 아니다', async () => {
+    expect(await hasInk(makePng(600, 300, (x) => (x === 10 ? [255, 0, 0, 0] : [255, 255, 255, 0])))).toBe(false)
+  })
+
+  it('투명 바탕에 그린 검은 획은 서명이다', async () => {
+    expect(await hasInk(makePng(600, 300, (x) => (x === 10 ? BLACK : [0, 0, 0, 0])))).toBe(true)
+  })
+})
+
+describe('hasInk tRNS', () => {
+  it('색 하나를 투명으로 지정하는 tRNS가 있으면 받지 않는다', async () => {
+    const png = makePng(600, 300, (x) => (x === 10 ? BLACK : WHITE))
+    const bytes = atob(png.slice(png.indexOf(',') + 1))
+    const at = 8 + 25 // 서명 + IHDR
+    const chunk = '\x00\x00\x00\x06tRNS' + '\x00'.repeat(10)
+    expect(await hasInk(png)).toBe(true)
+    expect(await hasInk('data:image/png;base64,' + btoa(bytes.slice(0, at) + chunk + bytes.slice(at)))).toBe(false)
+  })
+})

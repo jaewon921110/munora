@@ -64,13 +64,13 @@ const h = vi.hoisted(() => {
     return { data: [], error: null }
   })
   const createSignedUrls = vi.fn<(paths: string[], ttl: number) => Promise<unknown>>(async () => ({ data: [], error: null }))
-  const getSession = vi.fn(async (): Promise<unknown> => ({ data: { session: { access_token: 'TOKEN' } }, error: null }))
+  const getSession = vi.fn(async (): Promise<unknown> => ({ data: { session: { access_token: 'TOKEN', user: { id: 'a' } } }, error: null }))
 
   // 표 호출은 체인으로 기록하고, await하면 reply가 정한 결과를 준다
   function builder(table: string) {
     const ops: Op[] = []
     const b: Record<string, unknown> = {}
-    for (const m of ['select', 'eq', 'order', 'insert', 'update', 'delete']) {
+    for (const m of ['select', 'eq', 'order', 'insert', 'update', 'delete', 'setHeader']) {
       b[m] = (...args: unknown[]) => {
         ops.push([m, args])
         if (m === 'insert' || m === 'update' || m === 'delete') calls.push(`${table}:${m}`)
@@ -85,8 +85,9 @@ const h = vi.hoisted(() => {
   }
 
   const from = vi.fn((table: string) => builder(table))
-  const storageFrom = vi.fn(() => ({ upload, remove, createSignedUrls }))
-  return { calls, uploads, tusStart, tusAbort, FakeUpload, log, reply, upload, remove, createSignedUrls, getSession, from, storageFrom }
+  const storageHeader = vi.fn<(name: string, value: string) => void>()
+  const storageFrom = vi.fn(() => ({ upload, remove, createSignedUrls, setHeader: storageHeader }))
+  return { storageHeader, calls, uploads, tusStart, tusAbort, FakeUpload, log, reply, upload, remove, createSignedUrls, getSession, from, storageFrom }
 })
 
 vi.mock('tus-js-client', () => ({ Upload: h.FakeUpload }))
@@ -95,6 +96,7 @@ vi.mock('./supabase', () => ({
 }))
 
 const ARGS: UploadArgs = {
+  userId: 'a',
   tenantId: 't',
   consultId: 'c',
   id: 'p',
@@ -112,6 +114,12 @@ function tusError(status: number): Error {
   return Object.assign(new Error(`response code: ${status}`), { originalResponse: { getStatus: () => status } })
 }
 
+// 마지막으로 넣은 사진 행
+function insertedRow(): { id: string } {
+  const op = h.log.flatMap((l) => l.ops).filter(([name]) => name === 'insert').at(-1)
+  return op?.[1][0] as { id: string }
+}
+
 // 표 응답 한 번 설정(표 이름으로 나눈다)
 // 표 응답 기본값: 조회(select)는 행 없음, 넣기·고치기·지우기는 성공
 function defaultReply(ops: [string, unknown[]][]): unknown {
@@ -127,6 +135,7 @@ beforeEach(() => {
   h.calls.length = 0
   h.uploads.length = 0
   h.log.length = 0
+  h.storageHeader.mockReset()
   h.tusStart.mockReset().mockImplementation((u) => u.options.onSuccess?.())
   h.tusAbort.mockReset().mockResolvedValue(undefined)
   h.reply.mockReset().mockImplementation((_t, ops) => defaultReply(ops))
@@ -139,7 +148,7 @@ beforeEach(() => {
     return { data: [], error: null }
   })
   h.createSignedUrls.mockReset().mockResolvedValue({ data: [], error: null })
-  h.getSession.mockReset().mockResolvedValue({ data: { session: { access_token: 'TOKEN' } }, error: null })
+  h.getSession.mockReset().mockResolvedValue({ data: { session: { access_token: 'TOKEN', user: { id: 'a' } } }, error: null })
   vi.mocked(ARGS.onProgress).mockClear()
 })
 
@@ -156,7 +165,7 @@ describe('createPhotoUpload 올리기', () => {
 
     expect(h.calls).toEqual(['tus', 'thumb', 'consult_photos:insert'])
     expect(h.uploads[0].file).toBe(ARGS.full)
-    expect(h.upload).toHaveBeenCalledWith(THUMB, ARGS.thumb, { contentType: 'image/jpeg', upsert: false })
+    expect(h.upload).toHaveBeenCalledWith(THUMB, ARGS.thumb, { contentType: 'image/jpeg', upsert: false, headers: { Authorization: 'Bearer TOKEN' } })
     const row = h.log.find((l) => l.table === 'consult_photos')?.ops[0]
     expect(row).toEqual(['insert', [{ id: 'p', consult_id: 'c', width: 2000, height: 1500 }]])
   })
@@ -174,14 +183,17 @@ describe('createPhotoUpload 올리기', () => {
   })
 
   it('요청 직전에 현재 세션 토큰을 authorization에 넣는다', async () => {
-    await createPhotoUpload(ARGS).start()
+    h.tusStart.mockImplementationOnce(() => undefined)
+    const running = createPhotoUpload(ARGS).start()
     const setHeader = vi.fn()
     await h.uploads[0].options.onBeforeRequest?.({ setHeader })
     expect(setHeader).toHaveBeenCalledWith('authorization', 'Bearer TOKEN')
 
-    h.getSession.mockResolvedValueOnce({ data: { session: { access_token: 'NEW' } }, error: null })
+    h.getSession.mockResolvedValueOnce({ data: { session: { access_token: 'NEW', user: { id: 'a' } } }, error: null })
     await h.uploads[0].options.onBeforeRequest?.({ setHeader })
     expect(setHeader).toHaveBeenLastCalledWith('authorization', 'Bearer NEW')
+    h.uploads[0].options.onSuccess?.()
+    await running
   })
 
   it('진행률은 큰 그림 올리기의 백분율로 알린다', async () => {
@@ -336,10 +348,21 @@ describe('최종 실패의 파일 보존과 재시도 판정 (검토 1차)', () 
   })
 
   describe('onShouldRetry', () => {
+    // 판정은 올리는 중의 것을 본다(실행이 끝난 뒤에는 무조건 재시도하지 않는다)
     async function opts(): Promise<TusOpts> {
-      await createPhotoUpload(ARGS).start()
+      h.tusStart.mockImplementationOnce(() => undefined)
+      void createPhotoUpload(ARGS).start()
       return h.uploads[0].options
     }
+
+    it('취소가 끝난 뒤에는 재시도하지 않는다', async () => {
+      h.tusStart.mockImplementationOnce(() => undefined)
+      const handle = createPhotoUpload(ARGS)
+      const running = handle.start().catch((e: unknown) => e)
+      await handle.discard()
+      await running
+      expect(h.uploads[0].options.onShouldRetry?.(tusError(500), 0, {})).toBe(false)
+    })
 
     it.each([409, 403, 413, 415])('최종 상태 %i는 재시도하지 않는다', async (status) => {
       expect((await opts()).onShouldRetry?.(tusError(status), 0, {})).toBe(false)
@@ -570,5 +593,157 @@ describe('listPhotos와 signedUrls', () => {
     const urls = await signedUrls([FULL])
     expect(h.createSignedUrls).toHaveBeenCalledWith([FULL], 3600)
     expect(urls.get(FULL)).toBe('U1')
+  })
+})
+
+describe('createPhotoUpload 오래된 파일', () => {
+  it('올린 지 오래된 파일은 지우고 새로 올린 뒤 행을 넣는다(파기가 지웠을 수 있다)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    h.reply.mockImplementationOnce(() => ({ data: null, error: { message: 'offline' } }))
+    const handle = createPhotoUpload(ARGS)
+    await expect(handle.start()).rejects.toMatchObject({ retryable: true })
+    vi.setSystemTime(Date.now() + 21 * 3_600_000)
+    h.calls.length = 0
+    await handle.start()
+    expect(h.calls).toEqual(['remove', 'tus', 'thumb', 'consult_photos:insert'])
+    // 파기가 앞서 뽑은 옛 경로와 겹치지 않게 새 id·경로를 쓴다
+    const row = insertedRow()
+    expect(row.id).not.toBe(ARGS.id)
+    expect(h.upload.mock.calls.at(-1)?.[0]).toContain(String(row.id))
+    vi.useRealTimers()
+  })
+
+  it('응답을 잃은 넣기가 이미 들어갔으면 오래돼도 새로 올리지 않고 성공이다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    h.reply.mockImplementationOnce(() => ({ data: null, error: { message: 'offline' } }))
+    const handle = createPhotoUpload(ARGS)
+    await expect(handle.start()).rejects.toMatchObject({ retryable: true })
+    vi.setSystemTime(Date.now() + 21 * 3_600_000)
+    h.calls.length = 0
+    h.reply.mockImplementation(() => ({ data: [{ id: ARGS.id }], error: null }))
+    await handle.start()
+    expect(h.calls).toEqual([])
+    vi.useRealTimers()
+  })
+
+  it('오래된 파일을 버리는 사이 중단되면 지우거나 새로 올리지 않는다(다음 계정의 세션으로 보내지 않는다)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    h.reply.mockImplementationOnce(() => ({ data: null, error: { message: 'offline' } }))
+    const handle = createPhotoUpload(ARGS)
+    await expect(handle.start()).rejects.toMatchObject({ retryable: true })
+    vi.setSystemTime(Date.now() + 21 * 3_600_000)
+    h.calls.length = 0
+    // 행이 있는지 묻는 동안 로그아웃이 올리기를 중단한다
+    h.reply.mockImplementationOnce(() => {
+      void handle.abort()
+      return { data: [], error: null }
+    })
+    await expect(handle.start()).rejects.toMatchObject({ code: 'aborted' })
+    expect(h.calls).toEqual([])
+    vi.useRealTimers()
+  })
+
+  it('앱이 알기 전에 로그인 계정이 바뀌었으면 지우거나 새로 올리지 않는다', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const as = (id: string) => ({ data: { session: { access_token: 'TOKEN', user: { id } } }, error: null })
+    h.getSession.mockResolvedValue(as('a'))
+    h.reply.mockImplementationOnce(() => ({ data: null, error: { message: 'offline' } }))
+    const handle = createPhotoUpload(ARGS)
+    await expect(handle.start()).rejects.toMatchObject({ retryable: true })
+    vi.setSystemTime(Date.now() + 21 * 3_600_000)
+    h.calls.length = 0
+    h.reply.mockImplementationOnce(() => {
+      h.getSession.mockResolvedValue(as('b'))
+      return { data: [], error: null }
+    })
+    await expect(handle.start()).rejects.toMatchObject({ code: 'aborted' })
+    expect(h.calls).toEqual([])
+    vi.useRealTimers()
+  })
+
+  it('확인한 세션의 토큰을 요청마다 직접 싣는다(SDK가 그 사이 바뀐 계정의 토큰을 꺼내지 못한다)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    h.getSession.mockResolvedValue({ data: { session: { access_token: 'A', user: { id: 'a' } } }, error: null })
+    h.reply.mockImplementationOnce(() => ({ data: null, error: { message: 'offline' } }))
+    const handle = createPhotoUpload(ARGS)
+    await expect(handle.start()).rejects.toMatchObject({ retryable: true })
+    vi.setSystemTime(Date.now() + 21 * 3_600_000)
+    await handle.start() // 조회 → 옛 파일 삭제 → 새로 올리기 → 행 넣기
+
+    const sent = h.upload.mock.calls.map((c) => (c[2] as { headers?: Record<string, string> }).headers?.Authorization)
+    expect(sent).toEqual(['Bearer A', 'Bearer A'])
+    expect(h.log.map((l) => l.ops.find(([name]) => name === 'setHeader')?.[1])).toEqual(h.log.map(() => ['Authorization', 'Bearer A']))
+    expect(h.storageHeader).toHaveBeenCalledWith('Authorization', 'Bearer A')
+    vi.useRealTimers()
+  })
+
+  it('사진을 고른 계정의 세션이 아니면 처음부터 보내지 않는다(줄이는 사이 계정이 바뀜)', async () => {
+    h.getSession.mockResolvedValue({ data: { session: { access_token: 'B', user: { id: 'b' } } }, error: null })
+    await expect(createPhotoUpload(ARGS).start()).rejects.toMatchObject({ code: 'aborted' })
+    await expect(h.uploads[0].options.onBeforeRequest?.({ setHeader: vi.fn() })).rejects.toMatchObject({ code: 'aborted' })
+    expect(h.upload).not.toHaveBeenCalled()
+    expect(h.log).toEqual([])
+  })
+
+  it('세션을 잠깐 못 읽으면 연결 오류이고, 돌아오면 같은 작업으로 올린다', async () => {
+    h.getSession.mockResolvedValueOnce({ data: { session: null }, error: { message: 'offline' } })
+    const handle = createPhotoUpload(ARGS)
+    await expect(handle.start()).rejects.toMatchObject({ code: 'network', retryable: true })
+    await expect(handle.start()).resolves.toBeUndefined()
+    expect(h.upload).toHaveBeenCalledTimes(1)
+  })
+
+  it('세션을 기다리는 사이 취소하면 큰 그림을 보내지 않는다', async () => {
+    h.tusStart.mockImplementationOnce(() => undefined)
+    let release: (v: unknown) => void = () => undefined
+    h.getSession.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+    const handle = createPhotoUpload(ARGS)
+    const running = handle.start().catch((e: unknown) => e)
+    const setHeader = vi.fn()
+    const sending = h.uploads[0].options.onBeforeRequest?.({ setHeader })
+    await handle.discard()
+    release({ data: { session: { access_token: 'TOKEN', user: { id: 'a' } } }, error: null })
+
+    await expect(sending).rejects.toMatchObject({ code: 'aborted' })
+    expect(setHeader).not.toHaveBeenCalled()
+    await expect(running).resolves.toMatchObject({ code: 'aborted' })
+  })
+
+  it('취소가 끝난 뒤 늦게 불린 요청은 보내지 않는다(첫 조각을 읽는 중 취소)', async () => {
+    h.tusStart.mockImplementationOnce(() => undefined)
+    const handle = createPhotoUpload(ARGS)
+    const running = handle.start().catch((e: unknown) => e)
+    await handle.discard()
+    await running
+    const setHeader = vi.fn()
+
+    await expect(h.uploads[0].options.onBeforeRequest?.({ setHeader })).rejects.toMatchObject({ code: 'aborted' })
+    expect(setHeader).not.toHaveBeenCalled()
+  })
+
+  it('큰 그림을 보내는 중에 계정이 바뀌면 다음 조각을 보내지 않는다', async () => {
+    const as = (id: string) => ({ data: { session: { access_token: 'TOKEN', user: { id } } }, error: null })
+    h.getSession.mockResolvedValue(as('a'))
+    h.tusStart.mockImplementationOnce(() => undefined)
+    const running = createPhotoUpload(ARGS).start().catch((e: unknown) => e)
+    const setHeader = vi.fn()
+    await h.uploads[0].options.onBeforeRequest?.({ setHeader })
+    expect(setHeader).toHaveBeenCalledTimes(1)
+    h.getSession.mockResolvedValue(as('b'))
+    await expect(h.uploads[0].options.onBeforeRequest?.({ setHeader })).rejects.toMatchObject({ code: 'aborted' })
+    expect(setHeader).toHaveBeenCalledTimes(1)
+    h.uploads[0].options.onError?.(new Error('aborted'))
+    await running
+  })
+
+  it('서버가 파일이 오래됐다고 거절하면 지우고, 다시 시도할 때 새로 올린다', async () => {
+    h.reply.mockImplementationOnce(() => ({ data: null, error: { code: 'P0001', message: 'photo_file_stale' } }))
+    const handle = createPhotoUpload(ARGS)
+    await expect(handle.start()).rejects.toMatchObject({ retryable: true })
+    expect(h.calls.at(-1)).toBe('remove')
+    h.calls.length = 0
+    await handle.start()
+    expect(h.calls).toEqual(['tus', 'thumb', 'consult_photos:insert'])
+    expect(insertedRow().id).not.toBe(ARGS.id)
   })
 })

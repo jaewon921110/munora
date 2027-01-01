@@ -31,7 +31,30 @@ describe('renderQuoteDoc', () => {
   it('긴 붙임 글자(띄어쓰기 없는 주소)도 칸 밖으로 넘치지 않게 어디서나 줄바꿈하고, 금액 칸은 줄바꿈하지 않는다', () => {
     const html = renderQuoteDoc(data({ customer: { name: '김고객', phone: '010', address: 'a'.repeat(80) } }))
     expect(html).toContain('overflow-wrap:anywhere')
-    expect(html).toContain('th.num,td.num{text-align:right;white-space:nowrap}')
+    expect(html).toContain('th.num,td.num{text-align:right;white-space:nowrap;width:3em}')
+  })
+
+  it('문마다 3D 그림과 도면을 넣고 참고용이라고 알린다. 그림이 없으면 둘 다 없다', () => {
+    const view3d = 'data:image/jpeg;base64,AAAA'
+    const drawing = 'data:image/png;base64,BBBB'
+    const doors = data().result.doors
+    const html = renderQuoteDoc(data({ images: doors.map((_, i) => (i === 0 ? { view3d, drawing } : null)) }))
+    for (const s of [view3d, drawing, '<figcaption>3D 미리보기</figcaption>', '<figcaption>디자인 도면</figcaption>', '이해를 돕기 위한 그림']) expect(html).toContain(s)
+    expect(html.match(/<figure>/g)).toHaveLength(2)
+    expect(renderQuoteDoc(data())).not.toContain('<figure>')
+    expect(renderQuoteDoc(data())).not.toContain('이해를 돕기 위한 그림')
+  })
+
+  it.each(['https://example.com/a.png', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,AAAA" onerror="x'])(
+    '잘못된 문 그림 %s → 오류',
+    (bad) => {
+      const images = data().result.doors.map(() => ({ drawing: bad }))
+      expect(() => renderQuoteDoc(data({ images }))).toThrow(PricingError)
+    },
+  )
+
+  it('그림 수가 문 수와 다르면 오류', () => {
+    expect(() => renderQuoteDoc(data({ images: [] }))).toThrow(PricingError)
   })
 
   it('원가는 넣지 않는다', () => {
@@ -149,5 +172,22 @@ describe('attachSignature', () => {
 
   it('data:image/png가 아닌 그림은 오류', () => {
     expect(() => attachSignature(renderQuoteDoc(data()), { ...sig, imagePng: 'javascript:alert(1)' })).toThrow('invalid_signature_image')
+  })
+})
+
+describe('견적서의 열림 방향', () => {
+  it('고른 문에만 적는다', () => {
+    const plain = data()
+    expect(renderQuoteDoc(plain)).not.toContain('열림')
+    const doors = plain.input.doors.map((d, i) => (i === 0 ? { ...d, openSide: 'right' as const } : d))
+    const html = renderQuoteDoc({ ...plain, input: { ...plain.input, doors } })
+    expect(html).toContain('mm · 우열림</div>')
+    expect(html.match(/열림/g)).toHaveLength(1)
+  })
+
+  it('여닫이 방식도 고른 문에 적는다', () => {
+    const plain = data()
+    const doors = plain.input.doors.map((d, i) => (i === 0 ? { ...d, swing: 'both' as const } : d))
+    expect(renderQuoteDoc({ ...plain, input: { ...plain.input, doors } })).toContain('mm · 180° 양방향 열림</div>')
   })
 })

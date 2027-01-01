@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watchEffect } from 'vue'
 import { RouterLink } from 'vue-router'
 import { offline } from '../../lib/connection'
 import { dayHeading, type Schedule } from '../../lib/schedule'
@@ -7,7 +7,7 @@ import { UI } from '../../messages'
 import type { Member } from '../../stores/consults'
 import { useSchedules } from '../../stores/schedules'
 import { useSession } from '../../stores/session'
-import ScheduleForm from './ScheduleForm.vue'
+import ScheduleForm, { kept } from './ScheduleForm.vue'
 
 const props = defineProps<{
   schedule: Schedule
@@ -16,16 +16,24 @@ const props = defineProps<{
   inConsult?: boolean
   // 날짜별 묶음 밖(지난 일정, 상담 화면)에서는 날짜를 함께 보인다
   showDate?: boolean
+  // 상태가 바뀌었다(알림 문구). 상담 화면은 이때 상담을 다시 읽는다.
+  // emit이 아니라 prop이다: 다시 읽은 목록에서 이 카드가 빠지면 Vue가 emit을 버린다.
+  onChanged?: (message: string) => void
 }>()
-// 상태가 바뀌었다(알림 문구). 상담 화면은 이때 상담을 다시 읽는다.
-const emit = defineEmits<{ changed: [message: string] }>()
 
 const store = useSchedules()
 const session = useSession()
 
 const editing = ref(false)
+watchEffect(() => {
+  if (kept.has(`${session.user?.id}:${props.schedule.id}`)) editing.value = true
+})
 const working = ref(false)
 const error = ref('')
+let gone = false
+onUnmounted(() => {
+  gone = true
+})
 
 const cancelled = computed(() => props.schedule.cancelledAt !== null)
 const done = computed(() => props.schedule.doneAt !== null)
@@ -42,7 +50,8 @@ async function act(question: string, run: () => Promise<boolean>, message: strin
   error.value = ''
   const ok = await run()
   working.value = false
-  if (ok) emit('changed', message)
+  // 실패했는데 카드가 옮겨졌으면(다른 곳에서 날짜가 바뀐 경우) 오류를 보여 줄 곳은 화면 안내뿐이다
+  if (ok || gone) props.onChanged?.(ok ? message : store.error)
   else error.value = store.error
 }
 
@@ -65,7 +74,7 @@ function close(): void {
 }
 function saved(): void {
   close()
-  emit('changed', UI.schedule.saved)
+  props.onChanged?.(UI.schedule.saved)
 }
 </script>
 
@@ -143,6 +152,7 @@ function saved(): void {
       :schedule="schedule"
       :members="members"
       @saved="saved"
+      @lost="(message: string) => props.onChanged?.(message)"
       @cancel="close"
     />
     <div

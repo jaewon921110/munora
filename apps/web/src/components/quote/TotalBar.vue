@@ -14,13 +14,10 @@ const props = defineProps<{
   customer: boolean
   signNote: string
   problem: Problem | null
-  // 승인 링크를 만드는 중이면 참. 두 번 눌러 링크가 두 개 생기지 않게 막는다.
-  approving?: boolean
 }>()
 const emit = defineEmits<{
   problem: []
   sign: []
-  approve: []
 }>()
 
 const uid = useId()
@@ -45,9 +42,6 @@ function onProblem(): void {
 const fmt = (n: number) => `${n.toLocaleString('ko-KR')}${UI.pricing.unitWon}`
 const total = computed(() => props.view.total)
 const totalText = computed(() => (total.value === null ? UI.quote.total.none : fmt(total.value.total)))
-const vatLabel = computed(() =>
-  props.doc.settings.vatDisplay === 'inclusive' ? UI.quote.total.totalInclusive : UI.quote.total.totalExclusive,
-)
 
 // 원가 추정 줄 수(원가가 보이는 자리에서만 쓴다)
 const estimated = computed(() => total.value?.warnings.find((w) => w.code === 'cost_estimated')?.count ?? 0)
@@ -108,16 +102,6 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
         <span class="amount">{{ totalText }}</span>
       </p>
       <button
-        v-if="!customer"
-        type="button"
-        class="secondary approve"
-        :disabled="signNote !== '' || props.approving === true"
-        :aria-describedby="signNote !== '' ? `${uid}-sign` : undefined"
-        @click="emit('approve')"
-      >
-        {{ UI.quote.approval.create }}
-      </button>
-      <button
         v-if="!customer || signNote === ''"
         type="button"
         class="primary sign"
@@ -162,7 +146,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
             <dt>{{ UI.quote.total.vat }}</dt>
             <dd>{{ fmt(total.vat) }}</dd>
             <dt class="grand">
-              {{ vatLabel }}
+              {{ UI.quote.total.totalWithVat }}
             </dt>
             <dd class="grand">
               {{ fmt(total.total) }}
@@ -384,24 +368,6 @@ p.summary {
   font-weight: 600;
   text-align: left;
   cursor: pointer;
-}
-
-.approve {
-  flex: 1;
-  min-height: 48px;
-  margin: 0;
-  border: 0;
-  border-radius: 16px;
-  color: var(--ink);
-  background: var(--soft);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.approve:disabled {
-  cursor: default;
-  opacity: 0.6;
 }
 
 .close {

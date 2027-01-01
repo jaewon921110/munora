@@ -585,7 +585,6 @@ async function removeQuote(quoteId: string): Promise<void> {
         ref="photoSection"
         :consult-id="current.id"
         :can-write="ability.write && current.status !== 'closed'"
-        :signed-quote-id="current.signedQuoteId"
       />
 
       <template v-if="current.doneOn !== null">
@@ -732,6 +731,7 @@ h2 {
 .summary {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
+  align-items: baseline;
   gap: 8px 12px;
   margin: 0;
 }

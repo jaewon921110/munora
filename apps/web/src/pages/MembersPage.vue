@@ -395,7 +395,7 @@ onUnmounted(() => {
 
         <div
           v-if="store.inviteLink"
-          class="field"
+          class="field invite-link"
         >
           <label for="invite-link">{{ UI.members.linkLabel }}</label>
           <input
@@ -453,3 +453,10 @@ onUnmounted(() => {
     </section>
   </main>
 </template>
+
+<style scoped>
+/* 초대 만들기 버튼과 초대 링크 사이를 띄운다 */
+.invite-link {
+  margin-top: 16px;
+}
+</style>

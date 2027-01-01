@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_LOOK, lookOf, matchDoors, parseEffect, type CompositeCatalog, type Look } from './doorLook'
+import { DEFAULT_LOOK, lookOf, oneArch, parseEffect, type DoorCatalog, type Look, catalogFor } from './doorLook'
 
-const catalog: CompositeCatalog = {
+const catalog: DoorCatalog = {
   products: [
     { id: 'p1', name: '삼짝', template: 'triple', hidden: false, groupIds: ['g1'], disabledOptionIds: [] },
     { id: 'p2', name: '그림없음', template: null, hidden: false, groupIds: ['g1'], disabledOptionIds: [] },
@@ -18,6 +18,24 @@ const catalog: CompositeCatalog = {
 }
 
 const saved: Look = { template: 'swing', frame: '#111111', glass: 'gray', bars: 'vertical', handle: 'knob' }
+
+describe('oneArch', () => {
+  const opt = (id: string, groupId: string, part: string) => ({ id, groupId, name: id, look: { part } as DoorCatalog['options'][number]['look'], sort: 0, hidden: false })
+  const c: DoorCatalog = { ...catalog, options: [opt('a', 'g1', 'arch'), opt('h', 'g2', 'half_arch'), opt('p', 'g1', 'panel')] }
+
+  it('다른 그룹의 아치를 고르면 먼저 것이 빠진다', () =>
+    expect(oneArch(c, { g1: ['a', 'p'] }, 'g2', ['h'])).toEqual({ g1: ['p'], g2: ['h'] }))
+
+  it('여러 개 고르기 그룹에서도 새로 고른 아치만 남는다', () => {
+    expect(oneArch(c, { g1: ['h', 'p'] }, 'g1', ['h', 'p', 'a'])).toEqual({ g1: ['p', 'a'] })
+    expect(oneArch(c, { g1: ['a'] }, 'g1', ['a', 'h'])).toEqual({ g1: ['h'] })
+  })
+
+  it('아치를 새로 고른 것이 아니면 그대로다', () => {
+    expect(oneArch(c, { g2: ['h'] }, 'g1', ['p'])).toEqual({ g2: ['h'], g1: ['p'] })
+    expect(oneArch(c, { g1: ['a'] }, 'g1', [])).toEqual({ g1: [] })
+  })
+})
 
 describe('DEFAULT_LOOK', () => {
   it('설정 명세의 기본값', () =>
@@ -86,71 +104,64 @@ describe('lookOf', () => {
     expect(lookOf(catalog, { productId: 'p1', options: {} }, saved)?.template).toBe('triple'))
 })
 
-describe('matchDoors', () => {
-  it('이름을 바꾸고 순서를 바꾼 견적도 이름과 상품으로 찾는다', () =>
-    expect(matchDoors([{ label: '방', productId: 'b' }], [{ doorNo: 1, doorLabel: '방', productId: 'b', updatedAt: '1' }])).toEqual([0]))
-  it('첫 단계: 같은 자리의 이름이 같으면 그 문', () =>
-    expect(
-      matchDoors(
-        [
-          { label: '방', productId: 'a' },
-          { label: '방', productId: 'b' },
-        ],
-        [{ doorNo: 1, doorLabel: '방', productId: 'a', updatedAt: '1' }],
-      ),
-    ).toEqual([1]))
-  it('둘째 단계: 이름이 하나뿐이면 그 문', () =>
-    expect(
-      matchDoors(
-        [
-          { label: 'A', productId: 'x' },
-          { label: 'B', productId: 'y' },
-        ],
-        [
-          { doorNo: 0, doorLabel: 'B', productId: 'y', updatedAt: '1' },
-          { doorNo: 1, doorLabel: 'A', productId: 'x', updatedAt: '1' },
-        ],
-      ),
-    ).toEqual([1, 0]))
-  it('셋째 단계: 같은 자리의 상품이 같으면 그 문', () =>
-    expect(
-      matchDoors(
-        [
-          { label: 'a', productId: 'x' },
-          { label: 'b', productId: 'y' },
-        ],
-        [{ doorNo: 1, doorLabel: 'zzz', productId: 'y', updatedAt: '1' }],
-      ),
-    ).toEqual([1]))
-  it('이름이 같은 문이 둘이고 자리·상품도 안 맞으면 못 찾음', () =>
-    expect(
-      matchDoors(
-        [
-          { label: '방', productId: 'a' },
-          { label: '방', productId: 'b' },
-        ],
-        [{ doorNo: 7, doorLabel: '방', productId: 'b', updatedAt: '1' }],
-      ),
-    ).toEqual([-1]))
-  it('같은 문을 가리키는 ref 두 개면 updatedAt이 늦은 쪽, 진 쪽은 -1', () =>
-    expect(
-      matchDoors(
-        [{ label: '방', productId: 'a' }],
-        [
-          { doorNo: 0, doorLabel: '방', productId: 'a', updatedAt: '2' },
-          { doorNo: 0, doorLabel: '방', productId: 'a', updatedAt: '5' },
-        ],
-      ),
-    ).toEqual([-1, 0]))
-  it('문 하나는 ref 하나만 갖는다(앞 단계에서 찬 문은 뒤 단계에서 못 쓴다)', () =>
-    expect(
-      matchDoors(
-        [{ label: '방', productId: 'a' }],
-        [
-          { doorNo: 0, doorLabel: '방', productId: 'a', updatedAt: '1' },
-          { doorNo: 3, doorLabel: '방', productId: 'z', updatedAt: '9' },
-        ],
-      ),
-    ).toEqual([0, -1]))
-  it('못 찾은 ref는 -1', () => expect(matchDoors([], [{ doorNo: 0, doorLabel: 'x', productId: 'y', updatedAt: '1' }])).toEqual([-1]))
+describe('새 모양 값', () => {
+  const withOptions = (looks: unknown[]): DoorCatalog => ({
+    ...catalog,
+    options: looks.map((look, i) => ({ id: `n${i}`, groupId: 'g1', name: `n${i}`, look: parseEffect(look), sort: i, hidden: false })),
+  })
+  const door = (n: number) => ({ productId: 'p1', options: { g1: Array.from({ length: n }, (_, i) => `n${i}`) } })
+
+  it('늘어난 유리·간살·부품 값을 받고 모르는 값은 버린다', () => {
+    expect(parseEffect({ glass: 'titanium_wire' })).toEqual({ glass: 'titanium_wire' })
+    expect(parseEffect({ bars: 'partial' })).toEqual({ bars: 'partial' })
+    expect(parseEffect({ part: 'half_arch' })).toEqual({ part: 'half_arch' })
+    expect(parseEffect({ part: 'chimney' })).toBeNull()
+  })
+
+  it('부품은 서로 덮지 않고 모두 모인다', () => {
+    const look = lookOf(withOptions([{ part: 'arch' }, { glass: 'aqua' }, { part: 'panel' }, { part: 'arch' }]), door(4), null)
+    expect(look).toMatchObject({ glass: 'aqua', parts: ['arch', 'panel'] })
+  })
+
+  it('나뭇결 색은 프레임 색과 결을 함께 정하고, 뒤의 단색이 결을 끈다', () => {
+    expect(lookOf(withOptions([{ wood: '#C2AA79' }]), door(1), null)).toMatchObject({ frame: '#C2AA79', grain: true })
+    expect(lookOf(withOptions([{ wood: '#C2AA79' }, { frame: '#242424' }]), door(2), null)).not.toHaveProperty('grain')
+  })
+
+  it('도면·레일·스위치·센서를 담는다', () => {
+    const look = lookOf(withOptions([{ design: 'TRIPLE-10' }, { rail: 'gold' }, { switch: 'oval_black' }, { sensor: 'exposed' }]), door(4), null)
+    expect(look).toMatchObject({ design: 'TRIPLE-10', rail: 'gold', switch: 'oval_black', sensor: 'exposed' })
+  })
+
+  it('문 모양이 다른 도면은 무시한다', () => {
+    expect(lookOf(withOptions([{ design: 'ONE-11' }]), door(1), null)).not.toHaveProperty('design')
+  })
+
+  it('모르는 도면·레일 값은 버린다', () => {
+    for (const raw of [{ design: 'ONE-99' }, { rail: 'pink' }, { switch: 'square' }, { sensor: 'none' }, { wood: 'oak' }])
+      expect(parseEffect(raw)).toBeNull()
+  })
+
+  it('부품이 없으면 parts를 두지 않는다', () => {
+    expect(lookOf(withOptions([{ glass: 'white' }]), door(1), null)).not.toHaveProperty('parts')
+  })
+})
+
+describe('catalogFor', () => {
+  const doc = {
+    looks: true,
+    products: [{ id: 'p', name: '상품', template: 'swing', groupIds: ['g'], disabledOptionIds: [] }, { id: 'q', name: '모양 없음', groupIds: [], disabledOptionIds: [] }],
+    groups: [{ id: 'g', name: '색', select: 'single' }],
+    options: [{ id: 'o', groupId: 'g', name: '블랙', look: { frame: '#111111' } }],
+  } as unknown as Parameters<typeof catalogFor>[0]
+  const live = { products: [], groups: [], options: [] }
+  it('문 모양이 게시된 가격표는 지금 카탈로그가 아니라 게시본으로 그린다', () => {
+    const pinned = catalogFor(doc, live) ?? live
+    expect(lookOf(pinned, { productId: 'p', options: { g: ['o'] } }, null)).toMatchObject({ template: 'swing', frame: '#111111' })
+    expect(lookOf(pinned, { productId: 'q', options: {} }, null)).toBeNull()
+  })
+  it('문 모양 없이 게시한 가격표는 지금 카탈로그를 쓴다', () => {
+    expect(catalogFor({ ...(doc as NonNullable<typeof doc>), looks: undefined }, live)).toBe(live)
+    expect(catalogFor(null, live)).toBe(live)
+  })
 })

@@ -63,4 +63,49 @@ test('일정을 잡아 시공팀에 배정하면 시공팀은 금액 없이 보�
   await expect(page.getByText('시공 완료를 취소해야 만들 수 있습니다.', { exact: true })).toBeVisible()
 
   expect(dialogs).toEqual(['시공 완료할까요? 상담의 견적은 고칠 수 없게 됩니다.'])
+
+  // 5. 일정 탭: 취소하면 카드가 목록에서 빠지지만 안내는 떠야 한다
+  await page.goto('/schedule')
+  await page.getByRole('button', { name: '완료 취소', exact: true }).click()
+  await expect(page.getByText('완료를 취소했습니다.', { exact: true })).toBeVisible()
+
+  // 고치는 사이 다른 탭이 날짜를 옮기면, 저장 충돌 뒤 옮겨 간 카드에도 입력한 값이 남는다
+  await page.getByRole('button', { name: '고치기', exact: true }).click()
+  await page.getByLabel('메모').fill('열쇠는 경비실')
+  const other = await page.context().newPage()
+  await other.goto('/schedule')
+  await other.getByRole('button', { name: '고치기', exact: true }).click()
+  // 내일(한국 시각)
+  const tomorrow = new Date(Date.now() + (9 + 24) * 3_600_000).toISOString().slice(0, 10)
+  await other.getByLabel('날짜').fill(tomorrow)
+  await other.getByRole('button', { name: '저장', exact: true }).click()
+  await expect(other.getByText('일정을 저장했습니다.', { exact: true })).toBeVisible()
+  await other.close()
+  await page.getByRole('button', { name: '저장', exact: true }).click()
+  await expect(page.getByText(/옮겨 간 날짜에서 일정을 보면 입력한 값이 남아 있습니다/)).toBeVisible()
+  const [, month, day] = tomorrow.split('-').map(Number)
+  const moved = `${month}/${day}, 일정 1건`
+
+  // 그 값은 같은 브라우저에 들어온 다른 계정에는 보이지 않는다(새로고침 없이 로그아웃·로그인)
+  const other2 = await addMember(owner, 'counselor', 'E2E 상담자')
+  await owner.patch(`/rest/v1/consults?id=eq.${consultId}`, { assignee_id: other2.userId })
+  const switchTo = async (who: { email: string; password: string }): Promise<void> => {
+    await page.getByRole('link', { name: '더보기', exact: true }).click()
+    await page.getByRole('button', { name: '로그아웃', exact: true }).click()
+    await page.getByLabel('이메일').fill(who.email)
+    await page.getByLabel('비밀번호').fill(who.password)
+    await page.getByRole('button', { name: '로그인', exact: true }).click()
+    await page.getByRole('link', { name: '일정', exact: true }).click()
+    await page.getByRole('button', { name: moved }).click()
+  }
+  await switchTo(other2)
+  await expect(page.getByRole('button', { name: '고치기', exact: true })).toBeVisible()
+  await expect(page.getByLabel('메모')).toHaveCount(0)
+
+  // 본인이 다시 들어오면 이어서 볼 수 있다
+  await switchTo(owner)
+  await expect(page.getByLabel('메모')).toHaveValue('열쇠는 경비실')
+  await page.getByRole('button', { name: '닫기', exact: true }).click()
+  await page.getByRole('button', { name: '일정 취소', exact: true }).click()
+  await expect(page.getByText('일정을 취소했습니다.', { exact: true })).toBeVisible()
 })

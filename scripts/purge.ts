@@ -45,11 +45,14 @@ try {
   console.log(`행이 없는 사진 파일: ${files.length}개`)
   if (values.apply) {
     const safe = files.filter((f) => /^[0-9a-f-]+\/[0-9a-f-]+\/[0-9a-f-]+(\.thumb)?\.jpg$/.test(f))
+    let removed = 0
+    // 하루가 지난 파일에는 새 사진 행이 달리지 않는다(0042의 consult_photos_stale_file)
     for (let i = 0; i < safe.length; i += 50) {
       const paths = safe.slice(i, i + 50).map((f) => `ss:///consult-photos/${f}`)
       supabase(`storage rm ${paths.join(' ')} ${where} ${yes} --experimental`)
+      removed += paths.length
     }
-    console.log(`파일 ${safe.length}개 삭제, 이름이 규칙과 달라 남긴 파일 ${files.length - safe.length}개`)
+    console.log(`파일 ${removed}개 삭제, 이름이 규칙과 달라 남긴 파일 ${files.length - removed}개`)
   }
 } finally {
   rmSync(dir, { recursive: true, force: true })

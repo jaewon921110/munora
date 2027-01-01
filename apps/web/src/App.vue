@@ -4,6 +4,7 @@ import { RouterView, useRoute, useRouter } from 'vue-router'
 import TabBar from './components/TabBar.vue'
 import { isNavigatorOffline, isNetworkError, offline, reportNetwork, within } from './lib/connection'
 import { supabase } from './lib/supabase'
+import { UI } from './messages'
 import { useDrafts } from './stores/drafts'
 import { useQuoteEditor } from './stores/quoteEditor'
 import { useSession } from './stores/session'
@@ -68,6 +69,14 @@ onUnmounted(() => {
 
 <template>
   <div :class="{ 'with-tabs': tabs }">
+    <!-- 첫 화면이 정해지기 전(끊긴 채 켜면 몇 초 걸린다)에는 빈 화면 대신 알린다 -->
+    <p
+      v-if="route.matched.length === 0"
+      role="status"
+      class="booting"
+    >
+      {{ UI.common.loading }}
+    </p>
     <RouterView />
   </div>
   <TabBar v-if="tabs" />
@@ -76,16 +85,16 @@ onUnmounted(() => {
 <style>
 /* 따뜻하고 친근하고 쉽게: 화면 색은 여기서만 정한다(캔버스·견적서 문서는 제외) */
 :root {
-  --bg: #fbf6ef;
-  --card: #fff;
-  --ink: #3b2b21;
-  --mut: #74604f;
-  --line: #eee2d3;
-  --edge: #a48a75;
-  --main: #b4532a;
-  --main-hover: #9c4522;
-  --soft: #fbe9dd;
-  --wash: #f6efe6;
+  --bg: #fdf3e4;
+  --card: #fffaf2;
+  --ink: #3d2a1e;
+  --mut: #7a5f4a;
+  --line: #f3e0c8;
+  --edge: #a87f60;
+  --main: #b04822;
+  --main-hover: #983e1a;
+  --soft: #ffe6d3;
+  --wash: #faead6;
   --ok: #2f6b45;
   --ok-soft: #e3f1e6;
   --warn: #8a5a00;
@@ -138,6 +147,11 @@ body {
   outline-offset: 2px;
 }
 
+/* 화면이 바뀔 때 화면낭독기를 위해 제목으로 옮기는 초점은 테두리를 그리지 않는다(누를 수 없는 요소다) */
+main h1:focus-visible {
+  outline: none;
+}
+
 .screen {
   min-height: 100dvh;
   box-sizing: border-box;
@@ -147,6 +161,13 @@ body {
   align-items: center;
   justify-content: center;
   gap: 20px;
+}
+
+.booting {
+  margin: 0;
+  padding: 40vh 16px;
+  text-align: center;
+  color: var(--mut);
 }
 
 .logo {
@@ -424,7 +445,7 @@ button:disabled {
   }
 
   .secondary:hover:not(:disabled) {
-    background: #f6ddcc;
+    background: #ffd9bf;
   }
 }
 

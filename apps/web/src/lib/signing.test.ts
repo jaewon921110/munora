@@ -21,6 +21,8 @@ const BODY: SignBody = {
   signerName: '김고객',
   signaturePng: 'data:image/png;base64,iVBORw0KGgo=',
   agreed: true,
+  docHash: 'a'.repeat(64),
+  quoteDate: '2027-01-01',
 }
 
 // 서버 응답 오류 모양: FunctionsHttpError.context는 Response이고 json()으로 본문을 읽는다
@@ -150,6 +152,26 @@ const PREVIEW = {
 }
 
 describe('previewDoc', () => {
+  it('저장 상한을 넘는 견적은 서명 전에 알 수 있다(문서는 작아도 스냅샷이 크면 그렇다)', () => {
+    const many = Array.from({ length: 250 }, (_, i) => `${i}`.padStart(36, '0'))
+    const doc = parsePriceList({
+      ...RAW_DOC,
+      groups: [{ id: 'color', name: '색상', select: 'multi', required: false, unit: 'fixed' }],
+      options: many.map((id) => ({ id, groupId: 'color', name: '옵션', price: 1 })),
+    }) as PriceList
+    const input = { ...INPUT, doors: Array.from({ length: 30 }, () => ({ ...INPUT.doors[0], options: { color: many } })) }
+    const big = previewDoc({ ...PREVIEW, input, doc })
+    expect(new TextEncoder().encode(big.html).length).toBeLessThan(770_000)
+    expect(big.oversize).toBe(true)
+    expect(previewDoc({ ...PREVIEW, doc: parsePriceList(RAW_DOC) as PriceList }).oversize).toBe(false)
+  })
+
+  it('서버처럼 앞뒤 공백을 자른 입력으로 문서를 만든다(문 이름에 공백이 있어도 지문이 같다)', () => {
+    const doc = parsePriceList(RAW_DOC) as PriceList
+    const spaced = { ...INPUT, doors: INPUT.doors.map((d) => ({ ...d, label: ` ${d.label} ` })) }
+    expect(previewDoc({ ...PREVIEW, input: spaced, doc }).html).toBe(previewDoc({ ...PREVIEW, doc }).html)
+  })
+
   it('합계는 priceQuote 결과와 같고 원가 숫자는 HTML에 없다', () => {
     const doc = parsePriceList(RAW_DOC) as PriceList
     const { html, total } = previewDoc({ ...PREVIEW, doc })

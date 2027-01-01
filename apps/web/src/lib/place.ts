@@ -4,7 +4,7 @@ export interface Place {
   label: string
   // 아파트 단지. 주택이면 null
   complex: string | null
-  // 지도에서 찾을 글: 시·구, 동·리·도로명. 숫자는 도로명 뒤 건물번호만
+  // 지도에서 찾을 글: 시·구, 동·리·도로명. 번지·건물번호·호수는 없다
   query: string
 }
 
@@ -55,10 +55,10 @@ function isArea(w: string, prev: string | undefined): boolean {
   return w.length > 2 || prev === undefined || REGION.test(prev)
 }
 
-// 지도 주소 검색에는 '시·구 → 동·리·도로명 → 건물번호' 순서에 맞는 낱말만 담는다. 상세주소는 형식이 자유로워 골라 지울 수 없다.
+// 지도 주소 검색에는 '시·구 → 동·리·도로명' 순서에 맞는 낱말만 담는다. 상세주소는 형식이 자유로워 골라 지울 수 없다.
 // 건물 이름은 라벨과 폴더 이름에만 쓰고 지도에는 보내지 않는다.
-// shortcut: 지번은 호수와 가릴 수 없어 보내지 않는다(지번 주소의 핀은 동 단위). 건물번호 없이 '테헤란로 301'로 쓴 호수는
-// 가리지 못한다. 상세주소 칸을 따로 받게 되면 이 판별을 없애고 지번을 되살린다.
+// shortcut: 지번·건물번호는 동·호수와 가릴 수 없어 보내지 않는다(핀은 동·도로 단위).
+// 상세주소 칸을 따로 받게 되면 이 판별을 없애고 번호를 되살린다.
 function addressOf(words: string[]): string {
   const kept: string[] = []
   // 마지막으로 담은 동·리·도로명
@@ -71,19 +71,13 @@ function addressOf(words: string[]): string {
     const next = words[i + 1] ?? ''
     const lot = LOT.exec(w)
     if (lot) {
+      // 번호는 담지 않는다. 붙여 쓴 '테헤란로101'·'역삼동123'은 이름까지만
       const stem = lot[1] ?? ''
-      if (stem === '') {
-        // 띄어 쓴 번호는 도로명(또는 '도로명 지하') 바로 뒤일 때만 건물번호다
-        const before = kept.at(-1) === '지하' ? kept.at(-2) : kept.at(-1)
-        if (lot[2] !== '산' && before !== undefined && ROAD.test(before)) kept.push(w)
-      } else if (ROAD.test(stem)) kept.push((area = w))
-      // 붙여 쓴 '역삼동123'은 동 이름까지만
-      else if (isArea(stem, kept.at(-1))) kept.push((area = stem))
+      if (isArea(stem, kept.at(-1))) kept.push((area = stem))
       break
     }
-    if (w === '지하' && ROAD.test(area) && LOT.test(next)) kept.push(w)
     // '역삼1동 테헤란로 5'의 행정동은 건너뛰고 도로명을 읽는다
-    else if (area === '' && /[0-9]동$/.test(w) && ROAD.test(next)) continue
+    if (area === '' && /[0-9]동$/.test(w) && ROAD.test(next)) continue
     // 이어지는 낱말은 도로명이거나 읍·면 뒤의 리뿐이다
     else if (area === '' ? isArea(w, kept.at(-1)) : ROAD.test(w) || /[0-9]가$/.test(w) || (/(읍|면)$/.test(area) && w.endsWith('리') && !/[0-9]/.test(w))) kept.push((area = w))
     // 시·구, 시도 없이 쓴 첫 낱말('강남 역삼동'), '마린시티 2로'의 앞 낱말

@@ -281,6 +281,16 @@ describe('usePhotoUploads 대기열', () => {
     expect(store.done.c1).toBeUndefined()
   })
 
+  it('올리기 작업에는 사진을 고른 순간의 사용자를 넘긴다', async () => {
+    const session = signIn()
+    const userId = session.user?.id
+    const store = usePhotoUploads()
+    store.add('c1', [file('a.jpg')])
+    await flush()
+
+    expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ userId }))
+  })
+
   it('사용자나 업체가 바뀌면 전부 abort하고 비운다', async () => {
     const session = signIn()
     const store = usePhotoUploads()

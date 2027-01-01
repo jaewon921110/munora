@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { priceQuote } from '../../../packages/pricing/src/index.ts'
+import { docDigest, priceQuote, renderQuoteDoc } from '../../../packages/pricing/src/index.ts'
 import { qdoc, golden } from '../../../packages/pricing/src/quote.fixture.ts'
 import { dbErrorCode, kstStamp, signQuote, type ConsultRow, type Membership, type QuoteRow, type SignDeps } from './sign.ts'
 import { makePng } from './png.fixture.ts'
@@ -53,16 +53,26 @@ function fakeDeps(over: Partial<SignDeps> = {}) {
     readQuoteCosts: vi.fn(async () => null),
     readSupplier: vi.fn(async () => ({ name: '', owner: '', bizNo: '', address: '', phone: '', footer: '' })),
     commit: vi.fn(async () => 'sig-1'),
-    // 승인 링크 deps는 이 파일의 시험에서 쓰지 않는다(타입을 맞추는 빈 대역).
-    approvalCreate: vi.fn(async () => ({ token: '', expiresAt: '' })),
-    approvalView: vi.fn(async () => ({ state: 'not_found' })),
-    approvalApprove: vi.fn(async () => undefined),
-    approvalRevise: vi.fn(async () => undefined),
     now: () => new Date('2026-12-31T15:30:00Z'),
     ...over,
   }
   return deps
 }
+
+// 화면이 보여 주는 미리보기(원가 없음)의 지문
+function hashOf(over: { customer?: Partial<ConsultRow>; date?: string } = {}): Promise<string> {
+  const c = { ...consultRow, ...over.customer }
+  return docDigest(renderQuoteDoc({
+    quoteNo: quoteRow.quoteNo,
+    date: over.date ?? '2027-01-01',
+    supplier: { name: '', owner: '', bizNo: '', address: '', phone: '', footer: '' },
+    customer: { name: c.customerName, phone: c.customerPhone, address: c.siteAddress },
+    input: golden(),
+    result: EXPECTED,
+    vatDisplay: qdoc().settings.vatDisplay,
+  }))
+}
+const HASH = await hashOf()
 
 function body(over: Record<string, unknown> = {}): string {
   return JSON.stringify({
@@ -72,6 +82,9 @@ function body(over: Record<string, unknown> = {}): string {
     signerName: '홍길동',
     signaturePng: SIG,
     agreed: true,
+    // fakeDeps의 지금(2026-12-31T15:30Z)은 한국 시각으로 2027-01-01이다
+    quoteDate: '2027-01-01',
+    docHash: HASH,
     ...over,
   })
 }
@@ -81,6 +94,15 @@ function post(raw: string, token: string | null = 'good'): Request {
   if (token !== null) headers.authorization = `Bearer ${token}`
   return new Request('https://example.test/functions/v1/sign-quote', { method: 'POST', headers, body: raw })
 }
+
+describe('서명은 직원 기기에서만', () => {
+  it.each(['approval_create', 'approval_view', 'approval_approve', 'approval_revise'])('링크 승인 요청(%s)은 받지 않는다', async (action) => {
+    const deps = fakeDeps()
+    const res = await signQuote(post(body({ action })), deps)
+    expect(res.status).toBe(400)
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+})
 
 describe('signQuote 정상 흐름', () => {
   it('정상 서명은 200과 서명 번호를 돌려주고 commit을 한 번 부른다', async () => {
@@ -121,7 +143,8 @@ describe('signQuote 정상 흐름', () => {
     const deps = fakeDeps({
       readConsult: vi.fn(async () => ({ ...consultRow, customerName: '<script>alert(1)</script>' })),
     })
-    const res = await signQuote(post(body()), deps)
+    const docHash = await hashOf({ customer: { customerName: '<script>alert(1)</script>' } })
+    const res = await signQuote(post(body({ docHash })), deps)
     expect(res.status).toBe(200)
     const args = vi.mocked(deps.commit).mock.calls[0][0]
     expect(args.docHtml).not.toContain('<script>')
@@ -356,5 +379,110 @@ describe('kstStamp와 dbErrorCode', () => {
     expect(dbErrorCode({ code: '23514', message: 'other' })).toBe('invalid_input')
     expect(dbErrorCode(null)).toBe('internal')
     expect(dbErrorCode('boom')).toBe('internal')
+  })
+})
+
+describe('고객이 본 문서와 저장되는 서명본', () => {
+  it('미리보기 뒤에 주소가 바뀌었으면 409 conflict이고 저장하지 않는다', async () => {
+    const deps = fakeDeps()
+    const res = await signQuote(post(body({ docHash: await hashOf({ customer: { siteAddress: '옛 주소' } }) })), deps)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ code: 'conflict' })
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+
+  it('업체·고객 정보가 같아도 금액 줄이 다르면(가격표가 달라지면) 받지 않는다', async () => {
+    const other = pricedDoc()
+    other.products[0].name = '다른 이름'
+    const deps = fakeDeps({ readPriceDoc: vi.fn(async () => other) })
+    const res = await signQuote(post(body()), deps)
+    expect(res.status).toBe(409)
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+
+  it('문서 지문을 보내지 않는 예전 화면·앱의 서명은 받지 않는다', async () => {
+    const deps = fakeDeps()
+    const res = await signQuote(post(body({ docHash: undefined })), deps)
+    expect(res.status).toBe(400)
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+})
+
+describe('견적 날짜와 크기', () => {
+  it('자정 전에 본 날짜를 그대로 찍는다', async () => {
+    const deps = fakeDeps()
+    const res = await signQuote(post(body({ quoteDate: '2026-12-31', docHash: await hashOf({ date: '2026-12-31' }) })), deps)
+    expect(res.status).toBe(200)
+    const docHtml = vi.mocked(deps.commit).mock.calls[0][0].docHtml
+    expect(docHtml).toContain('날짜 2026-12-31')
+    // 서명 시각은 견적 날짜가 아니라 서버가 서명을 받은 때다(DB의 signed_at과 같은 날)
+    expect(docHtml).toContain('홍길동 · 2027-01-01 00:30')
+    // DB의 signed_at에도 문서에 찍은 것과 같은 시각을 넘긴다
+    expect(deps.commit).toHaveBeenCalledWith(expect.objectContaining({ signedAt: '2026-12-31T15:30:00.000Z' }))
+  })
+
+  it('서버 날짜와 하루보다 어긋나면 409 date_mismatch', async () => {
+    const deps = fakeDeps()
+    const res = await signQuote(post(body({ quoteDate: '2026-12-30' })), deps)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ code: 'date_mismatch' })
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+
+  it('문 그림은 고객이 본 지문과 같아야 하고 저장 문서에 들어간다', async () => {
+    const images = golden().doors.map(() => ({ view3d: 'data:image/jpeg;base64,/9j/AAAA', drawing: 'data:image/png;base64,iVBORw0KGgoZZZZ' }))
+    const docHash = await docDigest(renderQuoteDoc({
+      quoteNo: quoteRow.quoteNo,
+      date: '2027-01-01',
+      supplier: { name: '', owner: '', bizNo: '', address: '', phone: '', footer: '' },
+      customer: { name: consultRow.customerName, phone: consultRow.customerPhone, address: consultRow.siteAddress },
+      input: golden(),
+      result: EXPECTED,
+      vatDisplay: qdoc().settings.vatDisplay,
+      images,
+    }))
+    const pinned = pricedDoc()
+    pinned.looks = true
+    const deps = fakeDeps({ readPriceDoc: vi.fn(async () => pinned) })
+    // 그림을 빼고 보내면 고객이 본 문서와 달라 받지 않는다
+    expect((await signQuote(post(body({ docHash })), deps)).status).toBe(409)
+    expect((await signQuote(post(body({ docHash, images })), deps)).status).toBe(200)
+    expect(vi.mocked(deps.commit).mock.calls[0][0].docHtml).toContain('data:image/jpeg;base64,/9j/AAAA')
+  })
+
+  it('문 모양이 고정되지 않은 가격표의 서명본에는 보낸 그림을 넣지 않는다', async () => {
+    const deps = fakeDeps()
+    const images = golden().doors.map(() => ({ drawing: 'data:image/png;base64,iVBORw0KGgoZZZZ' }))
+    expect((await signQuote(post(body({ images })), deps)).status).toBe(200)
+    expect(vi.mocked(deps.commit).mock.calls[0][0].docHtml).not.toContain('iVBORw0KGgoZZZZ')
+  })
+
+  it('문 모양이 게시된 상품의 문은 도면 없이는 서명되지 않는다', async () => {
+    const pictured = pricedDoc()
+    for (const p of pictured.products) p.template = 'triple'
+    const deps = fakeDeps({ readPriceDoc: vi.fn(async () => pictured) })
+    const res = await signQuote(post(body()), deps)
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ code: 'invalid_input' })
+    expect(deps.commit).not.toHaveBeenCalled()
+  })
+
+  it('문서가 저장 상한을 넘으면 413 too_large', async () => {
+    const big = pricedDoc()
+    for (const p of big.products) p.name = '가'.repeat(400_000)
+    const deps = fakeDeps({ readPriceDoc: vi.fn(async () => big) })
+    const docHash = await docDigest(renderQuoteDoc({
+      quoteNo: quoteRow.quoteNo,
+      date: '2027-01-01',
+      supplier: { name: '', owner: '', bizNo: '', address: '', phone: '', footer: '' },
+      customer: { name: consultRow.customerName, phone: consultRow.customerPhone, address: consultRow.siteAddress },
+      input: golden(),
+      result: priceQuote(big, golden()),
+      vatDisplay: big.settings.vatDisplay,
+    }))
+    const res = await signQuote(post(body({ docHash })), deps)
+    expect(res.status).toBe(413)
+    expect(await res.json()).toEqual({ code: 'too_large' })
+    expect(deps.commit).not.toHaveBeenCalled()
   })
 })

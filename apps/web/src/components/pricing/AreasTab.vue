@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { changedFields } from '../../lib/pricing'
+import { useMedia } from '../../lib/useMedia'
 import { UI } from '../../messages'
 import { usePricing, type AreaRow } from '../../stores/pricing'
 import AreaCell from './AreaCell.vue'
@@ -10,20 +11,7 @@ import MoneyInput from './MoneyInput.vue'
 // 640px 미만에서는 이름·출장비만 보이고, 나머지 칸은 이름 칸의 펼침 줄에 둔다.
 const store = usePricing()
 
-const NARROW = '(max-width: 639px)'
-const narrow = ref(false)
-let media: MediaQueryList | null = null
-function onMedia(e: MediaQueryListEvent): void {
-  narrow.value = e.matches
-}
-onMounted(() => {
-  media = window.matchMedia(NARROW)
-  narrow.value = media.matches
-  media.addEventListener('change', onMedia)
-})
-onUnmounted(() => {
-  media?.removeEventListener('change', onMedia)
-})
+const narrow = useMedia('(max-width: 639px)')
 
 // 이름 칸 밖의 나머지 칸(좁은 화면은 펼침 줄에 같은 순서로 보인다)
 const EXTRA = ['keywords', 'order', 'status', 'delete'] as const

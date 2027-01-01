@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PricingError, price, type Context, type PriceList, type Selection } from './index.ts'
+import { customLines, fillPercent, type LineItem } from './price.ts'
 
 function doc(): PriceList {
   return {
@@ -215,5 +216,52 @@ describe('price: 최종 리뷰 수정', () => {
     const d = doc()
     d.products[0].groupIds = ['color', 'color']
     expect(codeOf(() => price(d, sel(), ctx()))).toBe('invalid_doc')
+  })
+})
+
+describe('추정 원가 반올림', () => {
+  it('정확히 0.5원이 되는 비율 항목의 추정 원가는 올린다(250 × 68% × 95% = 161.5)', () => {
+    const line: LineItem = { kind: 'option', refId: 'x', name: 'x', quantity: 1, amount: 0, cost: 0, costEstimated: true }
+    const rule = { price: 68 } as Parameters<typeof fillPercent>[1][number]['rule']
+    fillPercent([{ ...line, refId: 'base', amount: 250 }, line], [{ line, rule }], 95)
+    expect(line).toMatchObject({ amount: 170, cost: 162 })
+  })
+})
+
+describe('큰 금액의 추정 원가', () => {
+  it('중간 곱이 2^53을 넘어도 1원이 틀리지 않는다', () => {
+    const [line] = customLines([{ name: 'x', qty: 999, price: 999_999_998_428 }], 95)
+    expect(line.cost).toBe(949_049_998_508_093)
+  })
+})
+
+describe('price: 실측 치수 추가금', () => {
+  const sized = (): PriceList => {
+    const d = doc()
+    Object.assign(d.products[0] ?? {}, { widthExtra: { baseMm: 1200, price: 15_000, cost: 10_000 }, heightExtra: { baseMm: 2200, price: 20_000 } })
+    return d
+  }
+  const extras = (widthMm: number, heightMm = 2200) =>
+    price(sized(), sel(), ctx({ widthMm, heightMm })).items.filter((i) => i.kind === 'auto').map((i) => [i.quantity, i.amount, i.cost])
+
+  it('기본 치수까지는 붙지 않는다', () => {
+    expect(extras(900)).toEqual([])
+    expect(extras(1200)).toEqual([])
+  })
+
+  it('넘은 만큼 100mm 단위로 올려서 센다', () => {
+    expect(extras(1201)).toEqual([[1, 15_000, 10_000]])
+    expect(extras(1220)).toEqual([[1, 15_000, 10_000]])
+    expect(extras(1300)).toEqual([[1, 15_000, 10_000]])
+    expect(extras(1301)).toEqual([[2, 30_000, 20_000]])
+  })
+
+  it('가로와 세로를 따로 센다. 원가가 없으면 추정한다', () => {
+    const q = price(sized(), sel(), ctx({ widthMm: 1220, heightMm: 2350 }))
+    expect(q.items.filter((i) => i.kind === 'auto').map((i) => [i.name, i.quantity, i.amount, i.cost])).toEqual([
+      ['가로 추가 (기본 1200mm, 실측 1220mm)', 1, 15_000, 10_000],
+      ['세로 추가 (기본 2200mm, 실측 2350mm)', 2, 40_000, 24_000],
+    ])
+    expect(q.subtotal).toBe(1_055_000)
   })
 })

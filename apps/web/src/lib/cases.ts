@@ -40,6 +40,23 @@ interface CaseRow {
   consult_photos: { id: string; day: string; service_id: string | null; created_at: string }[]
 }
 
+// 지도 핀의 대표 사진: 가장 최근 사례의 AS가 아닌 마지막 사진(list는 완료일 내림차순)
+export function coverOf(list: Case[]): { consultId: string; photoId: string } | undefined {
+  for (const item of list) {
+    const photo = item.photos.filter((p) => !p.serviceId).at(-1)
+    if (photo) return { consultId: item.consultId, photoId: photo.id }
+  }
+}
+
+// 같은 좌표의 핀은 가운데를 맞춰 옆으로 벌린다. 돌려주는 값은 핀마다의 가로 이동(px)
+export function spread(keys: string[], step: number): number[] {
+  return keys.map((key, i) => {
+    const total = keys.filter((k) => k === key).length
+    const nth = keys.slice(0, i).filter((k) => k === key).length
+    return (nth - (total - 1) / 2) * step
+  })
+}
+
 // shortcut: 최근 완료 500건. 넘으면 기간 고르기를 더한다.
 export async function listCases(): Promise<Case[]> {
   const { data, error } = await supabase
@@ -96,7 +113,7 @@ export async function downloadCases(
   tenantId: string,
   cases: Case[],
   onProgress: (done: number, total: number) => void,
-  job: { userId: string; signal: AbortSignal; allowed: () => Promise<boolean> },
+  job: { userId: string; signal: AbortSignal; allowed: (consultIds: string[]) => Promise<boolean> },
 ): Promise<void> {
   // 앱이 계정 변경을 알기 전에도 SDK의 세션은 바뀌어 있을 수 있어 둘 다 본다
   const check = async () => {
@@ -109,7 +126,7 @@ export async function downloadCases(
   // 권한 조회를 마지막 대기로 둔다. 뒤에 세션 확인을 더 기다리면 그사이의 회수를 놓친다
   const confirm = async () => {
     await check()
-    if (!(await job.allowed())) throw new Error('forbidden')
+    if (!(await job.allowed(cases.map((c) => c.consultId)))) throw new Error('forbidden')
     if (job.signal.aborted) throw new DOMException('cancelled', 'AbortError')
   }
   await confirm()
