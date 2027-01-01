@@ -546,6 +546,8 @@ export const UI = {
   schedule: {
     heading: '일정',
     section: '일정',
+    viewLabel: '보기 방식',
+    views: { list: '목록', calendar: '캘린더' },
     add: '일정 추가',
     newHeading: '새 일정',
     editHeading: '일정 수정',
@@ -679,6 +681,7 @@ export const UI = {
     voidLabel: (date: string, kind: string, amount: string) => `${date} ${kind} ${amount}원 취소`,
     confirmVoid: (date: string, kind: string, amount: string) =>
       `${date} ${kind} ${amount}원 기록을 취소할까요? 기록은 남고 취소 표시만 됩니다.`,
+    confirmLeave: '저장하지 않은 기록이 있습니다. 나갈까요?',
     alreadySaved: '앞서 저장된 기록이 있습니다. 원장을 확인한 뒤 다시 추가해 주세요.',
     vendorAlreadySaved: '앞서 저장된 거래처가 있습니다. 목록을 확인해 주세요.',
     vendorConflict: '다른 사람이 먼저 고쳤습니다. 입력한 값은 남아 있습니다. 닫고 다시 열면 새 내용이 보입니다.',

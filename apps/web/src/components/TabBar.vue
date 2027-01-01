@@ -27,6 +27,7 @@ const current = computed(() => String(route.name ?? ''))
       v-for="t in TABS"
       :key="t.to"
       :to="t.to"
+      :replace="t.big === true && current === 'consults'"
       class="tab"
       :class="{ on: t.names.includes(current), big: t.big, wide: t.wide }"
       :aria-current="t.names.includes(current) ? 'page' : undefined"
