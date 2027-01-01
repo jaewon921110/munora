@@ -88,6 +88,11 @@ function draw(item: Item): HTMLCanvasElement {
     g.strokeRect(from, top - frame - 18, to - from, 18)
     g.fillStyle = INK
     g.fillRect(left + w / 2 - 24, top - frame - 8, 48, 10)
+  } else if (over) {
+    g.fillStyle = '#ead9c0'
+    g.fillRect(from, top - frame - 12, to - from, 12)
+    g.lineWidth = 1.5
+    g.strokeRect(from, top - frame - 12, to - from, 12)
   } else if (slides(item.look.template)) {
     g.fillStyle = INK
     g.fillRect(from, top - frame - 8, to - from, 5)

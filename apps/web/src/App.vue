@@ -85,16 +85,16 @@ onUnmounted(() => {
 <style>
 /* 따뜻하고 친근하고 쉽게: 화면 색은 여기서만 정한다(캔버스·견적서 문서는 제외) */
 :root {
-  --bg: #fbf6ef;
-  --card: #fff;
-  --ink: #3b2b21;
-  --mut: #74604f;
-  --line: #eee2d3;
-  --edge: #a48a75;
-  --main: #b4532a;
-  --main-hover: #9c4522;
-  --soft: #fbe9dd;
-  --wash: #f6efe6;
+  --bg: #fdf3e4;
+  --card: #fffaf2;
+  --ink: #3d2a1e;
+  --mut: #7a5f4a;
+  --line: #f3e0c8;
+  --edge: #a87f60;
+  --main: #bd5127;
+  --main-hover: #a3431d;
+  --soft: #ffe6d3;
+  --wash: #faead6;
   --ok: #2f6b45;
   --ok-soft: #e3f1e6;
   --warn: #8a5a00;
@@ -145,6 +145,11 @@ body {
 :focus-visible {
   outline: 2px solid var(--main);
   outline-offset: 2px;
+}
+
+/* 화면이 바뀔 때 화면낭독기를 위해 제목으로 옮기는 초점은 테두리를 그리지 않는다(누를 수 없는 요소다) */
+main h1:focus-visible {
+  outline: none;
 }
 
 .screen {
@@ -440,7 +445,7 @@ button:disabled {
   }
 
   .secondary:hover:not(:disabled) {
-    background: #f6ddcc;
+    background: #ffd9bf;
   }
 }
 

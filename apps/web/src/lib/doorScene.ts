@@ -308,11 +308,6 @@ function panelLeaf(design: Design, i: number, leaf: Leaf, view: DoorView, kit: K
     const x = leaf.hinge === 'left' ? 0 : lw
     for (const y of [0.12, 0.5, 0.88]) g.add(rod(1.3, 9, steel, x, H * y, DEPTH / 2))
   }
-  if (look.template === 'single_slide') {
-    for (const x of [0.18, 0.82]) {
-      g.add(box(2.4, 6, 1.6, steel, lw * x, H + 1, 5), disc(2.6, 2, kit.dark, lw * x, H + 4.5, 5))
-    }
-  }
   if (leaf.handle) {
     const grip = handle(look.handle, H, kit)
     const inset = look.handle.startsWith('recessed') ? 3 : 7
@@ -337,16 +332,18 @@ function room(view: DoorView, kit: Kit): THREE.Group {
     new THREE.Vector2(700, 460),
     new THREE.Vector2(-700, 460),
   ])
-  const plaster = kit.mat('#e7e1d8', 0, 0.95)
-  g.add(mesh(new THREE.ExtrudeGeometry(wall, { depth: 6, bevelEnabled: false }), plaster, 0, 0, -18))
+  const plaster = kit.mat('#f6e4cb', 0, 0.95)
+  // 원슬라이딩은 문이 벽면을 따라 밀리므로 벽을 문짝 바로 뒤까지 내민다
+  const wallFront = look.template === 'single_slide' ? 3.5 : -12
+  g.add(mesh(new THREE.ExtrudeGeometry(wall, { depth: 6, bevelEnabled: false }), plaster, 0, 0, wallFront - 6))
   // 문 뒤: 현관. 유리 종류에 따라 비쳐 보이는 정도가 다르다. 여닫이는 현관쪽으로 연 문짝이 닿지 않게 뒤로 물린다
   const deep = slides(look.template) ? 90 : Math.max(90, W + 30)
-  g.add(box(W + 40, H + 20, 1, kit.mat('#d5cec3', 0, 0.95), 0, (H + 20) / 2, -deep))
-  g.add(box(W * 0.46, H * 0.82, 2, kit.mat('#4b4d52', 0.2, 0.6), W * 0.08, H * 0.41, 2 - deep))
-  g.add(box(2, 12, 2, kit.mat('#d6dade', 0.85, 0.3), W * 0.25, H * 0.42, 4 - deep))
+  g.add(box(W + 40, H + 20, 1, kit.mat('#ebd3b3', 0, 0.95), 0, (H + 20) / 2, -deep))
+  g.add(box(W * 0.46, H * 0.82, 2, kit.mat('#8a5a3b', 0.1, 0.6), W * 0.08, H * 0.41, 2 - deep))
+  g.add(box(2, 12, 2, kit.mat('#dcc08a', 0.85, 0.3), W * 0.25, H * 0.42, 4 - deep))
   g.add(box(12, 4, 16, kit.mat('#6d5846', 0, 0.8), -W * 0.24, 2, 30 - deep))
   for (const x of [-half - JAMB, half + JAMB]) g.add(box(2, H + HEAD, deep - 18, plaster, x + Math.sign(x), (H + HEAD) / 2, -(deep + 18) / 2))
-  const floor = mesh(new THREE.PlaneGeometry(1400, 520), kit.mat('#cdbba3', 0, 0.85), 0, -0.1, 60)
+  const floor = mesh(new THREE.PlaneGeometry(1400, 520), kit.mat('#cfa77a', 0, 0.85), 0, -0.1, 60)
   floor.rotation.x = -Math.PI / 2
   g.add(floor)
 
@@ -373,13 +370,15 @@ function room(view: DoorView, kit: Kit): THREE.Group {
   // 상부. 자동문은 구동부: 3연동은 문틀과 거의 같은 면의 바, 원슬라이딩은 벽에 덧댄 긴 함
   let face = 10
   if (view.auto) {
-    const [depth, z] = over ? [12, 11] : [16, 3]
+    const [depth, z] = over ? [12, wallFront + 6] : [16, 3]
     face = z + depth / 2
     g.add(box(span, 11, depth, kit.frame, mid, H + 5.5, z))
     g.add(box(span, 0.6, 0.4, kit.dark, mid, H + 9.5, face + 0.1))
   } else if (look.template === 'single_slide') {
-    g.add(box(span, 3, 7, track, mid, H + 8.5, 7))
-    for (const x of [mid - span / 2, mid + span / 2]) g.add(box(2, 5, 9, kit.dark, x, H + 8.5, 7))
+    // 벽에 붙는 덮개 함. 바퀴와 걸이는 함 안에 숨는다
+    face = wallFront + 9
+    g.add(box(span, 9, 9, look.rail ? track : kit.frame, mid, H + 4.5, wallFront + 4.5))
+    for (const x of [mid - span / 2, mid + span / 2]) g.add(box(1, 9.4, 9.4, kit.dark, x, H + 4.5, wallFront + 4.5))
   } else if (look.template === 'triple') {
     g.add(box(span, 3.6, 3, track, 0, H + 1.8, 11))
     for (const y of [0.8, 1.8, 2.8]) g.add(box(W, 0.4, 0.3, kit.dark, 0, H + y, 12.6))
@@ -396,7 +395,11 @@ function room(view: DoorView, kit: Kit): THREE.Group {
 
   if (look.switch && slides(look.template)) {
     const { oval, color } = SWITCH[look.switch]
-    const x = half + 20
+    // 원슬라이딩은 문이 밀려가지 않는 쪽 벽에 단다
+    const x = over && view.side === 'right' ? -half - 20 : half + 20
+    const plate = new THREE.Group()
+    plate.position.z = wallFront + 12
+    g.add(plate)
     const y = H * 0.52
     const ring = kit.mat('#cfd4d9', 0.9, 0.25)
     const face = kit.mat(color, 0.2, 0.25)
@@ -406,7 +409,7 @@ function room(view: DoorView, kit: Kit): THREE.Group {
         c.scale.z = 0.35
         return c
       }
-      g.add(capsule(5, 22, ring, -10.5), capsule(3.9, 22, face, -9.2))
+      plate.add(capsule(5, 22, ring, -10.5), capsule(3.9, 22, face, -9.2))
       const label = canvasTexture(128, 32, (c) => {
         c.font = '600 24px sans-serif'
         c.textAlign = 'center'
@@ -414,10 +417,10 @@ function room(view: DoorView, kit: Kit): THREE.Group {
         c.fillStyle = look.switch === 'oval_black' ? '#e8eaec' : '#3a3f45'
         c.fillText('PUSH', 64, 16)
       })
-      g.add(mesh(new THREE.PlaneGeometry(7, 1.75), new THREE.MeshBasicMaterial({ map: label, transparent: true }), x, y, -7.6))
+      plate.add(mesh(new THREE.PlaneGeometry(7, 1.75), new THREE.MeshBasicMaterial({ map: label, transparent: true }), x, y, -7.6))
     } else {
-      g.add(disc(6.5, 2, ring, x, y, -11), disc(5.1, 1.2, kit.mat('#2a2d31', 0.4, 0.4), x, y, -9.9), disc(4.6, 1.2, face, x, y, -9.6))
-      g.add(disc(0.45, 0.4, kit.mat('#8fb4d9', 0.2, 0.3), x, y + 3.2, -8.9))
+      plate.add(disc(6.5, 2, ring, x, y, -11), disc(5.1, 1.2, kit.mat('#2a2d31', 0.4, 0.4), x, y, -9.9), disc(4.6, 1.2, face, x, y, -9.6))
+      plate.add(disc(0.45, 0.4, kit.mat('#8fb4d9', 0.2, 0.3), x, y + 3.2, -8.9))
     }
   }
   return g
@@ -450,7 +453,7 @@ function setUp(renderer: THREE.WebGLRenderer, canvas: HTMLCanvasElement): DoorSc
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color('#f3ece2')
+  scene.background = new THREE.Color('#fbecd8')
   let envTarget: THREE.WebGLRenderTarget | null = null
   const surround = () => {
     envTarget?.dispose()
