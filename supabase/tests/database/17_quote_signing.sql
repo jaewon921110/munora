@@ -63,6 +63,7 @@ select ok(not has_table_privilege('service_role', 'public.quote_signature_costs'
 select ok(not has_table_privilege('service_role', 'public.quote_signature_costs', 'DELETE'), 'service_role은 서명 원가를 직접 지우지 못한다');
 select ok(has_table_privilege('service_role', 'public.quote_signatures', 'SELECT'), 'service_role은 서명본을 읽는다(Edge Function)');
 select ok(has_table_privilege('service_role', 'public.quote_signature_costs', 'SELECT'), 'service_role은 서명 원가를 읽는다(Edge Function)');
+select ok(has_table_privilege('service_role', 'public.price_list_versions', 'SELECT'), 'service_role은 가격표를 읽는다(Edge Function, 0047)');
 select ok(not has_function_privilege('authenticated', 'public.quote_sign_commit(uuid,uuid,integer,text,text,jsonb,jsonb,text,jsonb,timestamptz,timestamptz)', 'execute'), 'authenticated는 서명 함수를 못 부른다');
 select ok(not has_function_privilege('anon', 'public.quote_sign_commit(uuid,uuid,integer,text,text,jsonb,jsonb,text,jsonb,timestamptz,timestamptz)', 'execute'), 'anon도 못 부른다');
 select ok(has_function_privilege('service_role', 'public.quote_sign_commit(uuid,uuid,integer,text,text,jsonb,jsonb,text,jsonb,timestamptz,timestamptz)', 'execute'), 'service_role은 부른다');
