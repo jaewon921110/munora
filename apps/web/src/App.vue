@@ -91,8 +91,8 @@ onUnmounted(() => {
   --mut: #7a5f4a;
   --line: #f3e0c8;
   --edge: #a87f60;
-  --main: #bd5127;
-  --main-hover: #a3431d;
+  --main: #b04822;
+  --main-hover: #983e1a;
   --soft: #ffe6d3;
   --wash: #faead6;
   --ok: #2f6b45;
