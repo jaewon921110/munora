@@ -243,7 +243,7 @@ html {
   width: auto;
   min-height: 44px;
   margin: 0;
-  padding: 0 16px;
+  padding: 0 12px;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;

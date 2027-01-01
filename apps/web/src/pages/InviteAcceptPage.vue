@@ -128,7 +128,10 @@ async function useOtherAccount() {
         >
           {{ UI.invite.unusable }}
         </p>
-        <RouterLink :to="session.user ? '/' : '/login'">
+        <RouterLink
+          class="sub-link"
+          :to="session.user ? '/' : '/login'"
+        >
           {{ session.user ? UI.invite.toHome : UI.invite.toLogin }}
         </RouterLink>
       </template>

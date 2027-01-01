@@ -5,7 +5,11 @@ import { autoAsk, signIn } from './support/ui.ts'
 const VENDOR = 'E2E 자재'
 
 test('사장은 거래처 원장을 쓰고 취소하며, 상담 역할에게는 거래처가 없다', async ({ page, browser }) => {
-  await autoAsk(page, () => true)
+  const asked: string[] = []
+  await autoAsk(page, (message) => {
+    asked.push(message)
+    return !message.startsWith('입력한 내용') // 창을 닫을지 물으면 남는다
+  })
 
   const owner = await prepareOwner()
   const counselor = await addMember(owner, 'counselor', 'E2E 상담')
@@ -17,6 +21,22 @@ test('사장은 거래처 원장을 쓰고 취소하며, 상담 역할에게는 
   await page.getByRole('button', { name: '거래처 추가', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('이름', { exact: true }).fill(VENDOR)
+  // 브라우저 뒤로 가기는 화면을 옮기지 않고 창부터 닫는다. 입력한 내용이 있으면 묻는다.
+  await page.goBack()
+  await expect.poll(() => asked).toEqual(['입력한 내용이 사라집니다. 닫을까요?'])
+  await expect(page).toHaveURL(/\/vendors$/)
+  await expect(dialog.getByLabel('이름', { exact: true })).toHaveValue(VENDOR)
+  // "-" 앞의 Delete는 뒤의 숫자를 지우고, 고른 범위의 Delete는 고른 것만 지운다
+  const bizNo = dialog.getByLabel('사업자등록번호')
+  await bizNo.fill('1234567891')
+  await bizNo.evaluate((el: HTMLInputElement) => el.setSelectionRange(3, 3))
+  await bizNo.press('Delete')
+  await expect(bizNo).toHaveValue('123-56-7891')
+  await bizNo.fill('1234567891')
+  await bizNo.evaluate((el: HTMLInputElement) => el.setSelectionRange(6, 8))
+  await bizNo.press('Delete')
+  await expect(bizNo).toHaveValue('123-45-7891')
+  await bizNo.fill('')
   await dialog.getByRole('button', { name: '저장', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: VENDOR, exact: true })).toBeVisible()
 

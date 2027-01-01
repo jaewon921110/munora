@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { RouterLink, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import ConsultPath from '../components/consult/ConsultPath.vue'
 import ConsultForm from '../components/consult/ConsultForm.vue'
+import { ask, dismissAsk } from '../lib/ask'
 import { clock } from '../lib/clock'
 import { installBadge, today } from '../lib/schedule'
 import { UI } from '../messages'
@@ -113,14 +114,24 @@ function openDialog(): void {
 function openFromQuery(): void {
   if (route.query.new === undefined || dialog.value === null) return
   if (!dialog.value.open) openDialog()
-  void router.replace({ name: 'consults' })
+  if (window.history.state?.back === '/consults') router.back()
+  else void router.replace({ name: 'consults' })
 }
 onMounted(openFromQuery)
 watch(() => route.query.new, openFromQuery, { flush: 'post' })
 
-function closeDialog(): void {
-  if (!creating.value) dialog.value?.close()
+async function closeDialog(): Promise<void> {
+  if (creating.value) return
+  if (JSON.stringify(draft.value) !== JSON.stringify(blankFields()) && !(await ask(UI.common.confirmClose))) return
+  dialog.value?.close()
 }
+
+// 브라우저 뒤로 가기는 화면을 옮기지 않고 창부터 닫는다(안드로이드 뒤로 가기와 같게)
+onBeforeRouteLeave(() => {
+  if (!dialog.value?.open || session.membership === null) return true
+  if (!dismissAsk()) void closeDialog()
+  return false
+})
 
 async function createConsult(): Promise<void> {
   if (creating.value || !canCreate.value) return
@@ -318,6 +329,7 @@ async function createConsult(): Promise<void> {
       ref="dialog"
       class="consult-dialog"
       aria-labelledby="consult-dialog-title"
+      @cancel.prevent="closeDialog"
     >
       <form
         class="dialog-body"
@@ -395,7 +407,7 @@ h1 {
 .chips {
   display: flex;
   overflow-x: auto;
-  gap: 6px;
+  gap: 4px;
   margin-bottom: 16px;
 }
 
@@ -405,7 +417,7 @@ h1 {
   min-width: 44px;
   min-height: 44px;
   margin-top: 0;
-  padding: 0 8px;
+  padding: 0 4px;
   font-size: 14px;
   white-space: nowrap;
   border: 1px solid var(--edge);

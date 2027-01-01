@@ -29,7 +29,7 @@ export const dotDate = (date: string) => date.replaceAll('-', '.')
 export function isValidBizNo(value: string): boolean {
   if (value.trim() === '') return true
   const d = value.replace(/[\s-]/g, '')
-  if (!/^\d{10}$/.test(d)) return false
+  if (!/^\d{10}$/.test(d) || d === '0000000000') return false
   const n = [...d].map(Number)
   const sum = [1, 3, 7, 1, 3, 7, 1, 3, 5].reduce((s, w, i) => s + w * (n[i] ?? 0), Math.floor(((n[8] ?? 0) * 5) / 10))
   return (10 - (sum % 10)) % 10 === n[9]
@@ -56,4 +56,12 @@ export function typed(event: Event, format: (raw: string) => string): string {
   for (let seen = 0; at < shown.length && seen < before; at++) if (/\d/.test(shown.charAt(at))) seen++
   input.setSelectionRange?.(at, at)
   return shown
+}
+
+// Delete 바로 뒤의 "-"가 지워도 다시 붙는 것이면 커서를 넘긴다. 아니면 제자리에 멈춘다(keydown에 건다).
+export function skipDash(event: KeyboardEvent, format: (raw: string) => string): void {
+  const input = event.target as HTMLInputElement
+  const { value, selectionStart: at, selectionEnd } = input
+  if (event.key !== 'Delete' || at === null || at !== selectionEnd || value.charAt(at) !== '-') return
+  if (format(value.slice(0, at) + value.slice(at + 1)) === value) input.setSelectionRange(at + 1, at + 1)
 }

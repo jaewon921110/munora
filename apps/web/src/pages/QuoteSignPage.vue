@@ -561,9 +561,6 @@ watch(
               @change="onPadChange"
             />
           </div>
-          <p class="hint">
-            {{ UI.quote.sign.padHint }}
-          </p>
           <div class="pad-tools">
             <button
               type="button"

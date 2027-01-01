@@ -311,7 +311,10 @@ onMounted(load)
         >
           <p>
             {{ dotDate(item.doneOn) }} · {{ item.doorTypes.join(', ') || UI.cases.noDoorType }} ·
-            <RouterLink :to="`/consults/${item.consultId}`">
+            <RouterLink
+              class="sub-link"
+              :to="`/consults/${item.consultId}`"
+            >
               {{ UI.cases.openConsult(item.customerName) }}
             </RouterLink>
           </p>
