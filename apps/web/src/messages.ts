@@ -974,6 +974,7 @@ export const UI = {
   login: {
     heading: '로그인',
     submit: '로그인',
+    saveEmail: '아이디 저장',
   },
   noMembership: {
     heading: '소속 업체가 없습니다',
