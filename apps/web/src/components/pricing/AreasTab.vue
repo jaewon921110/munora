@@ -150,6 +150,7 @@ async function addArea(): Promise<void> {
                   maxlength="60"
                   class="name-input"
                   :value="a.name"
+                  :aria-label="`${a.name} ${UI.pricing.colName}`"
                   :aria-invalid="errors[`service_areas:${a.id}`] ? 'true' : undefined"
                   :aria-describedby="errors[`service_areas:${a.id}`] ? `err-area-${a.id}` : undefined"
                   :disabled="store.readonly"

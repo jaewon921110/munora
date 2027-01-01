@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { reactive, ref, useId } from 'vue'
-import { formatBizNo, formatPhone, isValidBizNo, isValidEmail, isValidPhone, typed } from '../../lib/format'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { ask, dismissAsk } from '../../lib/ask'
+import { formatBizNo, formatPhone, isValidBizNo, isValidEmail, isValidPhone, skipDash, typed } from '../../lib/format'
 import { VENDOR_INFO, type Vendor, type VendorInput, type VendorKind } from '../../lib/ledger'
 import { UI } from '../../messages'
 import { useLedger } from '../../stores/ledger'
+import { useSession } from '../../stores/session'
 
 // 거래처 추가·수정 대화상자. vendor가 없으면 추가.
 const props = defineProps<{ vendor: Vendor | null }>()
@@ -11,6 +14,7 @@ const emit = defineEmits<{ saved: [id: string] }>()
 
 const KINDS: VendorKind[] = ['supplier', 'customer', 'both']
 const ledger = useLedger()
+const session = useSession()
 const id = useId()
 const dialog = ref<HTMLDialogElement | null>(null)
 const nameEl = ref<HTMLInputElement | null>(null)
@@ -33,6 +37,7 @@ const problem = ref('')
 const nameBad = ref(false)
 // 열 때의 거래처. 저장이 충돌하면 다시 열기 전까지 남의 수정을 덮어쓰지 않는다.
 let base: Vendor | null = null
+let opened = ''
 
 function open(): void {
   base = props.vendor
@@ -43,15 +48,28 @@ function open(): void {
     active: base?.active ?? true,
     ...Object.fromEntries(VENDOR_INFO.map((k) => [k, base?.[k] ?? ''])),
   })
+  opened = JSON.stringify(draft)
   infoBad.value = null
   problem.value = ''
   nameBad.value = false
   dialog.value?.showModal()
 }
 
-function close(): void {
-  if (!ledger.saving) dialog.value?.close()
+async function close(): Promise<void> {
+  if (ledger.saving) return
+  if (JSON.stringify(draft) !== opened && !(await ask(UI.common.confirmClose))) return
+  dialog.value?.close()
 }
+
+// 브라우저 뒤로 가기는 화면을 옮기지 않고 창부터 닫는다(안드로이드 뒤로 가기와 같게)
+function keepOpen(): boolean {
+  if (!dialog.value?.open || session.membership === null) return true
+  if (!dismissAsk()) void close()
+  return false
+}
+onBeforeRouteLeave(keepOpen)
+// 방문 기록에서 다른 거래처로 바로 가는 것도 같다
+onBeforeRouteUpdate(keepOpen)
 
 async function submit(): Promise<void> {
   if (ledger.saving) return
@@ -95,71 +113,77 @@ defineExpose({ open })
       <h2 :id="`${id}-title`">
         {{ vendor ? UI.ledger.editVendor : UI.ledger.addVendor }}
       </h2>
-      <div class="field">
-        <label :for="`${id}-name`">{{ UI.ledger.name }}</label>
-        <input
-          :id="`${id}-name`"
-          ref="nameEl"
-          v-model="draft.name"
-          type="text"
-          maxlength="40"
-          required
-          autocomplete="off"
-          :aria-invalid="nameBad || undefined"
-          @input="nameBad = false"
-        >
-      </div>
-      <div class="field">
-        <label :for="`${id}-kind`">{{ UI.ledger.kind }}</label>
-        <select
-          :id="`${id}-kind`"
-          v-model="draft.kind"
-        >
-          <option
-            v-for="k in KINDS"
-            :key="k"
-            :value="k"
+      <fieldset
+        class="fields"
+        :disabled="ledger.saving"
+      >
+        <div class="field">
+          <label :for="`${id}-name`">{{ UI.ledger.name }}</label>
+          <input
+            :id="`${id}-name`"
+            ref="nameEl"
+            v-model="draft.name"
+            type="text"
+            maxlength="40"
+            required
+            autocomplete="off"
+            :aria-invalid="nameBad || undefined"
+            @input="nameBad = false"
           >
-            {{ UI.ledger.vendorKinds[k] }}
-          </option>
-        </select>
-      </div>
-      <div
-        v-for="key in VENDOR_INFO"
-        :key="key"
-        class="field"
-      >
-        <label :for="`${id}-${key}`">{{ UI.ledger.info[key] }}</label>
-        <input
-          :id="`${id}-${key}`"
-          :value="draft[key]"
-          :type="INFO[key].type"
-          :inputmode="INFO[key].mode"
-          :maxlength="INFO[key].max"
-          autocomplete="off"
-          :aria-invalid="infoBad === key || undefined"
-          @input="typeInfo(key, $event)"
+        </div>
+        <div class="field">
+          <label :for="`${id}-kind`">{{ UI.ledger.kind }}</label>
+          <select
+            :id="`${id}-kind`"
+            v-model="draft.kind"
+          >
+            <option
+              v-for="k in KINDS"
+              :key="k"
+              :value="k"
+            >
+              {{ UI.ledger.vendorKinds[k] }}
+            </option>
+          </select>
+        </div>
+        <div
+          v-for="key in VENDOR_INFO"
+          :key="key"
+          class="field"
         >
-      </div>
-      <div class="field">
-        <label :for="`${id}-memo`">{{ UI.ledger.memo }}</label>
-        <textarea
-          :id="`${id}-memo`"
-          v-model="draft.memo"
-          rows="3"
-          maxlength="500"
-        />
-      </div>
-      <label
-        v-if="vendor"
-        class="check"
-      >
-        <input
-          v-model="draft.active"
-          type="checkbox"
+          <label :for="`${id}-${key}`">{{ UI.ledger.info[key] }}</label>
+          <input
+            :id="`${id}-${key}`"
+            :value="draft[key]"
+            :type="INFO[key].type"
+            :inputmode="INFO[key].mode"
+            :maxlength="INFO[key].max"
+            autocomplete="off"
+            :aria-invalid="infoBad === key || undefined"
+            @input="typeInfo(key, $event)"
+            @keydown="INFO[key].format && skipDash($event, INFO[key].format)"
+          >
+        </div>
+        <div class="field">
+          <label :for="`${id}-memo`">{{ UI.ledger.memo }}</label>
+          <textarea
+            :id="`${id}-memo`"
+            v-model="draft.memo"
+            rows="3"
+            maxlength="500"
+          />
+        </div>
+        <label
+          v-if="vendor"
+          class="check"
         >
-        {{ UI.ledger.active }}
-      </label>
+          <input
+            v-model="draft.active"
+            type="checkbox"
+          >
+          {{ UI.ledger.active }}
+        </label>
+      </fieldset>
       <p
         role="alert"
         class="alert"
@@ -204,6 +228,13 @@ defineExpose({ open })
 
 .vendor-dialog::backdrop {
   background: rgb(59 43 33 / 0.4);
+}
+
+.fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 h2 {

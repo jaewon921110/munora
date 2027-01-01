@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBizNo, formatPhone, isValidBizNo, isValidEmail, isValidPhone } from './format'
+import { formatBizNo, formatPhone, isValidBizNo, isValidEmail, isValidPhone, skipDash } from './format'
 
 describe('formatPhone', () => {
   it.each([
@@ -63,4 +63,30 @@ describe('검사', () => {
     expect(isValidEmail('a@c..com')).toBe(false)
     expect(isValidEmail('a@.com')).toBe(false)
   })
+})
+
+describe('skipDash', () => {
+  const press = (value: string, start: number, end: number, key = 'Delete') => {
+    const input = { value, selectionStart: start, selectionEnd: end, setSelectionRange: (a: number, b: number) => { input.selectionStart = a; input.selectionEnd = b } }
+    skipDash({ target: input, key } as unknown as KeyboardEvent, formatPhone)
+    return [input.selectionStart, input.selectionEnd]
+  }
+
+  it('Delete 바로 뒤가 "-"면 커서를 넘겨 뒤의 숫자가 지워지게 한다', () => {
+    expect(press('010-1234-5678', 3, 3)).toEqual([4, 4])
+  })
+
+  it.each([
+    ['고른 범위가 있으면', '010-1234-5678', 8, 10, 'Delete'],
+    ['"-" 앞이 아니면', '010-1234-5678', 1, 1, 'Delete'],
+    ['Backspace면', '010-1234-5678', 3, 3, 'Backspace'],
+    ['글이 섞인 값이면', '010-1234 (아내)', 3, 3, 'Delete'],
+    ['사람이 친 "-"면(지워도 다시 붙지 않는다)', '8210-1234-5678', 4, 4, 'Delete'],
+  ])('%s 손대지 않는다', (_, value, start, end, key) => {
+    expect(press(value, start, end, key)).toEqual([start, end])
+  })
+})
+
+it('전부 0인 사업자등록번호는 받지 않는다', () => {
+  expect(isValidBizNo('000-00-00000')).toBe(false)
 })

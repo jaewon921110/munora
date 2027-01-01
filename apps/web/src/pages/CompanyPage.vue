@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import HomeLink from '../components/HomeLink.vue'
 import { ask } from '../lib/ask'
-import { formatBizNo, formatPhone, typed } from '../lib/format'
+import { formatBizNo, formatPhone, skipDash, typed } from '../lib/format'
 import { UI } from '../messages'
 import { useCompany, type CompanyForm } from '../stores/company'
 import { useSession } from '../stores/session'
@@ -84,6 +84,7 @@ async function save() {
           :maxlength="UI.company.maxLength[key]"
           :disabled="!company.loaded || company.readonly"
           @input="reformat(key, $event)"
+          @keydown="FORMATS[key] && skipDash($event, FORMATS[key])"
         >
       </div>
       <p class="field-hint">

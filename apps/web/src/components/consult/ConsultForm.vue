@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { formatPhone, isValidPhone, typed } from '../../lib/format'
+import { formatPhone, isValidPhone, skipDash, typed } from '../../lib/format'
 import { UI } from '../../messages'
 import { isConsultNameValid, type ConsultFields, type Member } from '../../stores/consults'
 
@@ -78,6 +78,7 @@ function memberLabel(m: Member): string {
         :aria-invalid="phoneInvalid"
         aria-describedby="consult-phone-error"
         @input="setText('customerPhone', typed($event, formatPhone))"
+        @keydown="skipDash($event, formatPhone)"
         @blur="phoneTouched = true"
       >
       <p

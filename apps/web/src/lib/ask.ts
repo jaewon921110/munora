@@ -5,8 +5,10 @@ let close: ((ok: boolean) => void) | null = null
 let shown: Promise<boolean> = Promise.resolve(false)
 
 // 열린 창을 '취소'로 닫는다. 화면이 바뀌면 묻던 일은 더는 맞지 않는다.
-export function dismissAsk(): void {
+export function dismissAsk(): boolean {
+  const open = close !== null
   close?.(false)
+  return open
 }
 
 function show(message: string, choice: boolean): Promise<boolean> {
