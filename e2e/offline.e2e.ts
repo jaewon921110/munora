@@ -139,7 +139,7 @@ test('끊긴 채 고친 견적은 기기에 남고, 연결되면 올라간다', 
 
   await test.step('못 올린 견적이 있으면 로그아웃 전에 묻고, 동의하면 기기에서 지운다', async () => {
     const drafts = (p: Page) => p.evaluate(() => new Promise<number>((resolve, reject) => {
-      const open = indexedDB.open('doorflow-drafts', 1)
+      const open = indexedDB.open('doorflow-drafts')
       open.onerror = () => reject(open.error)
       open.onsuccess = () => {
         const count = open.result.transaction('quotes').objectStore('quotes').count()
@@ -150,6 +150,51 @@ test('끊긴 채 고친 견적은 기기에 남고, 연결되면 올라간다', 
     await open(p, a)
     await block(p)
     await setWidth(p, '995')
+    await expect(p.getByText(SAVED_ON_DEVICE, { exact: true })).toBeVisible()
+    // 예전 화면이 남긴 버전 1 저장소의 초안은 새 화면이 올려 받는다(앱이 안 도는 같은 출처의 파일에서 만든다).
+    // 예전 탭(old)이 연결을 붙든 동안 새 화면은 시작하지 않고, 닫히면 새로 고치지 않아도 초안을 불러와 올린다.
+    // 다른 탭의 연결이 남아 있으면 지우기가 기다린다
+    await page.close()
+    await p.goto('/munora-symbol.svg')
+    const oldTab = await context.newPage()
+    await oldTab.goto('/munora-symbol.svg')
+    await oldTab.evaluate(async () => {
+      const done = <T>(req: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      })
+      const now = await done(indexedDB.open('doorflow-drafts'))
+      const read = now.transaction('quotes').objectStore('quotes')
+      const [keys, values] = await Promise.all([done(read.getAllKeys()), done(read.getAll())])
+      now.close()
+      await done(indexedDB.deleteDatabase('doorflow-drafts'))
+      const req = indexedDB.open('doorflow-drafts', 1)
+      req.onupgradeneeded = () => void req.result.createObjectStore('quotes')
+      const old = await done(req)
+      for (const [i, key] of keys.entries()) await done(old.transaction('quotes', 'readwrite').objectStore('quotes').put(values[i], key))
+      Object.assign(window, { held: old })
+    })
+    await unblock(p)
+    const notice = p.getByText('이전 화면이 열린 다른 탭을 닫아 주세요', { exact: false })
+    await p.goto(`/quotes/${a}`)
+    await expect(notice).toBeVisible(RETRY)
+    // 앞선 요청이 막힌 채라 새로 연 요청은 아무 신호도 받지 못한다. 그래도 같은 안내가 나온다.
+    await p.reload()
+    await expect(notice).toBeVisible(RETRY)
+    expect(await quoteJson(owner, a)).toContain('"widthMm":990')
+    await oldTab.close()
+    await expandDoor(p)
+    await expectServerWidth(owner, a, '995')
+    await expect.poll(() => drafts(p)).toBe(0)
+    // 예전 화면은 이제 이 저장소를 열지 못한다
+    expect(await p.evaluate(() => new Promise<string>((resolve) => {
+      const req = indexedDB.open('doorflow-drafts', 1)
+      req.onsuccess = () => resolve('opened')
+      req.onerror = () => resolve(req.error?.name ?? '')
+    }))).toBe('VersionError')
+    await open(p, a)
+    await block(p)
+    await setWidth(p, '996')
     await expect(p.getByText(SAVED_ON_DEVICE, { exact: true })).toBeVisible()
     await p.getByRole('link', { name: '상담으로', exact: true }).click()
     await p.getByRole('link', { name: '더보기', exact: true }).click()

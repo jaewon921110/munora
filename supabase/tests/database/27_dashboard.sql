@@ -228,7 +228,7 @@ update public.memberships set perms = '{}' where user_id = current_setting('t.c1
 -- 완료하면 들어오고, 완료를 취소하면 빠진다
 select set_config('t.u', pg_temp.signed('t.c1', 700000)::text, true);
 select tests.as_user(current_setting('t.owner')::uuid);
-select set_config('t.iu', pg_temp.mk(current_setting('t.u')::uuid, -1)::text, true);
+select set_config('t.iu', pg_temp.mk(current_setting('t.u')::uuid, -1, array[current_setting('t.st')::uuid])::text, true);
 select public.schedule_done(current_setting('t.iu')::uuid, 1);
 select ok(public.dashboard_sales() -> 'days'
           @> jsonb_build_array(jsonb_build_object('date', current_setting('t.today')::date - 1)), '완료하면 매출에 들어온다');

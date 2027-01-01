@@ -24,6 +24,11 @@ function codeOf(fn: () => unknown): string | null {
 }
 
 describe('parseQuoteInput', () => {
+  it('직접 입력 줄의 작업 항목 표시를 받는다', () => {
+    const custom = [{ name: '철거비', qty: 2, price: 50_000, item: 'w1', perDoor: true }]
+    expect(parseQuoteInput({ ...ok(), custom }).custom).toEqual(custom)
+  })
+
   it('올바른 입력은 그대로 돌려준다', () => expect(parseQuoteInput(ok())).toEqual(ok()))
 
   it('위치 이름 앞뒤 공백은 잘라 저장한다', () =>

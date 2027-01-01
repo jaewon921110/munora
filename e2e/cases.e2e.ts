@@ -31,7 +31,7 @@ test('완료한 상담의 사진이 시공 사례에 뜨고, 폴더로 내려받
   await page.getByRole('button', { name: '서명 완료', exact: true }).click()
   await page.waitForURL(/\/signed$/)
   const scheduleId = await owner.rpc('schedule_save', {
-    p_id: null, p_version: null, p_consult: consultId, p_kind: 'install', p_on: today, p_at: null, p_memo: '', p_crew: [],
+    p_id: null, p_version: null, p_consult: consultId, p_kind: 'install', p_on: today, p_at: null, p_memo: '', p_crew: [owner.userId],
   })
   await owner.rpc('schedule_done', { p_id: scheduleId, p_version: 1 })
 

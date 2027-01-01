@@ -15,6 +15,17 @@ function twoCustom(): QuoteInput {
 }
 
 describe('mergeCustomCosts', () => {
+  it('작업 항목 표시를 남긴다', () => {
+    const input = { ...golden(), custom: [{ name: '철거비', qty: 2, price: 50_000, item: 'w1', perDoor: true }] }
+    expect(mergeCustomCosts(input, [null]).input.custom).toEqual(input.custom)
+  })
+
+  it('청구 줄의 원가는 항목별 칸에서 온다(줄 배열의 값은 쓰지 않는다)', () => {
+    const input = { ...golden(), custom: [{ name: '보강', qty: 1, price: 1 }, { name: '철거비', qty: 2, price: 50_000, item: 'w1' }] }
+    expect(mergeCustomCosts(input, [100, 7], { w1: 900 }).input.custom.map((c) => c.cost)).toEqual([100, 900])
+    expect(mergeCustomCosts(input, null, null).input.custom.map((c) => c.cost)).toEqual([undefined, undefined])
+  })
+
   it('직접 입력이 없고 원가 행도 없으면 none', () => {
     const input = { ...golden(), custom: [] }
     const merged = mergeCustomCosts(input, null)

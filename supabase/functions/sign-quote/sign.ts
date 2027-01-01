@@ -27,7 +27,7 @@ export interface Membership { tenantStatus: string; perms: EffectiveInput }
 export interface QuoteRow { id: string; consultId: string; version: number; status: string; quoteNo: string; priceListVersionId: string; input: unknown }
 export interface ConsultRow { status: string; customerName: string; customerPhone: string; siteAddress: string }
 // updatedAt은 DB가 준 문자열 그대로 되돌려 보낸다(Date로 바꾸면 마이크로초가 잘린다).
-export interface QuoteCosts { custom: (number | null)[]; updatedAt: string }
+export interface QuoteCosts { custom: (number | null)[]; items: Record<string, number | null>; updatedAt: string }
 export interface CommitArgs {
   userId: string
   quoteId: string
@@ -131,10 +131,10 @@ export function dbErrorCode(e: unknown): SignErrorCode {
 }
 
 // 입력·가격표·원가를 합쳐 가격을 계산한다. 합계 비교 전 단계다.
-function priceOf(quote: QuoteRow, priceDoc: unknown, costRow: (number | null)[] | null) {
+function priceOf(quote: QuoteRow, priceDoc: unknown, costRow: QuoteCosts | null) {
   return guard(() => {
     const parsed = parseQuoteInput(quote.input)
-    const merged = mergeCustomCosts(parsed, costRow)
+    const merged = mergeCustomCosts(parsed, costRow?.custom ?? null, costRow?.items ?? null)
     const priced = parsePriceList(priceDoc)
     const result = priceQuote(priced, merged.input)
     const pictured = merged.input.doors.map((d) => priced.products.find((p) => p.id === d.productId)?.template !== undefined)
@@ -205,7 +205,7 @@ export async function prepareQuote(
   const costRow = await deps.readQuoteCosts(quote.id)
   const supplier = await deps.readSupplier(token)
 
-  const priced = priceOf(quote, priceDoc, costRow?.custom ?? null)
+  const priced = priceOf(quote, priceDoc, costRow)
   if (priced.input.doors.some((d) => d.context.widthMm < MIN_DOOR_MM || d.context.heightMm < MIN_DOOR_MM)) {
     throw new SignError('invalid_input')
   }

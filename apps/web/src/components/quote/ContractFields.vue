@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { QUOTE_LIMITS, type PriceList, type QuoteInput } from '@munora/pricing'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ask } from '../../lib/ask'
 import { MONEY_MAX, dropCustomAt, parseCostDraft, parseCount, parseRange, shiftDrafts, type Costs } from '../../lib/quote'
+import { listWorkItems, type WorkItem } from '../../lib/workItems'
 import { UI } from '../../messages'
 
 // 계약 항목: 출장 지역, 직접 입력 줄(이름·수량·단가, 원가는 can.cost일 때만), 상담자 할인율.
@@ -70,6 +71,13 @@ function costError(i: number): string {
   return c == null ? UI.quote.countInvalidEmpty : UI.quote.countInvalidKept(fmt(c))
 }
 
+function setPay(pay: 'cash' | 'card'): void {
+  emit('edit', (input) => {
+    input.pay = pay
+  })
+  emit('flush')
+}
+
 function setArea(e: Event): void {
   const v = (e.target as HTMLSelectElement).value
   emit('edit', (input) => {
@@ -117,16 +125,48 @@ function addRow(): void {
   emit('flush')
 }
 
+// 청구 항목(작업 항목 0050). 고르면 직접 입력 줄이 되고, 금액·수량은 그 줄에서 고친다.
+const billable = ref<WorkItem[]>([])
+const billableFailed = ref(false)
+onMounted(async () => {
+  try {
+    billable.value = (await listWorkItems()).filter((w) => w.billed)
+  } catch {
+    billableFailed.value = true
+  }
+})
+const picked = (id: string) => props.input.custom.some((c) => c.item === id)
+// 고른 뒤에 문당·현장당이 바뀐 줄은 서명할 수 없다
+const unitChanged = (line: QuoteInput['custom'][number]) =>
+  billable.value.some((w) => w.id === line.item && (w.unit === 'door') !== (line.perDoor === true))
+
+async function toggleItem(item: WorkItem, e: Event): Promise<void> {
+  const box = e.target as HTMLInputElement
+  if (!box.checked) {
+    if (!(await removeRow(props.input.custom.findIndex((c) => c.item === item.id)))) box.checked = true
+    return
+  }
+  const perDoor = item.unit === 'door'
+  emit('edit', (input, costs) => {
+    const qty = perDoor ? Math.max(1, input.doors.length) : 1
+    input.custom.push({ name: item.name, qty, price: item.amount, item: item.id, ...(perDoor ? { perDoor } : {}) })
+    costs.push(null)
+  })
+  emit('flush')
+}
+
 // 줄을 지우면 칸 글자도 버린다(줄 번호가 바뀌므로). 원가는 같은 자리에서 함께 지운다.
-async function removeRow(i: number): Promise<void> {
-  // 적은 것이 있는 줄만 묻는다
+async function removeRow(i: number): Promise<boolean> {
+  // 적은 것이 있는 줄만 묻는다. 청구 항목을 고른 그대로면 묻지 않는다.
   const line = props.input.custom[i]
-  if ((line.name !== '' || line.price !== 0) && !(await ask(UI.quote.contract.confirmRemove))) return
+  const untouched = billable.value.some((w) => w.id === line.item && w.name === line.name && w.amount === line.price)
+  if (!untouched && (line.name !== '' || line.price !== 0) && !(await ask(UI.quote.contract.confirmRemove))) return false
   drafts.value = shiftDrafts(drafts.value, i)
   emit('edit', (input, costs) => {
     dropCustomAt(input.custom, costs, i)
   })
   emit('flush')
+  return true
 }
 </script>
 
@@ -163,6 +203,32 @@ async function removeRow(i: number): Promise<void> {
       </select>
     </div>
 
+    <fieldset
+      v-if="billable.length || billableFailed"
+      class="billable"
+      :disabled="readonly"
+    >
+      <legend>{{ UI.quote.contract.billed }}</legend>
+      <p
+        v-if="billableFailed"
+        class="notice"
+      >
+        {{ UI.quote.contract.billedFailed }}
+      </p>
+      <label
+        v-for="item in billable"
+        :key="item.id"
+      >
+        <input
+          type="checkbox"
+          :checked="picked(item.id)"
+          :disabled="!picked(item.id) && input.custom.length >= MAX_CUSTOM"
+          @change="toggleItem(item, $event)"
+        >
+        {{ item.name }} ({{ UI.workItems.units[item.unit] }} {{ fmt(item.amount) }})
+      </label>
+    </fieldset>
+
     <div class="custom">
       <h3>{{ UI.quote.contract.custom }}</h3>
       <p
@@ -184,10 +250,17 @@ async function removeRow(i: number): Promise<void> {
               type="text"
               maxlength="60"
               :value="line.name"
+              :readonly="line.item !== undefined"
               :disabled="readonly"
               @input="setName(i, $event)"
               @blur="emit('flush')"
             >
+            <p
+              v-if="unitChanged(line)"
+              class="err"
+            >
+              {{ UI.quote.contract.unitChanged }}
+            </p>
           </div>
           <div class="nums">
             <div class="field">
@@ -197,6 +270,7 @@ async function removeRow(i: number): Promise<void> {
                 type="text"
                 inputmode="numeric"
                 :value="textOf(`${i}:qty`, String(line.qty))"
+                :readonly="line.perDoor"
                 :disabled="readonly"
                 :aria-invalid="isBad(`${i}:qty`) ? 'true' : undefined"
                 :aria-describedby="isBad(`${i}:qty`) ? `custom-${i}-qty-err` : undefined"
@@ -317,10 +391,37 @@ async function removeRow(i: number): Promise<void> {
         {{ UI.quote.contract.discountCap(doc.settings.maxDiscountPct) }}
       </p>
     </div>
+
+    <fieldset
+      class="pay"
+      :disabled="readonly"
+    >
+      <legend>{{ UI.quote.contract.pay }}</legend>
+      <label
+        v-for="(label, key) in UI.quote.contract.pays"
+        :key="key"
+        class="check"
+      >
+        <input
+          type="radio"
+          name="contract-pay"
+          :value="key"
+          :checked="(input.pay ?? 'card') === key"
+          @change="setPay(key)"
+        >
+        {{ label }}
+      </label>
+    </fieldset>
   </section>
 </template>
 
 <style scoped>
+.pay {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .contract {
   display: flex;
   flex-direction: column;
@@ -353,6 +454,24 @@ h3 {
 .field > label {
   font-size: 14px;
   color: var(--mut);
+}
+
+.billable {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.billable legend {
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+
+.billable label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
 }
 
 .lines {

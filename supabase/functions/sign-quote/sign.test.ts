@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { docDigest, previousLayout, priceQuote, renderQuoteDoc } from '../../../packages/pricing/src/index.ts'
 import { qdoc, golden } from '../../../packages/pricing/src/quote.fixture.ts'
-import { dbErrorCode, kstStamp, signQuote, type ConsultRow, type Membership, type QuoteRow, type SignDeps } from './sign.ts'
+import { prepareQuote, dbErrorCode, kstStamp, signQuote, type ConsultRow, type Membership, type QuoteRow, type SignDeps } from './sign.ts'
 import { makePng } from './png.fixture.ts'
 
 const UUID = '3f2b8c1e-6a4d-4b7e-9c21-0d5e8f7a1b2c'
@@ -164,7 +164,7 @@ describe('signQuote 정상 흐름', () => {
   })
 
   it('원가 행이 있으면 merged, 없으면 missing이고 여전히 200', async () => {
-    const merged = fakeDeps({ readQuoteCosts: vi.fn(async () => ({ custom: [1234], updatedAt: '2026-01-01T00:00:00.123456+00:00' })) })
+    const merged = fakeDeps({ readQuoteCosts: vi.fn(async () => ({ custom: [1234], items: {}, updatedAt: '2026-01-01T00:00:00.123456+00:00' })) })
     const r1 = await signQuote(post(body()), merged)
     expect(r1.status).toBe(200)
     expect(vi.mocked(merged.commit).mock.calls[0][0].costs.customCosts).toBe('merged')
@@ -304,12 +304,26 @@ describe('signQuote 견적 상태', () => {
 
   it('원가를 읽은 시각을 그대로 commit에 넘기고, 행이 없으면 -infinity', async () => {
     const at = '2026-01-01T00:00:00.123456+00:00'
-    const withRow = fakeDeps({ readQuoteCosts: vi.fn(async () => ({ custom: [1], updatedAt: at })) })
+    const withRow = fakeDeps({ readQuoteCosts: vi.fn(async () => ({ custom: [1], items: {}, updatedAt: at })) })
     await signQuote(post(body()), withRow)
     expect(withRow.commit).toHaveBeenCalledWith(expect.objectContaining({ costsAt: at }))
     const without = fakeDeps()
     await signQuote(post(body()), without)
     expect(without.commit).toHaveBeenCalledWith(expect.objectContaining({ costsAt: '-infinity' }))
+  })
+
+  // 현장 서명과 승인 링크가 함께 쓰는 준비 단계
+  it('청구 줄의 원가는 항목별 칸에서 읽어 서명 원가에 넣는다', async () => {
+    // 단가 0인 청구 줄을 더하면 합계는 그대로다
+    const input = { ...golden(), custom: [...golden().custom, { name: '철거비', qty: 1, price: 0, item: 'w1' }] }
+    const costOf = async (items: Record<string, number | null>) => {
+      const deps = fakeDeps({
+        readQuote: vi.fn(async () => ({ ...quoteRow, input })),
+        readQuoteCosts: vi.fn(async () => ({ custom: input.custom.map(() => null), items, updatedAt: '2026-01-01T00:00:00.123456+00:00' })),
+      })
+      return (await prepareQuote(deps, 'good', { quoteId: UUID, version: 1, total: EXPECTED.total })).costs.total
+    }
+    expect((await costOf({ w1: 900 })) - (await costOf({}))).toBe(900)
   })
 
   it.each(['widthMm', 'heightMm'])('%s가 최소 치수보다 작으면 400 invalid_input, commit 미호출', async (key) => {

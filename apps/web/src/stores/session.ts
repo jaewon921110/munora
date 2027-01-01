@@ -3,6 +3,7 @@ import { PERMISSION_KEYS, ROLES, effectivePerm, type EffectiveInput, type Permis
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { TERMS_VERSION } from '../lib/legal'
+import { stopPush } from '../lib/push'
 import { supabase } from '../lib/supabase'
 import { messageFor } from '../messages'
 
@@ -210,6 +211,7 @@ export const useSession = defineStore('session', () => {
   }
 
   async function signOut(): Promise<void> {
+    await stopPush()
     const { error } = await supabase.auth.signOut({ scope: 'local' })
     clearState()
     if (error) throw new Error(messageFor(error))

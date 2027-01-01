@@ -211,11 +211,11 @@ export function promoLines(doc: PriceList, options: Record<string, string[]>, pr
 }
 
 // 상담자 할인(상한으로 자름) → 공급가 → 부가세 → 합계.
-export function settle(base: number, discountPct: number, settings: Settings): Settled {
+export function settle(base: number, discountPct: number, settings: Settings, pay?: 'cash' | 'card'): Settled {
   const rate = Math.min(settings.maxDiscountPct, Math.max(0, discountPct))
   const discount = Math.round((base * rate) / 100)
   const supply = base - discount
-  const vat = Math.round((supply * settings.vatRatePct) / 100)
+  const vat = pay === 'cash' ? 0 : Math.round((supply * settings.vatRatePct) / 100)
   return { rate, discount, supply, vat, total: supply + vat }
 }
 

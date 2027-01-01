@@ -18,6 +18,7 @@ import { ERROR_MESSAGES, UI } from '../messages'
 import { useDrafts } from '../stores/drafts'
 import { useQuoteEditor } from '../stores/quoteEditor'
 import { useSession } from '../stores/session'
+import { loadOptionImages } from '../lib/optionImages'
 
 const MAX_DOORS = QUOTE_LIMITS.maxDoors
 const UNDO_MS = 8000
@@ -26,6 +27,8 @@ const route = useRoute()
 const router = useRouter()
 const store = useQuoteEditor()
 const session = useSession()
+// 옵션 그림은 없어도 견적을 쓰는 데 지장이 없다
+if (session.membership) loadOptionImages(session.membership.tenantId).catch(() => {})
 const drafts = useDrafts()
 const quoteId = computed(() => String(route.params.id))
 
@@ -218,6 +221,7 @@ function closeCustomer(): void {
 // 서명 받기: 고객 보기였다면 주소에 customer=1을 남겨 돌아올 때 같은 보기로 연다. 저장이 끝나야 서명 화면으로 간다.
 async function goSign(): Promise<void> {
   if (signNote.value !== '') return
+  if (store.draftUnread && !(await ask(UI.quote.confirmUnreadDraft))) return
   if (!(await store.flush())) return
   // 어느 보기에서 왔든 뒤로 가기·되돌리기는 고객 보기로 간다
   await router.replace({ query: { customer: '1' } })

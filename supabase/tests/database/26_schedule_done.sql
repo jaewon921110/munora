@@ -63,7 +63,7 @@ select set_config('t.b', pg_temp.mk(current_setting('t.z')::uuid, 'install', 7, 
 select set_config('t.mz', pg_temp.mk(current_setting('t.z')::uuid, 'measure', -5, array[current_setting('t.st')::uuid])::text, true);
 select set_config('t.mx', pg_temp.mk(current_setting('t.x')::uuid, 'measure', 0, array[current_setting('t.st')::uuid])::text, true);
 select set_config('t.ix', pg_temp.mk(current_setting('t.x')::uuid, 'install', -1, null)::text, true);
-select set_config('t.iy', pg_temp.mk(current_setting('t.y')::uuid, 'install', 0, null)::text, true);
+select set_config('t.iy', pg_temp.mk(current_setting('t.y')::uuid, 'install', 0, array[current_setting('t.st')::uuid])::text, true);
 
 -- 1. 실행 권한
 select tests.as_service();
@@ -114,7 +114,7 @@ select throws_ok(format('select public.schedule_save(%L, 2, %L, %L, %L, null, %L
 select throws_ok(format('select public.schedule_cancel(%L, 2)', current_setting('t.a')), 'P0001', 'schedule_locked', '완료한 일정은 취소 불가');
 
 -- 4. 완료 뒤 재방문
-select set_config('t.c', pg_temp.mk(current_setting('t.z')::uuid, 'install', 0, null)::text, true);
+select set_config('t.c', pg_temp.mk(current_setting('t.z')::uuid, 'install', 0, array[current_setting('t.st')::uuid])::text, true);
 select lives_ok(format('select public.schedule_done(%L, 1)', current_setting('t.c')), '재방문 완료');
 select tests.as_service();
 select is((select done_on from public.consults where id = current_setting('t.z')::uuid), current_setting('t.today')::date - 1,

@@ -85,9 +85,39 @@ export const useDrafts = defineStore('drafts', () => {
     })
   }
 
-  function get(userId: string, quoteId: string): Promise<Draft | null> {
+  // 원가 필드만 지운다. 번호는 두어, 이 초안을 열고 있는 화면의 다음 저장이 남의 쓰기로 보이지 않는다.
+  function stripCosts(userId: string, quoteId: string): Promise<void> {
+    return run<undefined>(undefined, async (b) => {
+      await b.update(keyOf(userId, quoteId), (prev) => {
+        if (prev === undefined) return undefined
+        const kept = [prev.costs, prev.savedCosts, Object.keys(prev.items ?? {}), Object.keys(prev.savedItems ?? {})]
+        return kept.some((v) => v.length > 0) ? { ...prev, costs: [], savedCosts: [], items: {}, savedItems: {} } : undefined
+      })
+      await reload(b)
+    })
+  }
+
+  // 읽은 그 초안(rev)에 표시만 붙인다. 읽어 둔 초안을 통째로 다시 쓰면 그사이 지운 원가가 되살아난다.
+  function block(userId: string, quoteId: string, rev: DraftRev, blocked: Draft['blocked']): Promise<void> {
     const key = keyOf(userId, quoteId)
-    return run<Draft | null>(null, async (b) => {
+    return run<undefined>(undefined, async (b) => {
+      const next = crypto.randomUUID()
+      let done = false
+      await b.update(key, (prev) => {
+        if (prev?.rev !== rev) return undefined
+        done = true
+        return { ...prev, blocked, rev: next, updatedAt: Date.now() }
+      })
+      if (done) seen.set(key, next)
+      await reload(b)
+    })
+  }
+
+  // null: 초안 없음(또는 저장소 없는 환경). undefined: 저장소는 있는데 읽지 못했다
+  function get(userId: string, quoteId: string): Promise<Draft | null | undefined> {
+    if (backend === null) return Promise.resolve(null)
+    const key = keyOf(userId, quoteId)
+    return run<Draft | null | undefined>(undefined, async (b) => {
       const d = await b.get(key)
       if (d === undefined) seen.delete(key)
       else seen.set(key, d.rev)
@@ -145,5 +175,5 @@ export const useDrafts = defineStore('drafts', () => {
       .filter((d) => d.userId === userId).map((d) => [keyOf(d.userId, d.head.id), d.rev])))
   }
 
-  return { available, list, use, put, get, remove, removeIfUnchanged, refresh, removeAll, revs, forget }
+  return { available, list, use, put, get, block, stripCosts, remove, removeIfUnchanged, refresh, removeAll, revs, forget }
 })

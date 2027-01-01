@@ -8,10 +8,10 @@ import AreaCell from './AreaCell.vue'
 import MoneyInput from './MoneyInput.vue'
 
 // 지역 탭: 지역마다 한 줄(이름·출장비·키워드·순서·상태·삭제). 표는 모든 폭에서 table 하나다.
-// 640px 미만에서는 이름·출장비만 보이고, 나머지 칸은 이름 칸의 펼침 줄에 둔다.
+// 1024px 미만에서는 이름·출장비만 보이고, 나머지 칸은 이름 칸의 펼침 줄에 둔다.
 const store = usePricing()
 
-const narrow = useMedia('(max-width: 639px)')
+const narrow = useMedia('(max-width: 1023px)')
 
 // 이름 칸 밖의 나머지 칸(좁은 화면은 펼침 줄에 같은 순서로 보인다)
 const EXTRA = ['keywords', 'order', 'status', 'delete'] as const

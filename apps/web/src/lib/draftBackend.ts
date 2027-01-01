@@ -1,6 +1,6 @@
 import type { QuoteInput } from '@munora/pricing'
 import type { QuoteHead } from '../stores/quoteEditor'
-import type { Costs } from './quote'
+import type { Costs, ItemCosts } from './quote'
 
 // 서버에 아직 올라가지 않은 견적 한 건. 편집 스토어의 편집 기록(값 + 마지막 저장 기준선)을 그대로 담는다.
 // 저장마다 새로 뽑는 번호. 같은지만 본다(예전에 남긴 초안은 숫자다).
@@ -15,9 +15,12 @@ export interface Draft {
   savedJson: string
   savedCustom: string
   savedCosts: Costs
+  // 청구 줄의 원가. 예전 초안에는 없다.
+  items?: ItemCosts
+  savedItems?: ItemCosts
   blocked: null | 'conflict' | 'locked' | 'deleted'
   // 2: 열림 방향을 아는 화면이 쓴 초안. 없으면 예전 화면의 초안이라 올릴 때 DB가 방향을 지키게 한다(0043)
-  writer?: 2
+  writer?: 2 | 3
   rev: DraftRev
   updatedAt: number
 }
@@ -55,14 +58,25 @@ export function memoryBackend(): DraftBackend {
 
 const DB = 'doorflow-drafts'
 const STORE = 'quotes'
+// 예전 화면은 청구 표시를 모른 채 초안을 다시 쓴다. 버전을 올리면 버전 1로 여는 예전 화면은 이 저장소를 열지 못한다.
+const VERSION = 2
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1)
-    req.onupgradeneeded = () => void req.result.createObjectStore(STORE)
+    const req = indexedDB.open(DB, VERSION)
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE)
+    }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
+}
+
+// 앱은 저장소를 올린 뒤에 시작한다. 예전 화면 탭이 붙들고 있으면 그 탭이 닫힐 때까지 끝나지 않는다.
+// 막힌 채 돌면 올리지 못한 수정이 빠진 견적을 보여 준다. 못 여는 환경은 바로 넘어간다.
+export function upgradeDrafts(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve()
+  return open().then((db) => db.close(), () => undefined)
 }
 
 // indexedDB가 없으면 null. 열기·쓰기가 막히면 각 작업이 던진다.

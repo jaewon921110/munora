@@ -93,7 +93,7 @@ export function previewDoc(args: {
   customer: { name: string; phone: string; address: string }
   now: Date
   images?: (DocImages | null)[]
-}): { html: string; total: number; quoteDate: string; oversize: boolean } {
+}): { html: string; total: number; vat: number; quoteDate: string; oversize: boolean } {
   // 서버와 같게 읽는다(글자 앞뒤 공백을 자른다). 다르면 문서가 달라진다.
   const input = parseQuoteInput(stripCost(args.input))
   const result = priceQuote(args.doc, input)
@@ -111,5 +111,5 @@ export function previewDoc(args: {
   // 서명을 받은 뒤에 거절되지 않게, 서버가 저장하지 못할 크기인지 미리 본다
   const bytes = (s: string) => new TextEncoder().encode(s).length
   const oversize = bytes(html) > PREVIEW_MAX || bytes(JSON.stringify(quoteSnapshot(input, result))) > SNAPSHOT_MAX_BYTES
-  return { html, total: result.total, quoteDate, oversize }
+  return { html, total: result.total, vat: result.vat, quoteDate, oversize }
 }

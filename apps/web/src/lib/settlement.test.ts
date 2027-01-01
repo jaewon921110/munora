@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { banner, monthName, monthOptions, prevMonth, profit, seenOf, toCsv, type Settlement, type SettlementData } from './settlement'
+import { banner, monthName, monthOptions, prevMonth, profit, seenOf, teams, toCsv, type Settlement, type SettlementData } from './settlement'
 
 const job = { date: '2026-11-03', customerName: '고객P', assigneeName: '', crewNames: ['가시공', '나시공'], total: 4_400_000 }
 const data: SettlementData = {
@@ -44,6 +44,34 @@ describe('정산 계산', () => {
 
   it('화면이 보던 값', () => {
     expect(seenOf(data)).toEqual({ count: 2, total: 6_600_000, purchase: 1_000_000, payment: 400_000, sale: 200_000, receipt: 0 })
+  })
+})
+
+const people: NonNullable<SettlementData['people']> = [
+  { name: '이영업', role: 'counselor', count: 2, total: 6_600_000, jobs: 0, fee: 0 },
+  { name: '가시공', role: 'staff', count: 0, total: 0, jobs: 2, fee: 80_001 },
+  { name: '나시공', role: 'staff', count: 0, total: 0, jobs: 1, fee: 30_000 },
+  { name: '', role: null, count: 0, total: 0, jobs: 0, fee: 5_000 },
+]
+
+describe('팀별 실적', () => {
+  it('마감할 때 보던 작업비 버전도 보낸다', () => {
+    expect(seenOf(data, '7:3')).toMatchObject({ count: 2, version: '7:3' })
+  })
+
+  it('역할로 묶어 더하고, 팀이 없는 줄은 끝에 둔다', () => {
+    expect(teams(people)).toEqual([
+      { role: 'counselor', count: 2, total: 6_600_000, jobs: 0, fee: 0 },
+      { role: 'staff', count: 0, total: 0, jobs: 3, fee: 110_001 },
+      { role: null, count: 0, total: 0, jobs: 0, fee: 5_000 },
+    ])
+  })
+
+  it('CSV에 팀별·개인별 줄을 담는다', () => {
+    const csv = toCsv({ ...data, people })
+    expect(csv).toContain('팀,상담,매출,시공,작업비\r\n영업팀,2,6600000,0,0\r\n시공팀,0,0,3,110001\r\n팀 없음,0,0,0,5000')
+    expect(csv).toContain('이름,팀,상담,매출,시공,작업비\r\n이영업,영업팀,2,6600000,0,0')
+    expect(csv).toContain('담당 없음,팀 없음,0,0,0,5000')
   })
 })
 

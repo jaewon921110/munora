@@ -175,3 +175,39 @@ test('문 모양이 고정되지 않은 가격표의 견적은 그림 없이 서
   await expect(signed.getByRole('img', { name: '서명' })).toBeVisible()
   await expect(signed.getByRole('img', { name: /^(3D 미리보기|디자인 도면)$/ })).toHaveCount(0)
 })
+
+test('3D 크게 보기와 그림 속 스위치로 여닫기', async ({ page }) => {
+  const owner = await prepareOwner()
+  await owner.patch(`/rest/v1/products?id=eq.${owner.productId}`, { template_key: 'triple' })
+  await owner.patch(`/rest/v1/options?name=eq.${encodeURIComponent('E2E 고급 마감')}`, { attrs: { look: { switch: 'round_white' } } })
+  await owner.rpc('price_list_publish')
+  await signIn(page, owner)
+  await newConsult(page, CUSTOMER)
+  await newQuoteWithDoor(page, owner)
+  await expandDoor(page)
+  await page.getByRole('combobox', { name: 'E2E 마감' }).selectOption({ label: 'E2E 고급 마감' })
+
+  const stage = page.locator('.door-stage')
+  const canvas = stage.locator('canvas')
+  const groups = async () => new Set(((await stage.getAttribute('data-leaf-x')) ?? '').split(',')).size
+  const pressSwitch = async () => {
+    await expect(canvas).toHaveAttribute('data-switch', /^\d+,\d+$/)
+    const [x, y] = ((await canvas.getAttribute('data-switch')) ?? '').split(',').map(Number)
+    await canvas.click({ position: { x, y } })
+  }
+  await expect.poll(groups).toBe(3)
+  await pressSwitch()
+  await expect.poll(groups).toBe(1)
+  await expect.poll(groups, { timeout: 8_000 }).toBe(3)
+
+  // 크게 보기: 같은 그림이 창 안으로 옮겨 가고, 스위치와 단추가 그대로 듣는다
+  await page.getByRole('button', { name: '크게 보기', exact: true }).click()
+  const big = page.getByRole('dialog', { name: '3D 미리보기' })
+  await expect(big.locator('canvas')).toBeVisible()
+  expect((await big.locator('canvas').boundingBox())?.height).toBeGreaterThan(400)
+  await pressSwitch()
+  await expect.poll(groups).toBe(1)
+  await big.getByRole('button', { name: '닫기', exact: true }).click()
+  await expect(big).toBeHidden()
+  await expect(canvas).toBeVisible()
+})

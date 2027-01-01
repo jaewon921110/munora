@@ -159,6 +159,12 @@ test('일정의 길안내는 주소를 지도로 넘기고, 전화번호는 물�
   // 수정 중에 보기를 바꾸면 적던 내용을 버리기 전에 묻는다
   await page.getByRole('button', { name: '일정 수정', exact: true }).click()
   await page.getByLabel('메모').fill('전환 전에 적은 메모')
+  // 화면을 돌려 폭이 넓어져도 보던 보기와 적던 내용이 그대로다
+  await page.setViewportSize({ width: 820, height: 360 })
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await expect(page.getByLabel('메모')).toHaveValue('전환 전에 적은 메모', { timeout: 3000 })
+  await expect(list).toHaveAttribute('aria-pressed', 'true')
+  await page.setViewportSize({ width: 360, height: 780 })
   await calendar.click()
   await answer(page, false)
   await expect(page.getByLabel('메모')).toHaveValue('전환 전에 적은 메모')

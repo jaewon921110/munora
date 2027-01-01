@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import PickSheet, { type SheetItem } from './PickSheet.vue'
 import { doorCatalog } from '../../lib/doorCatalog'
 import { catalogFor, oneArch } from '../../lib/doorLook'
+import { optionImages } from '../../lib/optionImages'
 import { doorChoices, parseCount, parseQtyDraft, parseSizeDraft, type DoorView } from '../../lib/quote'
 import { useMedia } from '../../lib/useMedia'
 import { UI } from '../../messages'
@@ -37,6 +38,9 @@ const choices = computed(() => doorChoices(props.doc, props.door.productId))
 const productName = computed(() => props.doc.products.find((p) => p.id === props.door.productId)?.name ?? UI.quote.noProduct)
 const fmt = (n: number) => `${n.toLocaleString('ko-KR')}${UI.pricing.unitWon}`
 const selectedFlags = computed(() => props.door.context.flags)
+// 고른 옵션 가운데 그림이 있는 것
+const pictured = (groupId: string, options: { id: string; name: string }[]) =>
+  options.filter((o) => (props.door.options[groupId] ?? []).includes(o.id) && optionImages.value[o.id])
 
 // 숫자 칸 글자. 0은 빈 칸으로 보인다(새 문, 미입력).
 function numText(n: number): string {
@@ -345,6 +349,21 @@ function moveBy(dir: -1 | 1): void {
             >
               {{ selectedOf(group.id).length === 0 ? UI.quote.openSheet : options.filter((o) => selectedOf(group.id).includes(o.id)).map((o) => o.name).join(', ') }}
             </button>
+            <ul
+              v-if="pictured(group.id, options).length > 0"
+              class="picked"
+            >
+              <li
+                v-for="o in pictured(group.id, options)"
+                :key="o.id"
+              >
+                <img
+                  :src="optionImages[o.id]"
+                  :alt="UI.pricing.optionImage(o.name)"
+                >
+                {{ o.name }}
+              </li>
+            </ul>
           </div>
           <template v-if="group.unit === 'per_count'">
             <label
@@ -556,6 +575,29 @@ function moveBy(dir: -1 | 1): void {
 </template>
 
 <style scoped>
+.picked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.picked li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.picked img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--edge);
+}
+
 .door {
   box-sizing: border-box;
   border: 1px solid var(--edge);

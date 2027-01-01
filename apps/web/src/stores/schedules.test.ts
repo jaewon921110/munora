@@ -4,17 +4,18 @@ import { ERROR_MESSAGES } from '../messages'
 
 type Result = { data: unknown; error: unknown }
 
-const h = vi.hoisted(() => ({ rpc: vi.fn() }))
+const h = vi.hoisted(() => ({ rpc: vi.fn(), invoke: vi.fn(async () => ({ data: null, error: null })) }))
 
-vi.mock('../lib/supabase', () => ({ supabase: { auth: {}, rpc: h.rpc, from: vi.fn() } }))
+vi.mock('../lib/supabase', () => ({ supabase: { auth: {}, rpc: h.rpc, from: vi.fn(), functions: { invoke: h.invoke } } }))
 
 import { useSchedules } from './schedules'
+import type { Schedule } from '../lib/schedule'
 import { useSession, type SessionMembership } from './session'
 
 const ok = (data: unknown): Result => ({ data, error: null })
 const fail = (message: string): Result => ({ data: null, error: { code: 'P0001', message } })
 const calls = (name: string) => h.rpc.mock.calls.filter((c) => c[0] === name).map((c) => c[1])
-const row = (id: string) => ({ id, version: 2 })
+const row = (id: string) => ({ id, version: 2, crew: [] as { userId: string; name: string }[] })
 
 const INPUT = { consultId: 'c1', kind: 'install' as const, onDate: '2026-12-28', atTime: '14:00', memo: '열쇠', crew: ['u2'] }
 
@@ -28,6 +29,7 @@ function signIn(userId = 'u1') {
 beforeEach(() => {
   setActivePinia(createPinia())
   h.rpc.mockReset()
+  h.invoke.mockClear()
   h.rpc.mockImplementation(async (name: string) => ok(name === 'schedule_list' ? [row('s1')] : null))
   signIn()
 })
@@ -51,6 +53,23 @@ describe('일정 스토어', () => {
     ])
     expect(calls('schedule_list')).toHaveLength(2)
     expect(calls('schedule_list')[1]).toEqual(calls('schedule_list')[0])
+  })
+
+  it('저장·취소에 성공하면 담당자와 빠진 사람에게 알리라고 하고, 실패하면 하지 않는다', async () => {
+    const crewed = { ...row('s1'), crew: [{ userId: 'u3', name: '시공' }] } as unknown as Schedule
+    h.rpc.mockImplementation(async (name: string) => ok(name === 'schedule_list' ? [crewed] : name === 'schedule_save' ? 's1' : null))
+    const store = useSchedules()
+    await store.load({ from: null, to: null })
+    await store.save('s1', 2, INPUT)
+    expect(h.invoke).toHaveBeenLastCalledWith('push-schedule', { body: { scheduleId: 's1', removed: ['u3'] } })
+    await store.cancel(crewed)
+    expect(h.invoke).toHaveBeenLastCalledWith('push-schedule', { body: { scheduleId: 's1', removed: [] } })
+    h.invoke.mockClear()
+    await store.save(null, null, { ...INPUT, crew: [] })
+    h.rpc.mockImplementation(async (name: string) => (name === 'schedule_list' ? ok([crewed]) : fail('conflict')))
+    await store.save('s1', 1, INPUT)
+    await store.cancel(crewed)
+    expect(h.invoke).not.toHaveBeenCalled()
   })
 
   it('충돌이면 false와 문구를 남기고 다시 읽는다', async () => {

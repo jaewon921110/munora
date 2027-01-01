@@ -2,17 +2,23 @@
 import { nextTick, ref } from 'vue'
 import { ask } from '../../lib/ask'
 import { changedFields, optionChanges, unitPatch } from '../../lib/pricing'
+import { loadOptionImages } from '../../lib/optionImages'
 import { useMedia } from '../../lib/useMedia'
 import { UI } from '../../messages'
 import { usePricing, type GroupRow, type OptionRow } from '../../stores/pricing'
+import { useSession } from '../../stores/session'
 import MoneyInput from './MoneyInput.vue'
 import OptionCell from './OptionCell.vue'
+import OptionImage from './OptionImage.vue'
 
 // 옵션 탭: 그룹마다 한 덩어리(규칙·선택·필수·숨김·순서·삭제, 연결된 상품, 옵션 표).
-// 옵션 표는 모든 폭에서 table 하나다. 640px 미만에서는 이름·판매가만 보이고, 나머지 칸은 펼침 줄에 둔다.
+// 옵션 표는 모든 폭에서 table 하나다. 1024px 미만에서는 이름·판매가만 보이고, 나머지 칸은 펼침 줄에 둔다.
 const store = usePricing()
 
-const narrow = useMedia('(max-width: 639px)')
+const narrow = useMedia('(max-width: 1023px)')
+const tenantId = useSession().membership?.tenantId
+// 그림을 못 읽어도 가격 설정은 그대로 쓴다
+if (tenantId) loadOptionImages(tenantId).catch(() => {})
 
 const UNITS = ['fixed', 'per_qty', 'per_length', 'percent', 'per_count'] as const
 const BASES = ['leaves', 'handle_leaves', 'panes'] as const
@@ -483,6 +489,11 @@ function fieldLabel(f: string): string {
                     :disabled="store.readonly"
                     @change="onName('options', o, $event)"
                   >
+                  <OptionImage
+                    :option-id="o.id"
+                    :name="o.name"
+                    :disabled="store.readonly"
+                  />
                   <span
                     v-if="errors[`options:${o.id}`]"
                     :id="`err-option-${o.id}`"
