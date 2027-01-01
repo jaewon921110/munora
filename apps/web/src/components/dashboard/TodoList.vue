@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { clock } from '../../lib/clock'
+import { confirmCall, mapHref } from '../../lib/contact'
 import { expiryText, upcoming, type DashboardTodo } from '../../lib/dashboard'
+import { isApp } from '../../lib/platform'
 import { monthDay, type Schedule } from '../../lib/schedule'
 import { monthName } from '../../lib/settlement'
 import { UI } from '../../messages'
@@ -121,14 +123,22 @@ const hidden = (id: string, rows: unknown[]) => !open.value.includes(id) && rows
             <span class="note">{{ row.note }}</span>
           </RouterLink>
           <div
-            v-if="row.dial || (row.schedule.canDone && row.schedule.doneAt === null)"
+            v-if="row.dial || row.schedule.siteAddress || (row.schedule.canDone && row.schedule.doneAt === null)"
             class="actions"
           >
             <a
               v-if="row.dial"
               class="act call"
               :href="`tel:${row.dial}`"
+              @click="confirmCall($event, row.schedule.customerPhone)"
             >{{ UI.dashboard.call }}</a>
+            <a
+              v-if="row.schedule.siteAddress"
+              class="act call"
+              :href="mapHref(row.schedule.siteAddress)"
+              :target="isApp ? undefined : '_blank'"
+              rel="noopener"
+            >{{ UI.common.navigate }}</a>
             <button
               v-if="row.schedule.canDone && row.schedule.doneAt === null"
               type="button"

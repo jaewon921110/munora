@@ -2,6 +2,8 @@
 import { computed, nextTick, onUnmounted, ref, watchEffect } from 'vue'
 import { RouterLink } from 'vue-router'
 import { offline } from '../../lib/connection'
+import { confirmCall, mapHref } from '../../lib/contact'
+import { isApp } from '../../lib/platform'
 import { dayHeading, type Schedule } from '../../lib/schedule'
 import { UI } from '../../messages'
 import type { Member } from '../../stores/consults'
@@ -114,7 +116,15 @@ function saved(): void {
         v-if="dial"
         class="tel"
         :href="`tel:${dial}`"
+        @click="confirmCall($event, schedule.customerPhone)"
       >{{ schedule.customerPhone }}</a>
+      <a
+        v-if="schedule.siteAddress && !cancelled"
+        class="open"
+        :href="mapHref(schedule.siteAddress)"
+        :target="isApp ? undefined : '_blank'"
+        rel="noopener"
+      >{{ UI.common.navigate }}</a>
     </template>
     <p class="sub">
       {{ crewNames ? `${UI.schedule.assignee} ${crewNames}` : UI.schedule.noCrew }}
