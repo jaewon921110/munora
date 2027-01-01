@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { formatPhone, isValidPhone, typed } from '../../lib/format'
 import { UI } from '../../messages'
 import { isConsultNameValid, type ConsultFields, type Member } from '../../stores/consults'
 
@@ -11,6 +12,8 @@ const props = defineProps<{
   readonly: boolean
   // 담당을 바꿀 수 있는지(false면 담당 칸을 잠근다)
   canReassign: boolean
+  // 이미 저장돼 있던 번호. 그대로면 모양이 달라도 오류로 보지 않는다
+  savedPhone?: string
 }>()
 
 const emit = defineEmits<{
@@ -18,6 +21,9 @@ const emit = defineEmits<{
 }>()
 
 const nameTouched = ref(false)
+const phoneTouched = ref(false)
+const phoneInvalid = computed(() => phoneTouched.value
+  && props.modelValue.customerPhone !== (props.savedPhone ?? '') && !isValidPhone(props.modelValue.customerPhone))
 const nameInvalid = computed(() => nameTouched.value && !isConsultNameValid(props.modelValue.customerName))
 // 기존 상담의 담당이 구성원 목록에 없으면(구성원에서 빠짐) 그대로 보여 준다. 그렇지 않으면 저장할 때 담당이 사라진다.
 const assigneeUnknown = computed(
@@ -69,8 +75,18 @@ function memberLabel(m: Member): string {
         type="tel"
         :maxlength="UI.consult.maxLength.customerPhone"
         :disabled="readonly"
-        @input="setText('customerPhone', ($event.target as HTMLInputElement).value)"
+        :aria-invalid="phoneInvalid"
+        aria-describedby="consult-phone-error"
+        @input="setText('customerPhone', typed($event, formatPhone))"
+        @blur="phoneTouched = true"
       >
+      <p
+        id="consult-phone-error"
+        class="field-error"
+        role="alert"
+      >
+        {{ phoneInvalid ? UI.common.phoneInvalid : '' }}
+      </p>
     </div>
     <div class="field">
       <label for="consult-address">{{ UI.consult.fields.siteAddress }}</label>

@@ -109,6 +109,10 @@ select throws_ok(
   $$select public.invite_create('not-an-email', 'staff')$$,
   'P0001', 'invalid email', '이메일 형식이 틀리면 거부'
 );
+select throws_ok(
+  $$select public.invite_create(' INV-Owner-AA@inv.test ', 'staff')$$,
+  'P0001', 'email is member', '우리 업체 구성원의 이메일은 초대하지 않는다(0049)'
+);
 
 select tests.as_user(current_setting('t.admin_aa')::uuid);
 select set_config('t.tok_removed', public.invite_create('inv-removed@inv.test', 'counselor'), true);

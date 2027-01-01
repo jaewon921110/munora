@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import { ask } from '../../lib/ask'
 import { changedFields, docOptionVisible, templatePatch, templateValue } from '../../lib/pricing'
 import { useMedia } from '../../lib/useMedia'
 import { UI } from '../../messages'
@@ -181,7 +182,7 @@ async function addProduct(): Promise<void> {
 // 삭제 뒤 포커스: 다음 행, 없으면 이전 행, 없으면 추가 버튼
 async function removeProduct(p: ProductRow): Promise<void> {
   const idx = store.products.findIndex((r) => r.id === p.id)
-  if (!window.confirm(UI.pricing.confirmDelete(p.name))) return
+  if (!(await ask(UI.pricing.confirmDelete(p.name)))) return
   const ok = await store.remove('products', p.id)
   await nextTick()
   if (!ok) {

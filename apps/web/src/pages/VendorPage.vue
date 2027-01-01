@@ -3,7 +3,10 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import EntryForm from '../components/ledger/EntryForm.vue'
 import VendorForm from '../components/ledger/VendorForm.vue'
+import { ask } from '../lib/ask'
+import { VENDOR_INFO } from '../lib/ledger'
 import { balanceText, type LedgerEntry } from '../lib/ledger'
+import { dotDate } from '../lib/format'
 import { formatWon } from '../lib/pricing'
 import { UI } from '../messages'
 import { useLedger } from '../stores/ledger'
@@ -34,7 +37,7 @@ const closed = (e: LedgerEntry) => ledger.detail?.closedMonths.includes(e.date.s
 const words = (e: LedgerEntry) => [e.date, UI.ledger.entryKinds[e.kind], formatWon(e.amount)] as const
 
 async function voidEntry(entry: LedgerEntry): Promise<void> {
-  if (!window.confirm(UI.ledger.confirmVoid(...words(entry)))) return
+  if (!(await ask(UI.ledger.confirmVoid(...words(entry))))) return
   saved.value = ''
   voidProblem.value = ''
   if (await ledger.voidEntry(vendorId.value, entry.id)) saved.value = UI.ledger.voidedDone
@@ -92,6 +95,20 @@ async function voidEntry(entry: LedgerEntry): Promise<void> {
     </p>
 
     <template v-if="ledger.detail && vendor">
+      <dl
+        v-if="VENDOR_INFO.some((k) => vendor?.[k])"
+        class="info"
+      >
+        <template
+          v-for="k in VENDOR_INFO"
+          :key="k"
+        >
+          <template v-if="vendor[k]">
+            <dt>{{ UI.ledger.info[k] }}</dt>
+            <dd>{{ vendor[k] }}</dd>
+          </template>
+        </template>
+      </dl>
       <p
         v-if="vendor.memo"
         class="memo"
@@ -146,7 +163,7 @@ async function voidEntry(entry: LedgerEntry): Promise<void> {
           >
             <div class="entry">
               <span class="line">
-                <span>{{ e.date }}</span>
+                <span>{{ dotDate(e.date) }}</span>
                 <span>{{ UI.ledger.entryKinds[e.kind] }}</span>
                 <strong>{{ formatWon(e.amount) }}원</strong>
                 <span v-if="e.voidedAt !== null">{{ UI.ledger.voided }}</span>
@@ -240,6 +257,21 @@ h2 {
 
 .alert-box button {
   width: auto;
+}
+
+.info {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+
+.info dt {
+  color: var(--mut);
+}
+
+.info dd {
+  margin: 0;
 }
 
 .memo {

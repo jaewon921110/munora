@@ -5,6 +5,7 @@ import { RouterLink, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import DocFrame from '../components/quote/DocFrame.vue'
 import SignaturePad from '../components/quote/SignaturePad.vue'
 import { lockReason } from '../lib/approval'
+import { ask } from '../lib/ask'
 import { signBlocker } from '../lib/quote'
 import { catalogFor } from '../lib/doorLook'
 import { doorImages } from '../lib/quoteImages'
@@ -178,14 +179,14 @@ function textFor(code: SignError): string {
 function onPadChange(signed: boolean): void {
   padSigned.value = signed
 }
-function clearPad(): void {
-  if (!padSigned.value || window.confirm(UI.quote.sign.confirmClear)) pad.value?.clear()
+async function clearPad(): Promise<void> {
+  if (!padSigned.value || (await ask(UI.quote.sign.confirmClear))) pad.value?.clear()
 }
 // 그린 서명은 화면을 나가면 사라진다. 서명이 끝났거나 로그인이 바뀐 이동은 묻지 않는다.
 const userAtOpen = session.user?.id
 onBeforeRouteLeave((to) => {
   if (!padSigned.value || to.name === 'quote-signed' || session.user?.id !== userAtOpen) return true
-  return window.confirm(UI.quote.sign.confirmLeave)
+  return ask(UI.quote.sign.confirmLeave)
 })
 function onName(): void {
   nameEdited.value = true

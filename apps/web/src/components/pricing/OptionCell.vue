@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import { ask } from '../../lib/ask'
 import { DESIGN_CODES } from '../../lib/doorDesign'
 import { DEFAULT_LOOK, parseEffect, type Effect } from '../../lib/doorLook'
 import { lookPatch } from '../../lib/pricing'
@@ -127,7 +128,7 @@ async function move(dir: -1 | 1): Promise<void> {
 // 삭제 뒤 포커스: 같은 그룹의 다음 옵션, 없으면 이전 옵션, 없으면 그룹의 옵션 추가 버튼
 async function remove(): Promise<void> {
   const i = at.value
-  if (!window.confirm(UI.pricing.confirmDelete(props.option.name))) return
+  if (!(await ask(UI.pricing.confirmDelete(props.option.name)))) return
   const ok = await store.remove('options', id.value)
   await nextTick()
   if (!ok) {

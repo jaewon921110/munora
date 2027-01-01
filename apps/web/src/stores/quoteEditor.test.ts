@@ -1450,6 +1450,65 @@ describe('올리기', () => {
     expect(await drafts()).toEqual([])
   })
 
+  it('로그아웃: 묻는 사이 생긴 초안은 지우지 않고 다시 묻는다', async () => {
+    const store = await leftBehind()
+    goOffline()
+    const [other] = await drafts()
+    if (other === undefined) throw new Error('no draft')
+    const ask = vi.fn(async (n: number) => {
+      if (ask.mock.calls.length > 1) return false
+      await useDrafts().put({ ...other, head: { ...other.head, id: 'q-late' } })
+      return n === 1
+    })
+    expect(await store.prepareSignOut(ask)).toBe(false)
+    expect(ask).toHaveBeenCalledTimes(2)
+    // 첫 확인에 동의해도 그사이 바뀌었으면 아무것도 지우지 않는다. 두 번째에서 취소해 둘 다 남는다
+    expect(await drafts()).toHaveLength(2)
+    expect(await store.prepareSignOut(() => true)).toBe(true)
+    expect(await drafts()).toEqual([])
+  })
+
+  it('로그아웃: 지운 직후 다른 탭이 남긴 초안도 묻는다', async () => {
+    const store = await leftBehind()
+    goOffline()
+    // 목록은 반응형이라 그대로는 저장소에 복제되지 않는다
+    const first = JSON.parse(JSON.stringify((await drafts())[0])) as Draft
+    const backend = memoryBackend()
+    await backend.update('u1:q1', () => first)
+    let late = true
+    useDrafts().use({
+      ...backend,
+      removeExactly: async (userId, approved) => {
+        const done = await backend.removeExactly(userId, approved)
+        if (late) await backend.update('u1:q-late', () => ({ ...first, head: { ...first.head, id: 'q-late' } }))
+        late = false
+        return done
+      },
+    })
+    const ask = vi.fn(() => ask.mock.calls.length === 1)
+    expect(await store.prepareSignOut(ask)).toBe(false)
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect((await backend.all()).map((d) => d.head.id)).toEqual(['q-late'])
+  })
+
+  it('로그아웃: 지우지 못하면 남긴 채 나갈지 묻는다', async () => {
+    const store = await leftBehind()
+    goOffline()
+    const list = await drafts()
+    const fail = async () => { throw new Error('full') }
+    useDrafts().use({ get: async () => list[0], all: async () => list, update: fail, removeExactly: fail })
+    const leftover = vi.fn(() => false)
+    expect(await store.prepareSignOut(() => true, leftover)).toBe(false)
+    expect(leftover).toHaveBeenCalledTimes(1)
+    expect(await store.prepareSignOut(() => true, () => true)).toBe(true)
+    // 초안을 읽지 못해도 조용히 나가지 않는다
+    useDrafts().use({ get: async () => undefined, all: fail, update: fail, removeExactly: fail })
+    const ask = vi.fn(() => true)
+    expect(await store.prepareSignOut(ask, leftover)).toBe(false)
+    expect(ask).not.toHaveBeenCalled()
+    expect(leftover).toHaveBeenCalledTimes(2)
+  })
+
   it('로그아웃: 올릴 수 있으면 묻지 않고 올린 뒤 끝낸다', async () => {
     const store = await leftBehind()
     const ask = vi.fn(() => false)

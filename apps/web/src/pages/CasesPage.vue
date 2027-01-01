@@ -5,6 +5,7 @@ import { coverOf, downloadCases, listCases, spread, type Case } from '../lib/cas
 import { loadMaps, locate, mapKey, type Point } from '../lib/kakaoMap'
 import { photoPath, signedUrls } from '../lib/photos'
 import { downloadErrorText, useCaseDownload } from '../lib/useCaseDownload'
+import { dotDate } from '../lib/format'
 import { UI, errorText } from '../messages'
 import { useSession } from '../stores/session'
 
@@ -19,18 +20,22 @@ const search = ref('')
 const thumbs = ref(new Map<string, string>())
 const progress = ref('')
 const mapEl = ref<HTMLElement | null>(null)
+const VIEWS = ['list', 'map'] as const
+const view = ref<(typeof VIEWS)[number]>('list')
 const startDownload = useCaseDownload()
 
 const groups = computed(() => {
   const out = new Map<string, Case[]>()
-  const word = search.value.trim()
+  // 찾기는 목록 보기에서만 쓴다. 지도에는 모든 곳의 핀을 놓는다.
+  const word = view.value === 'list' ? search.value.trim() : ''
   for (const item of cases.value) {
     if (word && !`${item.place.label} ${item.doorTypes.join(' ')}`.includes(word)) continue
     out.set(item.place.label, [...(out.get(item.place.label) ?? []), item])
   }
   return out
 })
-const shown = computed(() => (picked.value === null ? [...groups.value] : [...groups.value].filter(([label]) => label === picked.value)))
+// 지도 보기에서는 누른 핀의 사례만 지도 아래에 보인다
+const shown = computed(() => (view.value === 'list' ? [...groups.value] : [...groups.value].filter(([label]) => label === picked.value)))
 const shownCases = computed(() => shown.value.flatMap(([, list]) => list))
 
 // 대표 사진: AS가 아닌 마지막 사진 4장(시공 뒤 모습이 보통 마지막이다)
@@ -50,19 +55,24 @@ watch(shownCases, async (list) => {
   }
 })
 
+// 그리는 도중 다시 열거나 목록으로 가면 앞선 그리기는 그만둔다
+let drawing = 0
 async function drawMap(): Promise<void> {
   if (!mapKey || cases.value.length === 0) return
   mapError.value = ''
+  const mine = ++drawing
+  const stale = () => mine !== drawing || mapEl.value === null
   try {
     const maps = await loadMaps()
     await nextTick()
-    if (mapEl.value === null) return
+    if (stale() || mapEl.value === null) return
     const map = new maps.Map(mapEl.value, { center: new maps.LatLng(37.5665, 126.978), level: 8 })
     const bounds = new maps.LatLngBounds()
     const pins: { list: Case[]; point: Point; position: object; title: string; pick: () => void; marker: { setMap(map: object | null): void } }[] = []
     for (const [label, list] of groups.value) {
       const first = list[0]
       const point = first ? await locate(maps, first.place) : null
+      if (stale()) return
       if (!point) continue
       // 주소를 찾는 대로 기본 핀부터 놓는다. 겹침과 사진은 뒤에 고친다
       const position = new maps.LatLng(Number(point.lat), Number(point.lng))
@@ -96,6 +106,7 @@ async function drawMap(): Promise<void> {
       return cover ? photoPath(session.membership?.tenantId ?? '', cover.consultId, cover.photoId, true) : ''
     })
     const urls = await signedUrls(paths.filter(Boolean)).catch(() => new Map<string, string>())
+    if (stale()) return
     pins.forEach(({ list, position, title, pick, marker }, i) => {
       const url = urls.get(paths[i] ?? '')
       if (!url) return
@@ -111,7 +122,7 @@ async function drawMap(): Promise<void> {
       })
     })
   } catch {
-    mapError.value = UI.cases.mapFailed
+    if (mine === drawing) mapError.value = UI.cases.mapFailed
   }
 }
 
@@ -144,13 +155,27 @@ function showPhoto(button: HTMLElement, url: string, broken?: () => void): void 
   button.prepend(img)
 }
 
+// 지도는 보이는 칸에 그려야 크기가 맞으므로 지도 보기를 열 때마다 새로 그린다
+async function show(next: (typeof VIEWS)[number]): Promise<void> {
+  if (view.value === next) return
+  view.value = next
+  picked.value = null
+  if (next === 'map') {
+    await nextTick()
+    await drawMap()
+  }
+}
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
     cases.value = await listCases()
     loading.value = false
-    await drawMap()
+    if (view.value === 'map') {
+      await nextTick()
+      await drawMap()
+    }
   } catch (e) {
     error.value = errorText(e)
     loading.value = false
@@ -180,9 +205,6 @@ onMounted(load)
     <h1 tabindex="-1">
       {{ UI.cases.heading }}
     </h1>
-    <p class="hint">
-      {{ UI.cases.intro }}
-    </p>
     <p
       role="alert"
       class="alert"
@@ -204,33 +226,55 @@ onMounted(load)
       {{ UI.cases.empty }}
     </p>
     <template v-else>
-      <p
-        v-if="!mapKey"
-        class="hint"
-      >
-        {{ UI.cases.noMapKey }}
-      </p>
-      <p
-        v-else-if="mapError"
-        role="alert"
-        class="alert"
-      >
-        {{ mapError }}
-      </p>
+      <div class="segmented views">
+        <button
+          v-for="v in VIEWS"
+          :key="v"
+          type="button"
+          :aria-pressed="view === v"
+          @click="show(v)"
+        >
+          {{ UI.cases.views[v] }}
+        </button>
+      </div>
       <div
-        v-if="mapKey"
-        ref="mapEl"
-        class="map"
-      />
-      <div class="field search">
+        v-if="view === 'list'"
+        class="field search"
+      >
         <label for="case-search">{{ UI.cases.search }}</label>
         <input
           id="case-search"
           v-model="search"
           type="search"
-          @input="picked = null"
         >
       </div>
+      <template v-else>
+        <p
+          v-if="!mapKey"
+          class="hint"
+        >
+          {{ UI.cases.noMapKey }}
+        </p>
+        <template v-else>
+          <p
+            v-if="mapError"
+            role="alert"
+            class="alert"
+          >
+            {{ mapError }}
+          </p>
+          <div
+            ref="mapEl"
+            class="map"
+          />
+          <p
+            v-if="picked === null"
+            class="hint"
+          >
+            {{ UI.cases.pickPin }}
+          </p>
+        </template>
+      </template>
       <button
         v-if="picked !== null"
         type="button"
@@ -251,6 +295,9 @@ onMounted(load)
       <p role="status">
         {{ progress }}
       </p>
+      <p v-if="view === 'list' && shown.length === 0">
+        {{ UI.cases.noMatch }}
+      </p>
       <section
         v-for="[label, list] in shown"
         :key="label"
@@ -263,7 +310,7 @@ onMounted(load)
           class="case"
         >
           <p>
-            {{ item.doneOn }} · {{ item.doorTypes.join(', ') || UI.cases.noDoorType }} ·
+            {{ dotDate(item.doneOn) }} · {{ item.doorTypes.join(', ') || UI.cases.noDoorType }} ·
             <RouterLink :to="`/consults/${item.consultId}`">
               {{ UI.cases.openConsult(item.customerName) }}
             </RouterLink>
@@ -299,6 +346,7 @@ onMounted(load)
 <style scoped>
 .map {
   height: 360px;
+  margin-bottom: 12px;
   border: 1px solid var(--line);
   border-radius: 20px;
 }

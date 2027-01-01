@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, useId, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { parseAmount, type EntryKind } from '../../lib/ledger'
+import { shiftDays } from '../../lib/schedule'
 import { UI } from '../../messages'
 import { useLedger } from '../../stores/ledger'
 
@@ -18,6 +19,7 @@ const done = ref('')
 const bad = ref<'date' | 'amount' | null>(null)
 const dateEl = ref<HTMLInputElement | null>(null)
 const amountEl = ref<HTMLInputElement | null>(null)
+const maxDate = computed(() => shiftDays(props.today, 31))
 
 // 실패로 보였던 추가가 뒤늦게 원장에 나타났다. 입력이 그대로면 저장된 것이니 비우고,
 // 고쳤거나 화면을 벗어났다 돌아와 비어 있으면 알린다. 알린 뒤에는 지운다(한 번만).
@@ -46,9 +48,10 @@ async function submit(): Promise<void> {
   problem.value = ''
   done.value = ''
   const won = parseAmount(amount.value)
-  bad.value = date.value === '' ? 'date' : won === null ? 'amount' : null
+  const outOfRange = date.value !== '' && (date.value < '2020-01-01' || date.value > maxDate.value)
+  bad.value = date.value === '' || outOfRange ? 'date' : won === null ? 'amount' : null
   if (bad.value === 'date') {
-    problem.value = UI.ledger.dateRequired
+    problem.value = outOfRange ? UI.ledger.dateRange : UI.ledger.dateRequired
     dateEl.value?.focus()
     return
   }
@@ -101,6 +104,7 @@ async function submit(): Promise<void> {
           v-model="date"
           type="date"
           min="2020-01-01"
+          :max="maxDate"
           required
           :aria-invalid="bad === 'date' || undefined"
           @input="bad = null"

@@ -29,6 +29,9 @@ export interface DraftBackend {
   all(): Promise<Draft[]>
   // 한 트랜잭션에서 읽고 쓴다. next가 undefined면 그대로, null이면 지운다.
   update(key: string, next: (prev: Draft | undefined) => Draft | null | undefined): Promise<void>
+  // 한 트랜잭션에서 이 사용자의 초안을 모두 지운다. approved(키 → rev)와 다른 것이 하나라도 있으면
+  // 아무것도 지우지 않고 false.
+  removeExactly(userId: string, approved: Map<string, DraftRev>): Promise<boolean>
 }
 
 export function memoryBackend(): DraftBackend {
@@ -40,6 +43,12 @@ export function memoryBackend(): DraftBackend {
       const value = next(structuredClone(rows.get(key)))
       if (value === null) rows.delete(key)
       else if (value !== undefined) rows.set(key, structuredClone(value))
+    },
+    removeExactly: async (userId, approved) => {
+      const mine = [...rows].filter(([, d]) => d.userId === userId)
+      if (mine.some(([key, d]) => approved.get(key) !== d.rev)) return false
+      for (const [key] of mine) rows.delete(key)
+      return true
     },
   }
 }
@@ -115,6 +124,21 @@ export function idbBackend(): DraftBackend | null {
           else if (value !== undefined) s.put(value, key)
         }
         return () => undefined
+      }),
+    removeExactly: (userId, approved) =>
+      run('readwrite', (s) => {
+        // 같은 트랜잭션의 요청은 차례로 끝나므로 values가 올 때 keys는 이미 있다
+        const keys = s.getAllKeys()
+        const values = s.getAll()
+        let same = true
+        values.onsuccess = () => {
+          const mine = (values.result as Draft[])
+            .map((d, i) => ({ key: String(keys.result[i]), d }))
+            .filter(({ d }) => d.userId === userId)
+          same = mine.every(({ key, d }) => approved.get(key) === d.rev)
+          if (same) for (const { key } of mine) s.delete(key)
+        }
+        return () => same
       }),
   }
 }

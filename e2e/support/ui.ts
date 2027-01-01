@@ -62,3 +62,26 @@ export async function expandDoor(page: Page): Promise<void> {
   await expect(head).toBeVisible()
   if ((await head.getAttribute('aria-expanded')) === 'false') await head.click()
 }
+
+// 앱의 확인·알림 창(lib/ask)이 뜰 때마다 decide의 답대로 누른다
+export async function autoAsk(page: Page, decide: (message: string) => boolean): Promise<void> {
+  await page.exposeFunction('e2eAsk', decide)
+  const watch = () => {
+    new MutationObserver(() => {
+      const dialog = document.querySelector<HTMLElement>('.ask-dialog:not([data-seen])')
+      if (dialog === null) return
+      dialog.dataset.seen = ''
+      const { e2eAsk } = window as unknown as { e2eAsk: (message: string) => Promise<boolean> }
+      void e2eAsk(dialog.querySelector('p')?.textContent ?? '').then((ok) =>
+        dialog.querySelector<HTMLButtonElement>(ok ? '.primary' : '.secondary')?.click(),
+      )
+    }).observe(document, { subtree: true, childList: true })
+  }
+  await page.addInitScript(watch)
+  await page.evaluate(watch)
+}
+
+// 떠 있는 확인 창에 한 번 답한다
+export async function answer(page: Page, ok = true): Promise<void> {
+  await page.locator('.ask-dialog').getByRole('button', { name: ok ? '확인' : '취소', exact: true }).click()
+}

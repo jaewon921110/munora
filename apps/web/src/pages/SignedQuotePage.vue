@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import DocFrame from '../components/quote/DocFrame.vue'
+import { tell } from '../lib/ask'
 import { shareDocument } from '../lib/platform'
 import { kstStamp, readSigned, type SignedCopy } from '../lib/signing'
 import { supabase } from '../lib/supabase'
@@ -83,7 +84,7 @@ async function share(): Promise<void> {
   try {
     await shareDocument(doc.copy.docHtml, `${UI.quote.signed.fileName}_${doc.quoteNo}`)
   } catch {
-    window.alert(UI.quote.signed.shareFailed)
+    void tell(UI.quote.signed.shareFailed)
   } finally {
     sharing.value = false
   }

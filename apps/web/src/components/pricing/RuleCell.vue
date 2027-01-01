@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import { ask } from '../../lib/ask'
 import { promoKindPatch, unitPatch } from '../../lib/pricing'
 import { UI } from '../../messages'
 import { usePricing, type AutoItemRow, type PromoRow } from '../../stores/pricing'
@@ -135,7 +136,7 @@ async function move(dir: -1 | 1): Promise<void> {
 // 삭제 뒤 포커스: 다음 행, 없으면 이전 행, 없으면 추가 버튼
 async function remove(): Promise<void> {
   const i = at.value
-  if (!window.confirm(UI.pricing.confirmDelete(props.row.name))) return
+  if (!(await ask(UI.pricing.confirmDelete(props.row.name)))) return
   const ok = await store.remove(props.kind, props.row.id)
   await nextTick()
   if (!ok) {

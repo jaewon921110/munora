@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import HomeLink from '../components/HomeLink.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Role } from '@munora/schema'
+import { ask } from '../lib/ask'
 import { ROLE_LABELS, UI } from '../messages'
 import { canShowControls, manageableRoles, useMembers, type Member, type PendingInvite } from '../stores/members'
 import { useSession } from '../stores/session'
@@ -96,7 +98,7 @@ async function settle(act: () => Promise<void>, done: string, onSuccess: string 
 async function applyRole(m: Member): Promise<void> {
   const next = staged.value[m.userId]
   if (next === undefined) return
-  if (!window.confirm(UI.members.confirmRole(nameOf(m), ROLE_LABELS[next]))) {
+  if (!(await ask(UI.members.confirmRole(nameOf(m), ROLE_LABELS[next])))) {
     unstage(m.userId)
     await focusAfter(roleId(m))
     return
@@ -127,7 +129,7 @@ async function toggleDownload(m: Member, event: Event): Promise<void> {
 }
 
 async function removeMember(m: Member): Promise<void> {
-  if (!window.confirm(UI.members.confirmRemove(nameOf(m)))) return
+  if (!(await ask(UI.members.confirmRemove(nameOf(m))))) return
   await settle(() => store.remove(m.userId), UI.members.removed, null, removeId(m))
 }
 
@@ -149,7 +151,7 @@ async function submitInvite(): Promise<void> {
 }
 
 async function revokeInvite(i: PendingInvite): Promise<void> {
-  if (!window.confirm(UI.members.confirmRevoke(i.email))) return
+  if (!(await ask(UI.members.confirmRevoke(i.email)))) return
   await settle(() => store.revoke(i.id), UI.members.revoked, null, revokeId(i))
 }
 
@@ -182,7 +184,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main class="screen">
+  <main class="quote-page">
+    <HomeLink />
     <section class="card">
       <div class="row">
         <h1
@@ -191,12 +194,6 @@ onUnmounted(() => {
         >
           {{ UI.members.heading }}
         </h1>
-        <RouterLink
-          class="button-link"
-          to="/"
-        >
-          {{ UI.members.home }}
-        </RouterLink>
       </div>
 
       <div
@@ -320,12 +317,6 @@ onUnmounted(() => {
                 >
                 {{ UI.members.download }}
               </label>
-              <p
-                v-if="canToggleDownload(m)"
-                class="hint"
-              >
-                {{ UI.members.downloadHint }}
-              </p>
               <button
                 :id="removeId(m)"
                 type="button"

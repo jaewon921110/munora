@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { tell } from '../../lib/ask'
 import { isApp, printHtml } from '../../lib/platform'
 import { UI } from '../../messages'
 
@@ -31,7 +32,7 @@ function onLoad(e: Event): void {
 // 문서만 인쇄한다: 웹은 iframe 창의 print()를 부르고, 앱은 문서 HTML을 안드로이드 인쇄로 넘긴다
 function print(): void {
   if (isApp) {
-    void printHtml(props.html, props.title).catch(() => window.alert(UI.common.printFailed))
+    void printHtml(props.html, props.title).catch(() => tell(UI.common.printFailed))
     return
   }
   const win = frame.value?.contentWindow

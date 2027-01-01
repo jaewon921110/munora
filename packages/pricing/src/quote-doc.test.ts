@@ -30,7 +30,7 @@ describe('renderQuoteDoc', () => {
 
   it('긴 붙임 글자(띄어쓰기 없는 주소)도 칸 밖으로 넘치지 않게 어디서나 줄바꿈하고, 금액 칸은 줄바꿈하지 않는다', () => {
     const html = renderQuoteDoc(data({ customer: { name: '김고객', phone: '010', address: 'a'.repeat(80) } }))
-    expect(html).toContain('overflow-wrap:anywhere')
+    expect(html).toContain('word-break:keep-all;overflow-wrap:anywhere')
     expect(html).toContain('th.num,td.num{text-align:right;white-space:nowrap;width:3em}')
   })
 

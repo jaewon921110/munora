@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { balanceText, filterVendors, MAX_AMOUNT, parseAmount, summaryTexts, totals, type Vendor } from './ledger'
 
 const vendor = (over: Partial<Vendor>): Vendor => ({
-  id: 'v', name: '가자재', kind: 'supplier', memo: '', active: true, version: 1, payable: 0, receivable: 0, ...over,
+  id: 'v', name: '가자재', kind: 'supplier', memo: '', active: true, version: 1, payable: 0, receivable: 0,
+  bizNo: '', ownerName: '', phone: '', email: '', address: '', ...over,
 })
 
 describe('원장 계산', () => {

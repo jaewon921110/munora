@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick } from 'vue'
+import { ask } from '../../lib/ask'
 import { UI } from '../../messages'
 import { usePricing, type AreaRow } from '../../stores/pricing'
 
@@ -69,7 +70,7 @@ async function move(dir: -1 | 1): Promise<void> {
 // 삭제 뒤 포커스: 다음 행, 없으면 이전 행, 없으면 지역 추가 버튼
 async function remove(): Promise<void> {
   const i = at.value
-  if (!window.confirm(UI.pricing.confirmDelete(props.area.name))) return
+  if (!(await ask(UI.pricing.confirmDelete(props.area.name)))) return
   const ok = await store.remove('service_areas', id.value)
   await nextTick()
   if (!ok) {

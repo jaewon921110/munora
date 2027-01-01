@@ -12,6 +12,12 @@ export interface Vendor {
   memo: string
   active: boolean
   version: number
+  // 사업자 정보(0048). 빈 글이면 입력하지 않은 것
+  bizNo: string
+  ownerName: string
+  phone: string
+  email: string
+  address: string
   // 매입 − 지급, 매출 − 입금. 취소한 기록은 빠져 있다
   payable: number
   receivable: number
@@ -36,7 +42,9 @@ export interface VendorLedger {
   closedMonths: string[]
 }
 
-export interface VendorInput {
+export const VENDOR_INFO = ['bizNo', 'ownerName', 'phone', 'email', 'address'] as const
+
+export interface VendorInput extends Record<(typeof VENDOR_INFO)[number], string> {
   name: string
   kind: VendorKind
   memo: string

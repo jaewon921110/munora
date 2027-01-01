@@ -44,7 +44,7 @@ grant execute on function pg_temp.v(text) to authenticated;
 
 -- 1. 권한
 select ok(not has_function_privilege('anon', 'public.vendor_list()', 'execute'), 'anon은 목록을 못 부른다');
-select ok(not has_function_privilege('anon', 'public.vendor_save(uuid,integer,text,text,text,boolean)', 'execute'), 'anon은 저장을 못 부른다');
+select ok(not has_function_privilege('anon', 'public.vendor_save(uuid,integer,text,text,text,boolean,jsonb)', 'execute'), 'anon은 저장을 못 부른다');
 
 select tests.as_user(current_setting('t.owner')::uuid);
 select throws_ok('select * from private.vendors', '42501', null, '표는 직접 못 읽는다');
@@ -52,7 +52,7 @@ select throws_ok('select * from private.vendors', '42501', null, '표는 직접 
 -- 2. 만들기와 재호출
 select is(pg_temp.save('t.v1', null, '  가자재 '), current_setting('t.v1')::uuid, '만들면 그 id를 돌려준다');
 select is(pg_temp.v('t.v1') - 'id',
-  '{"name":"가자재","kind":"supplier","memo":"","active":true,"version":1,"payable":0,"receivable":0}'::jsonb,
+  '{"name":"가자재","kind":"supplier","memo":"","active":true,"version":1,"bizNo":"","ownerName":"","phone":"","email":"","address":"","payable":0,"receivable":0}'::jsonb,
   '이름은 다듬어 저장하고 잔액은 0');
 select is(pg_temp.save('t.v1', null, '가자재'), current_setting('t.v1')::uuid, '같은 id·같은 내용은 성공');
 select is(jsonb_array_length(public.vendor_list()), 1, '한 건만 있다');
@@ -68,6 +68,21 @@ select throws_ok($$select pg_temp.save('t.vx', null, '새것', 'x')$$, 'P0001', 
 select throws_ok($$select pg_temp.save('t.vx', null, '새것', null)$$, 'P0001', 'invalid_input', '구분 없음');
 select throws_ok($$select pg_temp.save('t.vx', null, '새것', 'both', repeat('a', 501))$$, 'P0001', 'invalid_input', '501자 메모');
 select throws_ok($$select public.vendor_save(null, null, '새것', 'both', '', true)$$, 'P0001', 'invalid_input', 'id 없음');
+
+-- 2-1. 사업자 정보 (0048)
+select set_config('t.v4', 'a0000000-0000-4000-8000-000000000004', true);
+select is(public.vendor_save(current_setting('t.v4')::uuid, null, '유리상사', 'supplier', '', true,
+  '{"bizNo":" 123-45-67891 ","ownerName":"김대표","phone":"02-123-4567","email":"a@b.co.kr","address":"서울"}'::jsonb),
+  current_setting('t.v4')::uuid, '사업자 정보와 함께 만든다');
+select is(pg_temp.v('t.v4') ->> 'bizNo', '123-45-67891', '앞뒤 공백을 빼고 저장한다');
+select is(public.vendor_save(current_setting('t.v4')::uuid, null, '유리상사', 'supplier', '', true), current_setting('t.v4')::uuid, '정보 없이 다시 만들기(옛 화면의 재시도)');
+select is(public.vendor_save(current_setting('t.v4')::uuid, 1, '유리상사', 'both', '', true), current_setting('t.v4')::uuid, '6개 인자로 고친다(옛 화면)');
+select is(pg_temp.v('t.v4') ->> 'email', 'a@b.co.kr', '정보를 보내지 않으면 그대로 둔다');
+select is(public.vendor_save(current_setting('t.v4')::uuid, 2, '유리상사', 'both', '', true, '{"ownerName":"이대표"}'::jsonb),
+  current_setting('t.v4')::uuid, '정보를 보내면 통째로 바꾼다');
+select is(pg_temp.v('t.v4') ->> 'bizNo', '', '빠진 칸은 비운다');
+select throws_ok($$select public.vendor_save(current_setting('t.vx')::uuid, null, '긴대표', 'both', '', true,
+  jsonb_build_object('ownerName', repeat('가', 31)))$$, 'P0001', 'invalid_input', '31자 대표자');
 
 -- 3. 수정
 select is(pg_temp.save('t.v1', 1, '가자재', 'both', '바꿈'), current_setting('t.v1')::uuid, '수정');
@@ -86,7 +101,7 @@ select throws_ok($$select pg_temp.save('t.vx', null, '새것')$$, 'P0001', 'forb
 select tests.as_user(current_setting('t.st')::uuid);
 select throws_ok('select public.vendor_list()', 'P0001', 'forbidden', '시공 역할은 못 본다');
 select tests.as_user(current_setting('t.adm')::uuid);
-select is(jsonb_array_length(public.vendor_list()), 2, '관리자는 본다');
+select is(jsonb_array_length(public.vendor_list()), 3, '관리자는 본다');
 select tests.as_user(current_setting('t.fin')::uuid);
 select is(pg_temp.save('t.v3', null, '다업체', 'both'), current_setting('t.v3')::uuid, '개별 권한으로 쓴다');
 
@@ -100,14 +115,14 @@ select is(pg_temp.save('t.vx', null, '가자재'), current_setting('t.vx')::uuid
 reset role;
 update public.tenants set status = 'suspended' where id = current_setting('t.co')::uuid;
 select tests.as_user(current_setting('t.owner')::uuid);
-select is(jsonb_array_length(public.vendor_list()), 3, '중지 업체도 읽는다');
+select is(jsonb_array_length(public.vendor_list()), 4, '중지 업체도 읽는다');
 select throws_ok($$select pg_temp.save('t.v1', 3, '가자재')$$, 'P0001', 'forbidden', '중지 업체는 못 쓴다');
 reset role;
 update public.tenants set status = 'active' where id = current_setting('t.co')::uuid;
 
--- 7. 감사: v1 만들기 1 + 수정 2, v2·v3 만들기 1씩
+-- 7. 감사: v1 만들기 1 + 수정 2, v2·v3 만들기 1씩, v4 만들기 1 + 수정 2
 select is((select count(*)::integer from public.audit_log
-           where tenant_id = current_setting('t.co')::uuid and action = 'vendor.save'), 5, '쓴 것만 남는다');
+           where tenant_id = current_setting('t.co')::uuid and action = 'vendor.save'), 8, '쓴 것만 남는다');
 select ok(not exists (select 1 from public.audit_log where entity = 'vendor' and detail <> '{}'::jsonb),
   '감사 detail에는 아무 내용도 없다');
 

@@ -5,12 +5,11 @@ import ConsultPath from '../components/consult/ConsultPath.vue'
 import ConsultForm from '../components/consult/ConsultForm.vue'
 import { clock } from '../lib/clock'
 import { installBadge, today } from '../lib/schedule'
-import HomeLink from '../components/HomeLink.vue'
 import { UI } from '../messages'
 import {
   consultStatusLabel,
   dayLabel,
-  isConsultNameValid,
+  isConsultValid,
   matchConsult,
   trimFields,
   useConsults,
@@ -98,7 +97,7 @@ const dialog = ref<HTMLDialogElement | null>(null)
 const creating = ref(false)
 const createError = ref('')
 const draft = ref<ConsultFields>(blankFields())
-const canCreate = computed(() => isConsultNameValid(draft.value.customerName))
+const canCreate = computed(() => isConsultValid(draft.value))
 
 function blankFields(): ConsultFields {
   return { customerName: '', customerPhone: '', siteAddress: '', memo: '', assigneeId: meId.value || null }
@@ -143,7 +142,6 @@ async function createConsult(): Promise<void> {
 
 <template>
   <main class="quote-page">
-    <HomeLink />
     <div class="list-head">
       <h1 tabindex="-1">
         {{ UI.consults.heading }}
@@ -378,10 +376,11 @@ h1 {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin: 24px 0 16px;
 }
 
 .list-head h1 {
-  margin-bottom: 0;
+  margin: 0;
 }
 
 .new-consult,
@@ -392,18 +391,23 @@ h1 {
   margin-top: 0;
 }
 
+/* 한 줄로 둔다. 좁거나 글자를 키운 기기에서는 옆으로 민다 */
 .chips {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  overflow-x: auto;
+  gap: 6px;
   margin-bottom: 16px;
 }
 
 .chip {
+  flex: 1 0 auto;
   width: auto;
+  min-width: 44px;
   min-height: 44px;
   margin-top: 0;
-  padding: 0 16px;
+  padding: 0 8px;
+  font-size: 14px;
+  white-space: nowrap;
   border: 1px solid var(--edge);
   border-radius: 14px;
   background: var(--card);

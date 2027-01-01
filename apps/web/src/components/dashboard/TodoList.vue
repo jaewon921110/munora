@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import { ask } from '../../lib/ask'
 import { clock } from '../../lib/clock'
 import { confirmCall, mapHref } from '../../lib/contact'
 import { expiryText, upcoming, type DashboardTodo } from '../../lib/dashboard'
@@ -85,7 +86,7 @@ const schedules = computed(() =>
 
 async function finish(s: Schedule): Promise<void> {
   const question = s.kind === 'measure' ? UI.schedule.confirmFinishMeasure : UI.schedule.confirmFinishInstall(s.otherInstalls)
-  if (working.value || !window.confirm(question)) return
+  if (working.value || !(await ask(question))) return
   working.value = true
   error.value = ''
   const ok = await store.done(s)

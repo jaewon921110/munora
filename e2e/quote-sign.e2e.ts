@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { priceQuote, type PriceList, type QuoteInput } from '../packages/pricing/src/index.ts'
 import { prepareOwner } from './support/api.ts'
 import { drawSignature } from './support/signature.ts'
-import { addDoor } from './support/ui.ts'
+import { addDoor, autoAsk } from './support/ui.ts'
 
 const CUSTOMER = '김고객'
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
@@ -14,6 +14,10 @@ test('로그인 → 상담 → 문 2개 견적(프로모션·출장비) → 서�
   page.on('dialog', (dialog) => {
     dialogs.push(dialog.message())
     void (leave ? dialog.accept() : dialog.dismiss())
+  })
+  await autoAsk(page, (message) => {
+    dialogs.push(message)
+    return leave
   })
 
   const owner = await prepareOwner()

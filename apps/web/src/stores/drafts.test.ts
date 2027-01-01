@@ -66,9 +66,18 @@ describe('useDrafts', () => {
     await s.put(draft({ userId: 'u2', head: { ...draft().head, id: 'q2' } }))
     expect((await s.refresh('u1', 't1')).map((d) => d.head.id)).toEqual(['q1'])
     expect(await s.refresh('u1', 't2')).toEqual([])
-    await s.removeAll('u1')
+    expect(await s.removeAll('u1', (await s.revs('u1')) ?? new Map())).toBe('ok')
     expect(await s.refresh('u1', 't1')).toEqual([])
     expect(await s.refresh('u2', 't1')).toHaveLength(1)
+  })
+
+  it('확인한 뒤 초안이 바뀌었으면 아무것도 지우지 않는다', async () => {
+    const s = store(memoryBackend())
+    await s.put(draft())
+    const asked = await s.revs('u1')
+    await s.put(draft({ head: { ...draft().head, id: 'q2' } }))
+    expect(await s.removeAll('u1', asked ?? new Map())).toBe('changed')
+    expect(await s.refresh('u1', 't1')).toHaveLength(2)
   })
 
   it('지운 뒤 다시 넣을 수 있다', async () => {

@@ -1,11 +1,11 @@
 import { devices, expect, test } from '@playwright/test'
 import { addMember, prepareOwner } from './support/api.ts'
-import { signIn } from './support/ui.ts'
+import { autoAsk, signIn } from './support/ui.ts'
 
 const VENDOR = 'E2E 자재'
 
 test('사장은 거래처 원장을 쓰고 취소하며, 상담 역할에게는 거래처가 없다', async ({ page, browser }) => {
-  page.on('dialog', (dialog) => void dialog.accept())
+  await autoAsk(page, () => true)
 
   const owner = await prepareOwner()
   const counselor = await addMember(owner, 'counselor', 'E2E 상담')
@@ -62,7 +62,7 @@ test('사장은 거래처 원장을 쓰고 취소하며, 상담 역할에게는 
   })
   const other = await context.newPage()
   await signIn(other, counselor)
-  await expect(other.getByRole('link', { name: '손님', exact: true })).toBeVisible()
+  await expect(other.getByRole('link', { name: '고객', exact: true })).toBeVisible()
   await other.getByRole('link', { name: '더보기', exact: true }).click()
   await expect(other.getByRole('heading', { level: 1, name: '더보기' })).toBeVisible()
   await expect(other.getByRole('link', { name: '거래처', exact: true })).toHaveCount(0)

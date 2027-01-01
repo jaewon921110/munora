@@ -37,11 +37,6 @@ async function logout() {
       {{ session.membership.tenantName }} · {{ UI.home.myRolePrefix }}{{ ROLE_LABELS[session.membership.role] }}
     </p>
     <ul class="links">
-      <li>
-        <RouterLink to="/cases">
-          {{ UI.cases.heading }}
-        </RouterLink>
-      </li>
       <li v-if="session.membership?.can.finance">
         <RouterLink to="/vendors">
           {{ UI.home.vendors }}
