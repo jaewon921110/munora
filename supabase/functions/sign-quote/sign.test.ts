@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { docDigest, previousLayout, priceQuote, renderQuoteDoc } from '../../../packages/pricing/src/index.ts'
+import { docDigest, priceQuote, renderQuoteDoc } from '../../../packages/pricing/src/index.ts'
 import { qdoc, golden } from '../../../packages/pricing/src/quote.fixture.ts'
 import { prepareQuote, dbErrorCode, kstStamp, signQuote, type ConsultRow, type Membership, type QuoteRow, type SignDeps } from './sign.ts'
 import { makePng } from './png.fixture.ts'
@@ -114,17 +114,6 @@ describe('signQuote 정상 흐름', () => {
     expect(deps.commit).toHaveBeenCalledTimes(1)
   })
 
-  it('줄바꿈을 고치기 전 모양을 본 옛 앱의 서명도 받고, 본 모양으로 남긴다', async () => {
-    const now = renderQuoteDoc(previewData())
-    const before = previousLayout(now)
-    expect(before).not.toBe(now)
-    expect(before).not.toMatch(/keep-all|class="nw"/)
-    const deps = fakeDeps()
-    const res = await signQuote(post(body({ docHash: await docDigest(before) })), deps)
-    expect(res.status).toBe(200)
-    expect(deps.commit).toHaveBeenCalledWith(expect.objectContaining({ docHtml: expect.not.stringMatching(/keep-all|class="nw"/) }))
-  })
-
   it('스냅샷에는 원가 키가 없고, 문서에는 원가 숫자가 없다', async () => {
     const deps = fakeDeps()
     await signQuote(post(body()), deps)
@@ -164,7 +153,7 @@ describe('signQuote 정상 흐름', () => {
   })
 
   it('원가 행이 있으면 merged, 없으면 missing이고 여전히 200', async () => {
-    const merged = fakeDeps({ readQuoteCosts: vi.fn(async () => ({ custom: [1234], items: {}, updatedAt: '2026-01-01T00:00:00.123456+00:00' })) })
+    const merged = fakeDeps({ readQuoteCosts: vi.fn(async () => ({ items: {}, updatedAt: '2026-01-01T00:00:00.123456+00:00' })) })
     const r1 = await signQuote(post(body()), merged)
     expect(r1.status).toBe(200)
     expect(vi.mocked(merged.commit).mock.calls[0][0].costs.customCosts).toBe('merged')
@@ -304,7 +293,7 @@ describe('signQuote 견적 상태', () => {
 
   it('원가를 읽은 시각을 그대로 commit에 넘기고, 행이 없으면 -infinity', async () => {
     const at = '2026-01-01T00:00:00.123456+00:00'
-    const withRow = fakeDeps({ readQuoteCosts: vi.fn(async () => ({ custom: [1], items: {}, updatedAt: at })) })
+    const withRow = fakeDeps({ readQuoteCosts: vi.fn(async () => ({ items: {}, updatedAt: at })) })
     await signQuote(post(body()), withRow)
     expect(withRow.commit).toHaveBeenCalledWith(expect.objectContaining({ costsAt: at }))
     const without = fakeDeps()
@@ -319,7 +308,7 @@ describe('signQuote 견적 상태', () => {
     const costOf = async (items: Record<string, number | null>) => {
       const deps = fakeDeps({
         readQuote: vi.fn(async () => ({ ...quoteRow, input })),
-        readQuoteCosts: vi.fn(async () => ({ custom: input.custom.map(() => null), items, updatedAt: '2026-01-01T00:00:00.123456+00:00' })),
+        readQuoteCosts: vi.fn(async () => ({ items, updatedAt: '2026-01-01T00:00:00.123456+00:00' })),
       })
       return (await prepareQuote(deps, 'good', { quoteId: UUID, version: 1, total: EXPECTED.total })).costs.total
     }

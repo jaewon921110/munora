@@ -9,8 +9,18 @@ export const SIZE_RANGE = { min: 300, max: 3000 } as const
 
 // 계약 항목 원가(직접 입력 줄과 같은 길이). null이면 원가를 넣지 않고 추정한다.
 export type Costs = (number | null)[]
-// 청구 줄의 원가(작업 항목 id → 원가, 0050)
+// 줄 키(lineKey) → 원가
 export type ItemCosts = Record<string, number | null>
+
+type Line = QuoteInput['custom'][number]
+// 원가가 붙는 키. 청구 줄은 작업 항목 id라 뺐다 넣어도 남고, 일반 줄은 줄 번호다(0054)
+export const lineKey = (line: Line): string => line.item ?? line.id ?? ''
+// 견적 안에서만 겹치지 않으면 된다(randomUUID는 보안 연결에서만 있다)
+export const newLineId = (): string => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+
+// 번호 없는 일반 줄이 있는 입력은 0054 전에 남긴 초안이다(서버의 줄에는 모두 번호가 있다).
+// 어느 줄이 어느 줄인지 알 수 없어, 올리면 원가가 지워지거나 다른 줄에 붙는다. 올리지 않는다.
+export const hasOldLines = (input: QuoteInput): boolean => input.custom.some((l) => l.item === undefined && l.id === undefined)
 
 const QTY_KEYS: QtyBasis[] = ['leaves', 'handle_leaves', 'panes']
 
@@ -80,7 +90,7 @@ export function toInput(raw: unknown): QuoteInput {
     areaId: typeof o.areaId === 'string' ? o.areaId : null,
     custom: arr(o.custom).map((c) => {
       const x = obj(c)
-      return { name: str(x.name), qty: num(x.qty), price: num(x.price), ...(typeof x.item === 'string' ? { item: x.item } : {}), ...(x.perDoor === true ? { perDoor: true } : {}) }
+      return { name: str(x.name), qty: num(x.qty), price: num(x.price), ...(typeof x.id === 'string' ? { id: x.id } : {}), ...(typeof x.item === 'string' ? { item: x.item } : {}), ...(x.perDoor === true ? { perDoor: true } : {}) }
     }),
     discountPct: num(o.discountPct),
     ...(o.pay === 'cash' || o.pay === 'card' ? { pay: o.pay } : {}),
@@ -94,6 +104,19 @@ export function newDoor(productId: string, n: number): DoorInput {
 // 문당 청구 줄의 수량은 문 수다(서명 때 서버도 확인한다)
 export function followDoors(input: QuoteInput): void {
   for (const line of input.custom) if (line.perDoor) line.qty = Math.max(1, input.doors.length)
+}
+
+// 기기에 두는 가격표에서 원가를 뺀다(DB의 strip_doc_cost와 같은 자리)
+export function stripDocCost(doc: PriceList): PriceList {
+  const copy = JSON.parse(JSON.stringify(doc)) as PriceList
+  type Row = { cost?: number; widthExtra?: { cost?: number }; heightExtra?: { cost?: number } }
+  for (const row of [...copy.products, ...copy.options, ...copy.autoItems] as Row[]) {
+    delete row.cost
+    delete row.widthExtra?.cost
+    delete row.heightExtra?.cost
+  }
+  copy.settings.costEstimatePct = 0
+  return copy
 }
 
 // 복사본을 만들고 직접 입력 항목의 cost를 뺀다. 원본은 바꾸지 않는다.
@@ -293,12 +316,6 @@ export function parseRange(text: string, min: number, max: number): number | nul
 // 원가 칸 글자. 빈 칸은 'clear'(원가 없음 → 추정), 0~MONEY_MAX 정수는 그 값, 나머지는 null.
 export function parseCostDraft(text: string): number | 'clear' | null {
   return text.trim() === '' ? 'clear' : parseCount(text, MONEY_MAX)
-}
-
-// 직접 입력 줄을 지운다. 원가도 같은 자리에서 지워 줄이 어긋나지 않게 하고, 두 배열을 제자리에서 바꾼다.
-export function dropCustomAt(custom: QuoteInput['custom'], costs: Costs, index: number): void {
-  custom.splice(index, 1)
-  costs.splice(index, 1)
 }
 
 // 직접 입력 줄을 하나 지운 뒤 칸 글자 키를 맞춘다. 지운 줄의 글자는 버리고, 뒤 줄 번호는 한 칸 당기고, 할인 칸은 그대로 둔다.

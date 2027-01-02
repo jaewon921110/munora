@@ -85,19 +85,7 @@ export const useDrafts = defineStore('drafts', () => {
     })
   }
 
-  // 원가 필드만 지운다. 번호는 두어, 이 초안을 열고 있는 화면의 다음 저장이 남의 쓰기로 보이지 않는다.
-  function stripCosts(userId: string, quoteId: string): Promise<void> {
-    return run<undefined>(undefined, async (b) => {
-      await b.update(keyOf(userId, quoteId), (prev) => {
-        if (prev === undefined) return undefined
-        const kept = [prev.costs, prev.savedCosts, Object.keys(prev.items ?? {}), Object.keys(prev.savedItems ?? {})]
-        return kept.some((v) => v.length > 0) ? { ...prev, costs: [], savedCosts: [], items: {}, savedItems: {} } : undefined
-      })
-      await reload(b)
-    })
-  }
-
-  // 읽은 그 초안(rev)에 표시만 붙인다. 읽어 둔 초안을 통째로 다시 쓰면 그사이 지운 원가가 되살아난다.
+  // 읽은 그 초안(rev)에 표시만 붙인다. 읽어 둔 초안을 통째로 다시 쓰면 그사이 다른 탭이 고친 값을 덮는다.
   function block(userId: string, quoteId: string, rev: DraftRev, blocked: Draft['blocked']): Promise<void> {
     const key = keyOf(userId, quoteId)
     return run<undefined>(undefined, async (b) => {
@@ -175,5 +163,5 @@ export const useDrafts = defineStore('drafts', () => {
       .filter((d) => d.userId === userId).map((d) => [keyOf(d.userId, d.head.id), d.rev])))
   }
 
-  return { available, list, use, put, get, block, stripCosts, remove, removeIfUnchanged, refresh, removeAll, revs, forget }
+  return { available, list, use, put, get, block, remove, removeIfUnchanged, refresh, removeAll, revs, forget }
 })

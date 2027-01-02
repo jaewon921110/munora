@@ -469,6 +469,12 @@ async function download(): Promise<void> {
 </template>
 
 <style scoped>
+/* 태블릿 가로에서 항목 이름과 금액이 화면 양 끝으로 벌어지지 않게 한다. 표는 전체 폭을 쓴다 */
+.head,
+.totals {
+  max-width: 720px;
+}
+
 .team {
   display: block;
 }

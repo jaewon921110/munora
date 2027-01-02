@@ -10,7 +10,7 @@ import MoneyInput from './MoneyInput.vue'
 // 상품 탭: 한 표(모든 폭). 1024px 미만에서는 이름·판매가·펼침 버튼만 보이고, 나머지 입력은 펼침 줄에 둔다.
 const store = usePricing()
 
-const narrow = useMedia('(max-width: 1023px)')
+const narrow = useMedia('(max-width: 1199px)')
 
 const colCount = computed(() => (narrow.value ? 2 : 10))
 
@@ -344,11 +344,6 @@ function expandId(id: string): string {
                   @change="onName(p, $event)"
                 >
                 <span
-                  v-if="errors[`${p.id}-name`]"
-                  :id="`err-${p.id}-name`"
-                  class="field-error"
-                >{{ errors[`${p.id}-name`] }}</span>
-                <span
                   v-if="nameChanged(p.id)"
                   class="sr-only"
                 >{{ UI.pricing.changedSr }}</span>
@@ -363,6 +358,11 @@ function expandId(id: string): string {
                 >
                   {{ narrow ? UI.pricing.moreFields : UI.pricing.expand }}
                 </button>
+                <span
+                  v-if="errors[`${p.id}-name`]"
+                  :id="`err-${p.id}-name`"
+                  class="field-error"
+                >{{ errors[`${p.id}-name`] }}</span>
               </th>
               <td class="num">
                 <MoneyInput

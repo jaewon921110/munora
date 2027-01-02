@@ -4,7 +4,6 @@ import {
   PricingError,
   parseQuoteInput,
   parsePriceList,
-  previousLayout,
   priceQuote,
   renderQuoteDoc,
   type DocImages,
@@ -27,7 +26,7 @@ export interface Membership { tenantStatus: string; perms: EffectiveInput }
 export interface QuoteRow { id: string; consultId: string; version: number; status: string; quoteNo: string; priceListVersionId: string; input: unknown }
 export interface ConsultRow { status: string; customerName: string; customerPhone: string; siteAddress: string }
 // updatedAt은 DB가 준 문자열 그대로 되돌려 보낸다(Date로 바꾸면 마이크로초가 잘린다).
-export interface QuoteCosts { custom: (number | null)[]; items: Record<string, number | null>; updatedAt: string }
+export interface QuoteCosts { items: Record<string, number | null>; updatedAt: string }
 export interface CommitArgs {
   userId: string
   quoteId: string
@@ -134,7 +133,7 @@ export function dbErrorCode(e: unknown): SignErrorCode {
 function priceOf(quote: QuoteRow, priceDoc: unknown, costRow: QuoteCosts | null) {
   return guard(() => {
     const parsed = parseQuoteInput(quote.input)
-    const merged = mergeCustomCosts(parsed, costRow?.custom ?? null, costRow?.items ?? null)
+    const merged = mergeCustomCosts(parsed, costRow?.items ?? null)
     const priced = parsePriceList(priceDoc)
     const result = priceQuote(priced, merged.input)
     const pictured = merged.input.doors.map((d) => priced.products.find((p) => p.id === d.productId)?.template !== undefined)
@@ -260,13 +259,9 @@ async function run(req: Request, deps: SignDeps, raw: string): Promise<Response>
     // 문 모양이 고정되지 않은 가격표의 견적에는 그림을 넣지 않는다
     images: p.priced.looks ? body.images : undefined,
   }
-  // 고객이 본 미리보기와 지금 만든 문서가 한 글자라도 다르면 새 내용을 보여 주고 다시 서명받는다.
-  // 옛 앱이 본 것은 바뀌기 전 모양이다. 서명본도 고객이 본 모양으로 남긴다.
-  const preview = buildDoc(doc)
-  const old = (await docDigest(preview)) !== body.docHash
-  if (old && (await docDigest(previousLayout(preview))) !== body.docHash) throw new SignError('conflict')
-  const signed = buildDoc({ ...doc, signature: { signerName: body.signerName, signaturePng: body.signaturePng, signedAt: `${stamp.date} ${stamp.time}` } })
-  const docHtml = old ? previousLayout(signed) : signed
+  // 고객이 본 미리보기와 지금 만든 문서가 한 글자라도 다르면 새 내용을 보여 주고 다시 서명받는다
+  if ((await docDigest(buildDoc(doc))) !== body.docHash) throw new SignError('conflict')
+  const docHtml = buildDoc({ ...doc, signature: { signerName: body.signerName, signaturePng: body.signaturePng, signedAt: `${stamp.date} ${stamp.time}` } })
   assertFits(docHtml, 1_048_576, p.snapshot)
 
   const signatureId = await viaDb(() => deps.commit({

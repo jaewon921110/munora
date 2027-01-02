@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reportNetwork, resetConnection } from '../lib/connection'
 import { DEFAULT_ERROR, ERROR_MESSAGES, NETWORK_ERROR } from '../messages'
 
 type AuthListener = (event: string, session: unknown) => void
@@ -29,6 +30,9 @@ const h = vi.hoisted(() => ({
 vi.mock('../lib/supabase', () => ({
   supabase: { auth: h.auth, rpc: h.rpc, from: h.from },
 }))
+
+const clearOptionImages = vi.hoisted(() => vi.fn())
+vi.mock('../lib/optionImages', () => ({ clearOptionImages }))
 
 import { useSession } from './session'
 
@@ -523,5 +527,71 @@ describe('checkInvite', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('옵션 그림', () => {
+  it('업체에서 빠지거나 로그아웃하면 앞 업체의 그림 주소를 버린다', async () => {
+    vi.stubGlobal('window', { location: { reload: vi.fn() } })
+    signedInAs(SESSION, MEMBERSHIP_ROW)
+    const session = useSession()
+    await session.init()
+    clearOptionImages.mockClear()
+    h.maybeSingle.mockResolvedValue({ data: null, error: null })
+    await session.refresh()
+    expect(clearOptionImages).toHaveBeenCalled()
+    clearOptionImages.mockClear()
+    emit('SIGNED_OUT', null)
+    expect(clearOptionImages).toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('권한 확인 상태', () => {
+  const reload = vi.fn()
+  beforeEach(() => {
+    resetConnection()
+    reload.mockClear()
+    vi.stubGlobal('window', { location: { reload } })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  async function opened() {
+    signedInAs(SESSION, MEMBERSHIP_ROW)
+    const session = useSession()
+    await session.init()
+    return session
+  }
+
+  it('서버에서 읽었으면 확인됨이고, 끊기면 내려간다', async () => {
+    const session = await opened()
+    expect(session.seeCost).toBe(true)
+    reportNetwork({ message: 'TypeError: Failed to fetch' })
+    expect(session.confirmed).toBe(false)
+    reportNetwork(null)
+    // 다시 연결된 것만으로는 확인되지 않는다
+    expect(session.seeCost).toBe(false)
+    await session.refresh()
+    expect(session.seeCost).toBe(true)
+  })
+
+  it('다시 확인하지 못하면 소속은 두고 원가만 감춘다', async () => {
+    const session = await opened()
+    h.maybeSingle.mockResolvedValue({ data: null, error: { message: 'boom', code: '' } })
+    await session.refresh()
+    expect(session.membership).not.toBeNull()
+    expect(session.seeCost).toBe(false)
+    expect(session.loadError).toBeNull()
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['원가 권한이 없어짐', { ...MEMBERSHIP_ROW, role: 'staff' }],
+    ['업체에서 빠짐', null],
+  ])('%s: 화면을 새로 불러 메모리를 비운다', async (_, row) => {
+    const session = await opened()
+    h.maybeSingle.mockResolvedValue({ data: row, error: null })
+    await session.refresh()
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 })

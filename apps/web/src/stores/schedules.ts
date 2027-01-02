@@ -2,7 +2,7 @@
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { reportNetwork } from '../lib/connection'
-import { notifySchedule } from '../lib/push'
+import { flushNotices } from '../lib/push'
 import type { Busy, Schedule, ScheduleInput } from '../lib/schedule'
 import { supabase } from '../lib/supabase'
 import { messageFor } from '../messages'
@@ -83,22 +83,18 @@ export const useSchedules = defineStore('schedules', () => {
   }
 
   // 쓰고 나서 마지막 조건으로 다시 읽는다. 실패해도 읽는다(충돌이면 새 내용을 보여야 한다).
-  async function write(name: string, args: Record<string, unknown>, written?: (data: unknown) => void): Promise<boolean> {
+  async function write(name: string, args: Record<string, unknown>, written?: () => void): Promise<boolean> {
     error.value = ''
     const res = await supabase.rpc(name, args)
     reportNetwork(res.error)
     const message = res.error ? messageFor(res.error) : ''
-    if (!res.error) written?.(res.data)
+    if (!res.error) written?.()
     if (last !== null) await read(last)
     if (message !== '') error.value = message
     return message === ''
   }
 
   function save(id: string | null, version: number | null, v: ScheduleInput): Promise<boolean> {
-    // p_crew가 null이면 담당자는 그대로다
-    const before = items.value.find((s) => s.id === id)?.crew.map((m) => m.userId) ?? []
-    const crew = v.crew ?? before
-    const removed = before.filter((u) => !crew.includes(u))
     return write('schedule_save', {
       p_id: id,
       p_version: version,
@@ -108,15 +104,12 @@ export const useSchedules = defineStore('schedules', () => {
       p_at: v.atTime,
       p_memo: v.memo,
       p_crew: v.crew,
-    }, (saved) => {
-      if (crew.length + removed.length > 0) notifySchedule(saved as string, removed)
-    })
+    }, flushNotices)
   }
   const cancel = (s: Schedule) =>
-    write('schedule_cancel', { p_id: s.id, p_version: s.version }, () => {
-      if (s.crew.length > 0) notifySchedule(s.id, [])
-    })
-  const done = (s: Schedule) => write('schedule_done', { p_id: s.id, p_version: s.version })
+    write('schedule_cancel', { p_id: s.id, p_version: s.version }, flushNotices)
+  // 시공 완료는 남은 다른 일정을 취소할 수 있다
+  const done = (s: Schedule) => write('schedule_done', { p_id: s.id, p_version: s.version }, flushNotices)
   const undone = (s: Schedule) => write('schedule_undone', { p_id: s.id, p_version: s.version })
 
   // 겹침 알림은 참고용이라 실패하면 빈 목록이다

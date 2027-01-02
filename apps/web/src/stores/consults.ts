@@ -4,12 +4,12 @@ import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { isValidPhone } from '../lib/format'
 import { approvalPhase, type ApprovalInfo } from '../lib/approval'
-import { emptyInput, quoteView, toInput } from '../lib/quote'
+import { emptyInput, quoteView, stripDocCost, toInput } from '../lib/quote'
 import { isNavigatorOffline, isNetworkError, offline, reportNetwork, within } from '../lib/connection'
 import { APPROVAL_COLS, type ApprovalDbRow, type ListRow, type VersionRpc } from '../lib/quoteRows'
 import { supabase } from '../lib/supabase'
 import { ERROR_MESSAGES, ROLE_LABELS, UI, messageFor } from '../messages'
-import { useOfflineCache } from './offlineCache'
+import { readCurrentList, useOfflineCache } from './offlineCache'
 import { useSession } from './session'
 
 export interface Consult {
@@ -350,7 +350,8 @@ export const useConsults = defineStore('consults', () => {
       const doc = (v.data as VersionRpc | null)?.doc
       // 가격표를 못 찾으면 not_found로 알린다(messageFor가 code로 안내 문구를 고른다)
       if (doc === undefined) throw Object.assign(new Error('not_found'), { code: 'not_found' })
-      docs.set(r.price_list_version_id, doc)
+      // 합계만 낸다. 다음 버전을 읽는 동안 원가를 지니지 않는다
+      docs.set(r.price_list_version_id, stripDocCost(doc))
     }
 
     return toQuoteRows(consult, rows, docs, signedTotal)
@@ -564,9 +565,7 @@ export const useConsults = defineStore('consults', () => {
     if (cur === null) return null
     error.value = ''
     try {
-      const pl = await supabase.rpc('price_list_current')
-      if (pl.error) throw pl.error
-      const version = pl.data as VersionRpc | null
+      const version = await readCurrentList()
       if (version === null) {
         error.value = UI.consults.noPriceList
         return null

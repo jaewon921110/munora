@@ -13,9 +13,10 @@ import { lockReason } from '../lib/approval'
 import { ask } from '../lib/ask'
 import { offline, within } from '../lib/connection'
 import { consultAbility } from '../lib/consultAbility'
-import { fitDoor, firstProblem, newDoor, removeDoor, restoreDoor, signBlocker, type Costs } from '../lib/quote'
+import { fitDoor, firstProblem, newDoor, removeDoor, restoreDoor, signBlocker } from '../lib/quote'
 import { ERROR_MESSAGES, UI } from '../messages'
 import { useDrafts } from '../stores/drafts'
+import { useQuoteCosts } from '../stores/quoteCosts'
 import { useQuoteEditor } from '../stores/quoteEditor'
 import { useSession } from '../stores/session'
 import { loadOptionImages } from '../lib/optionImages'
@@ -30,6 +31,7 @@ const session = useSession()
 // 옵션 그림은 없어도 견적을 쓰는 데 지장이 없다
 if (session.membership) loadOptionImages(session.membership.tenantId).catch(() => {})
 const drafts = useDrafts()
+const quoteCosts = useQuoteCosts()
 const quoteId = computed(() => String(route.params.id))
 
 // 지금 화면에 보이는 견적이 이 주소의 견적인가. 저장소는 하나라서 이전 견적이 남아 있을 수 있다.
@@ -38,7 +40,8 @@ const ready = computed(() => store.quote !== null && store.quote.id === quoteId.
 const current = computed(() => (store.quote !== null && store.quote.id === quoteId.value ? store.quote : null))
 // 입력을 잠그는 조건. change()도 같은 조건에서 버린다.
 const locked = computed(() => store.loading || store.repricing || store.readonly || store.state === 'conflict')
-const canCost = computed(() => session.membership?.can.cost === true)
+// 원가 칸과 마진: 권한을 확인했고 온라인이고 원가를 읽었을 때만
+const canCost = computed(() => store.costReady)
 // 승인 요청 취소·수정 시작은 상담 쓰기 권한이 있어야 한다(화면 칸만 막는다. 진짜 차단은 서버다)
 const canWrite = computed(() => {
   const c = store.consult
@@ -72,6 +75,7 @@ const signNote = computed(
     (offline.value ? UI.offline.needConnection : '') ||
     lockNote.value ||
     signReason.value ||
+    (staleUnit.value ? UI.quote.contract.unitChanged : '') ||
     (hasDraftError.value ? UI.quote.draftInvalidHint : ''),
 )
 
@@ -102,7 +106,7 @@ function hhmm(d: Date): string {
 }
 // 끊긴 동안 고친 값이 기기에 남아 있는 상태
 const savedOnDevice = computed(
-  () => offline.value && store.draftSafe && store.state !== 'saved' && store.state !== 'conflict',
+  () => offline.value && store.draftSafe && !quoteCosts.has(quoteId.value) && store.state !== 'saved' && store.state !== 'conflict',
 )
 const statusText = computed(() => {
   if (savedOnDevice.value) return UI.offline.savedOnDevice
@@ -196,7 +200,7 @@ function restore(): void {
 }
 
 // 계약 항목 편집: 문 편집과 같이 잠금을 보고, 되돌리기 기록을 버린다.
-function editContract(fn: (input: QuoteInput, costs: Costs) => void): void {
+function editContract(fn: (input: QuoteInput) => void): void {
   if (locked.value) return
   dropUndo()
   store.change(fn)
@@ -304,6 +308,8 @@ const selectedProduct = computed<string[]>(() => {
 const draftBad = ref<Record<number, boolean>>({})
 // 계약 항목의 숫자 칸도 같은 방식으로 알린다
 const contractBad = ref(false)
+// 단위가 바뀐 청구 줄(계약 항목이 알린다)
+const staleUnit = ref(false)
 const hasDraftError = computed(() => Object.values(draftBad.value).some(Boolean) || contractBad.value)
 function setDraftBad(index: number, bad: boolean): void {
   draftBad.value = { ...draftBad.value, [index]: bad }
@@ -365,6 +371,7 @@ function onSheetClose(): void {
 
 // 충돌 뒤 고르기. 되돌릴 수 없는 쪽은 먼저 묻는다.
 const conflictText = computed(() => {
+  if (store.conflictKind === 'old') return UI.offline.oldDraft
   if (store.conflictKind !== 'locked') return store.error || ERROR_MESSAGES.conflict
   const status = store.consult?.status
   return status === 'done' || status === 'closed' ? UI.offline.consultShut : UI.offline.locked
@@ -476,7 +483,7 @@ onBeforeUnmount(() => {
           v-if="store.state === 'error' && !savedOnDevice"
           type="button"
           class="secondary inline"
-          @click="store.flush()"
+          @click="store.retry()"
         >
           {{ UI.quote.saveRetry }}
         </button>
@@ -731,9 +738,12 @@ onBeforeUnmount(() => {
             :doc="store.doc!"
             :readonly="locked"
             :can-cost="canCost"
+            :notice="store.state === 'error' ? '' : quoteCosts.notice"
             @edit="editContract"
+            @cost="(key, value) => store.setCost(key, value)"
             @flush="store.flush()"
             @draft="(bad) => (contractBad = bad)"
+            @stale="(stale) => (staleUnit = stale)"
           />
           <TotalBar
             :view="store.view!"

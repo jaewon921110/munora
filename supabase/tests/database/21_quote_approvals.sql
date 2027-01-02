@@ -11,6 +11,9 @@ select set_config('t.viewer', tests.make_user('appr-viewer@appr.test')::text, tr
 select set_config('t.other_owner', tests.make_user('appr-other-owner@appr.test')::text, true);
 insert into public.tenants (name, slug) values ('승인 업체', 'appr-co'), ('승인 타사', 'appr-other');
 select set_config('t.co', (select id::text from public.tenants where slug = 'appr-co'), true);
+-- 원가 잠금 시험용 청구 항목(견적에 줄이 없어도 원가 키가 된다)
+insert into public.work_items (tenant_id, id, name, amount, unit, work, billed)
+values (current_setting('t.co')::uuid, '00000000-0000-0000-0000-0000000000c9', '잠금 시험', 0, 'site', 'install', true);
 select set_config('t.other', (select id::text from public.tenants where slug = 'appr-other'), true);
 insert into public.memberships (tenant_id, user_id, role) values
   (current_setting('t.co')::uuid, current_setting('t.owner')::uuid, 'owner'),
@@ -173,12 +176,12 @@ select throws_ok(
 select throws_ok(
   $$delete from public.quotes where id = current_setting('t.q')::uuid$$,
   'P0001', 'quote_locked', 'sent 견적안 삭제는 quote_locked');
-select throws_ok(
-  $$insert into public.quote_costs (tenant_id, quote_id, custom) values (current_setting('t.co')::uuid, current_setting('t.q')::uuid, '[]')$$,
-  'P0001', 'quote_locked', 'sent 견적안의 원가 변경은 quote_locked');
 
 -- 5. 승인 취소: c1이 취소하면 견적안은 draft, pending 행은 void
 select tests.as_user(current_setting('t.c1')::uuid);
+select throws_ok(
+  $$select public.quote_cost_set(current_setting('t.q')::uuid, '00000000-0000-0000-0000-0000000000c9', null, 1)$$,
+  'P0001', 'quote_locked', 'sent 견적안의 원가 변경은 quote_locked');
 select lives_ok(
   $$select public.quote_approval_cancel(current_setting('t.q')::uuid)$$,
   '작성자는 승인 요청을 취소한다');

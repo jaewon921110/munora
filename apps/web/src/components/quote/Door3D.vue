@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { DoorInput, PriceList } from '@munora/pricing'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { offline } from '../../lib/connection'
 import { AUTO_HOLD_MS, choose, drives, leaves, press, slides, stageSize, type Side } from '../../lib/door3d'
 import { doorCatalog as live, readDoorCatalog as read } from '../../lib/doorCatalog'
@@ -105,6 +105,7 @@ function up(e: PointerEvent): void {
 const big = ref(false)
 const dialog = ref<HTMLDialogElement | null>(null)
 const bigBody = ref<HTMLDivElement | null>(null)
+const enlargeButton = ref<HTMLButtonElement | null>(null)
 // 그림이 창으로 옮겨 가면 원래 자리가 비어 화면이 당겨 올라간다. 닫을 때 보던 자리로 돌린다
 let scrollAt = 0
 async function enlarge(): Promise<void> {
@@ -118,6 +119,7 @@ async function shrink(): Promise<void> {
   big.value = false
   await nextTick()
   window.scrollTo({ top: scrollAt, behavior: 'instant' })
+  enlargeButton.value?.focus({ preventScroll: true })
 }
 
 // 그리는 코드(three.js)는 미리보기가 처음 보일 때 받는다. WebGL을 못 쓰면 안내만 보인다
@@ -155,6 +157,7 @@ watch(
   },
   { flush: 'post' },
 )
+const titleId = useId()
 watch([look, side, open, small, toward, smallToward, auto, size, yaw], () => draw(true), { flush: 'post' })
 onBeforeUnmount(stop)
 </script>
@@ -162,12 +165,18 @@ onBeforeUnmount(stop)
 <template>
   <!-- 루트를 여럿 둔다: 문 그림(sticky)이 견적 화면 끝까지 따라오려면 main의 바로 아래에 있어야 한다 -->
   <template v-if="catalog && door">
-    <h2>
+    <!-- 그림 없는 문 하나뿐이면 제목 없이 안내 한 줄만 둔다. 문 고르기 단추가 있으면 제목을 둔다 -->
+    <h2
+      v-if="look || shown.list.length > 1"
+      :id="titleId"
+    >
       {{ UI.quote.preview.title }}
     </h2>
     <div
       v-if="shown.list.length > 1"
       class="row"
+      role="group"
+      :aria-labelledby="titleId"
     >
       <button
         v-for="i in shown.list"
@@ -219,6 +228,7 @@ onBeforeUnmount(stop)
               />
               <button
                 v-if="!big"
+                ref="enlargeButton"
                 type="button"
                 class="enlarge"
                 @pointerdown.stop
