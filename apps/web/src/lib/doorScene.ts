@@ -338,6 +338,7 @@ function room(view: DoorView, kit: Kit): THREE.Group {
   // 원슬라이딩은 문이 벽면을 따라 밀리므로 벽을 문짝 바로 뒤까지 내민다
   const wallFront = look.template === 'single_slide' ? 3.5 : -12
   g.add(mesh(new THREE.ExtrudeGeometry(wall, { depth: 6, bevelEnabled: false }), plaster, 0, 0, wallFront - 6))
+  g.userData.plaster = plaster
   // 문 뒤: 현관. 유리 종류에 따라 비쳐 보이는 정도가 다르다. 여닫이는 현관쪽으로 연 문짝이 닿지 않게 뒤로 물린다
   const deep = slides(look.template) ? 90 : Math.max(90, W + 30)
   g.add(box(W + 40, H + 20, 1, kit.mat('#ebd3b3', 0, 0.95), 0, (H + 20) / 2, -deep))
@@ -488,6 +489,7 @@ function setUp(renderer: THREE.WebGLRenderer, canvas: HTMLCanvasElement): DoorSc
   let built = ''
   let pivots: { group: THREE.Group; offset: number; width: number }[] = []
   let frame = 0
+  let walls: THREE.MeshStandardMaterial
   // 움직이는 중인 자세와, 그리는 데 쓸 마지막 값
   let moving = ''
   let latest: DoorView
@@ -535,7 +537,9 @@ function setUp(renderer: THREE.WebGLRenderer, canvas: HTMLCanvasElement): DoorSc
     const kit: Kit = { frame: skin, dark: mat('#2c2e31', 0.4, 0.5), glass, mat }
 
     const design = facing(look, view.side)
-    world.add(room(view, kit))
+    const shell = room(view, kit)
+    walls = shell.userData.plaster
+    world.add(shell)
     const closed = leaves(look.template, view.side, false, view.w)
     pivots = closed.map((leaf, i) => {
       const offset = leaf.hinge === 'right' ? leaf.width : 0
@@ -586,6 +590,14 @@ function setUp(renderer: THREE.WebGLRenderer, canvas: HTMLCanvasElement): DoorSc
     camera.position.set(x, view.h * 0.62, distance)
     camera.lookAt(x, view.h * 0.5, 0)
     world.rotation.y = yaw
+    // 현관쪽으로 연 문짝은 벽 뒤로 간다. 그동안만 벽이 비쳐야 문이 사라져 보이지 않는다
+    const behind = pivots.some(({ group, offset, width }) => Math.sin(group.rotation.y) * (offset > 0 ? width : -width) < -1)
+    if (walls.transparent !== behind) {
+      walls.transparent = behind
+      walls.depthWrite = !behind
+      walls.opacity = behind ? 0.35 : 1
+      walls.needsUpdate = true
+    }
     renderer.render(scene, camera)
     drop()
     const mark = world.getObjectByName('switch')

@@ -1008,7 +1008,7 @@ export const UI = {
     newPromoName: '새 할인',
     newAutoName: '새 자동 항목',
     newFlagName: '새 표시',
-    autoHint: '현장 표시는 견적 화면에서 고르는 표시 이름입니다(예: kick).',
+    autoHint: '현장 표시는 견적 화면에서 고르는 표시 이름입니다.',
     condLegend: '조건',
     condEmpty: '조건이 없으면 모든 견적에 적용됩니다.',
     condMatch: '조건 일치 방식',

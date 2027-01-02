@@ -105,10 +105,19 @@ function up(e: PointerEvent): void {
 const big = ref(false)
 const dialog = ref<HTMLDialogElement | null>(null)
 const bigBody = ref<HTMLDivElement | null>(null)
+// 그림이 창으로 옮겨 가면 원래 자리가 비어 화면이 당겨 올라간다. 닫을 때 보던 자리로 돌린다
+let scrollAt = 0
 async function enlarge(): Promise<void> {
+  scrollAt = window.scrollY
   big.value = true
   await nextTick()
   dialog.value?.showModal()
+}
+
+async function shrink(): Promise<void> {
+  big.value = false
+  await nextTick()
+  window.scrollTo({ top: scrollAt, behavior: 'instant' })
 }
 
 // 그리는 코드(three.js)는 미리보기가 처음 보일 때 받는다. WebGL을 못 쓰면 안내만 보인다
@@ -293,7 +302,7 @@ onBeforeUnmount(stop)
         ref="dialog"
         class="big-view"
         :aria-label="UI.quote.preview.title"
-        @close="big = false"
+        @close="shrink"
       >
         <div class="big-head">
           <h2>{{ UI.quote.preview.title }}</h2>

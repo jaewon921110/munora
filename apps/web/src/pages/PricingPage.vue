@@ -456,6 +456,7 @@ html {
 }
 
 .group-check {
+  min-width: 80px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -464,8 +465,8 @@ html {
 }
 
 .group-check input {
-  width: 44px;
-  height: 44px;
+  width: 20px;
+  height: 20px;
   margin: 0;
 }
 
