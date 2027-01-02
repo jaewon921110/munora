@@ -364,6 +364,9 @@ export const UI = {
     loadFailed: '견적을 불러오지 못했습니다.',
     retry: '다시 불러오기',
     saveRetry: '다시 시도',
+    costConflict: '다른 곳에서 원가를 먼저 고쳤습니다. 지금 값을 확인해 주세요.',
+    costUnsent: '원가를 아직 보내지 못했습니다. 연결되면 다시 보냅니다.',
+    costUnsentLogout: '보내지 못한 원가가 사라집니다. 로그아웃할까요?',
     reload: '새로 불러오기',
     // 상단 바 저장 상태(한 곳에만 쓴다)
     status: {
@@ -809,6 +812,7 @@ export const UI = {
     keepMine: '내 것으로 덮어쓰기',
     confirmKeepMine: '서버의 값을 내 값으로 덮어씁니다. 계속할까요?',
     confirmTheirs: '이 기기에서 고친 내용을 버리고 서버 값을 불러옵니다. 계속할까요?',
+    oldDraft: '앱이 바뀌기 전에 고친 내용이라 올릴 수 없습니다. 새로 불러온 뒤 다시 입력해 주세요.',
     locked: '서명·승인 중인 견적이라 올릴 수 없습니다.',
     consultShut: '시공 완료되었거나 종료된 상담이라 올릴 수 없습니다.',
     deleted: '삭제된 견적이라 올릴 수 없습니다.',
@@ -891,6 +895,7 @@ export const UI = {
     tabGroup: '가격 설정 항목',
     tabs: { products: '상품', groups: '옵션', rules: '프로모션', areas: '지역', settings: '설정' },
     pending: (n: number) => `적용하지 않은 변경 ${n}건`,
+    unconfirmed: '가격 설정은 연결되어 권한이 확인된 동안에만 보입니다.',
     pendingUnknown: '적용하지 않은 변경 수를 확인하지 못했습니다.',
     publish: '적용',
     confirmPublish: (n: number) => `변경 ${n}건을 적용할까요? 적용한 뒤 만드는 견적부터 새 가격과 문 모양이 쓰입니다.`,

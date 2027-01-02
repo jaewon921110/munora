@@ -101,6 +101,30 @@ test('작업 항목 → 견적 청구 → 시공자 필수 완료 → 현장 작
   await box.check()
   await expect(cost).toHaveValue('12000')
   await expectQuoteSaved(page)
+  // 직접 넣은 줄의 원가는 줄을 따라간다: 앞 줄을 지우고 새로 열어도 그 줄에 남는다
+  const lines = page.locator('ol.lines > li')
+  const addLine = async (name: string, value: string) => {
+    await page.getByRole('button', { name: '직접 입력 추가', exact: true }).click()
+    const line = lines.last()
+    await line.getByLabel('이름', { exact: true }).fill(name)
+    await line.getByLabel('이름', { exact: true }).blur()
+    await expectQuoteSaved(page)
+    await line.getByLabel('원가', { exact: true }).fill(value)
+    await line.getByLabel('원가', { exact: true }).blur()
+    await expectQuoteSaved(page)
+  }
+  const removeLine = async (index: number) => {
+    await lines.nth(index).getByRole('button', { name: '삭제', exact: true }).click()
+    await answer(page)
+    await expectQuoteSaved(page)
+  }
+  await addLine('줄가', '111')
+  await addLine('줄나', '222')
+  await removeLine(1)
+  await page.reload()
+  await expect(lines.nth(1).getByLabel('이름', { exact: true })).toHaveValue('줄나')
+  await expect(lines.nth(1).getByLabel('원가', { exact: true })).toHaveValue('222')
+  await removeLine(1)
   // 옵션 그림은 고른 옵션 옆에만 보인다
   const image = page.getByRole('img', { name: 'E2E 고급 마감 이미지', exact: true })
   const pickOption = page.getByRole('combobox', { name: 'E2E 마감' }).first()

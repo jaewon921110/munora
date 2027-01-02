@@ -208,6 +208,11 @@ async function submit(): Promise<void> {
   const p = preview.value
   const version = store.quote?.version
   if (!canSubmit.value || p === null || version === undefined || busy.value) return
+  // 이 기기의 수정 내용을 못 읽었으면, 화면의 금액에 빠진 것이 있을 수 있다
+  if (store.draftUnread) {
+    if (!(await ask(UI.quote.confirmUnreadDraft))) return
+    if (!canSubmit.value || busy.value || store.quote?.version !== version) return
+  }
   const id = quoteId.value
   const png = pad.value?.toPng() ?? ''
   failure.value = null
@@ -219,6 +224,14 @@ async function submit(): Promise<void> {
   const mine = seq
   const signerName = name.value.trim()
   busy.value = true
+  // 서버가 서명 원가를 DB에서 읽으므로 못 보낸 견적·원가가 있으면 서명하지 않는다
+  const sent = await store.flush()
+  if (!alive || mine !== seq) return
+  if (!sent || store.quote?.version !== version) {
+    busy.value = false
+    errorText.value = store.error
+    return
+  }
   // 지문을 못 만들면(보안 연결이 아닌 주소 등) 잠근 채로 멈추지 않고 알린다
   const docHash = await docDigest(p.html).catch(() => null)
   // 지문을 만드는 동안 화면을 떠났거나 견적·사용자가 바뀌었으면 보내지 않는다(서명을 버리겠다고 확인한 뒤다)

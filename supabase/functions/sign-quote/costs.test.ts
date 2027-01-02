@@ -8,8 +8,8 @@ function twoCustom(): QuoteInput {
   return {
     ...golden(),
     custom: [
-      { name: '보강', qty: 2, price: 15_000 },
-      { name: '설치', qty: 1, price: 20_000 },
+      { name: '보강', qty: 2, price: 15_000, id: 'a' },
+      { name: '설치', qty: 1, price: 20_000, id: 'b' },
     ],
   }
 }
@@ -17,13 +17,12 @@ function twoCustom(): QuoteInput {
 describe('mergeCustomCosts', () => {
   it('작업 항목 표시를 남긴다', () => {
     const input = { ...golden(), custom: [{ name: '철거비', qty: 2, price: 50_000, item: 'w1', perDoor: true }] }
-    expect(mergeCustomCosts(input, [null]).input.custom).toEqual(input.custom)
+    expect(mergeCustomCosts(input, {}).input.custom).toEqual(input.custom)
   })
 
-  it('청구 줄의 원가는 항목별 칸에서 온다(줄 배열의 값은 쓰지 않는다)', () => {
-    const input = { ...golden(), custom: [{ name: '보강', qty: 1, price: 1 }, { name: '철거비', qty: 2, price: 50_000, item: 'w1' }] }
-    expect(mergeCustomCosts(input, [100, 7], { w1: 900 }).input.custom.map((c) => c.cost)).toEqual([100, 900])
-    expect(mergeCustomCosts(input, null, null).input.custom.map((c) => c.cost)).toEqual([undefined, undefined])
+  it('원가는 줄 순서가 아니라 줄의 키로 붙는다(청구 줄은 item, 일반 줄은 id)', () => {
+    const input = { ...golden(), custom: [{ name: '철거비', qty: 2, price: 50_000, item: 'w1' }, { name: '보강', qty: 1, price: 1, id: 'a' }] }
+    expect(mergeCustomCosts(input, { a: 100, w1: 900, gone: 5 }).input.custom.map((c) => c.cost)).toEqual([900, 100])
   })
 
   it('직접 입력이 없고 원가 행도 없으면 none', () => {
@@ -33,48 +32,24 @@ describe('mergeCustomCosts', () => {
     expect(merged.input).toEqual(input)
   })
 
-  it('직접 입력이 있고 원가 행이 맞으면 non-null 원가만 cost로 넣는다', () => {
+  it('원가가 있는 줄에만 cost를 넣고, 클라이언트가 보낸 cost는 버린다', () => {
     const input = twoCustom()
-    const merged = mergeCustomCosts(input, [100, null])
+    input.custom[1] = { ...input.custom[1], cost: 999 }
+    const merged = mergeCustomCosts(input, { a: 100, b: null })
     expect(merged.customCosts).toBe('merged')
-    expect(merged.input.custom[0]).toEqual({ name: '보강', qty: 2, price: 15_000, cost: 100 })
-    expect('cost' in merged.input.custom[1]).toBe(false)
-    expect(merged.input.custom[1]).toEqual({ name: '설치', qty: 1, price: 20_000 })
+    expect(merged.input.custom).toEqual(twoCustom().custom.map((c, i) => (i === 0 ? { ...c, cost: 100 } : c)))
   })
 
-  it('원가 행의 null 자리에 클라이언트가 보낸 cost가 있어도 버린다', () => {
-    const input = { ...golden(), custom: [{ name: '보강', qty: 2, price: 15_000, cost: 999 }] }
-    const merged = mergeCustomCosts(input, [null])
-    expect('cost' in merged.input.custom[0]).toBe(false)
-  })
-
-  it('원가 행이 없거나 길이가 다르면 입력 그대로 missing', () => {
-    const input = twoCustom()
-    const noRow = mergeCustomCosts(input, null)
-    expect(noRow.customCosts).toBe('missing')
-    expect(noRow.input).toEqual(twoCustom())
-    const short = mergeCustomCosts(input, [100])
-    expect(short.customCosts).toBe('missing')
-    expect(short.input).toEqual(twoCustom())
-  })
-
-  it('원가 행이 없으면 클라이언트가 보낸 cost를 버린다', () => {
-    const input = { ...golden(), custom: [{ name: '보강', qty: 2, price: 15_000, cost: 999 }] }
+  it('원가 행이 없으면 클라이언트가 보낸 cost를 버리고 missing', () => {
+    const input = { ...golden(), custom: [{ name: '보강', qty: 2, price: 15_000, cost: 999, id: 'a' }] }
     const merged = mergeCustomCosts(input, null)
     expect(merged.customCosts).toBe('missing')
-    expect(merged.input.custom[0]).toEqual({ name: '보강', qty: 2, price: 15_000 })
-  })
-
-  it('원가 행 길이가 맞지 않으면 클라이언트가 보낸 cost를 버린다', () => {
-    const input = { ...golden(), custom: [{ name: '보강', qty: 2, price: 15_000, cost: 999 }, { name: '설치', qty: 1, price: 20_000, cost: 888 }] }
-    const merged = mergeCustomCosts(input, [100])
-    expect(merged.customCosts).toBe('missing')
-    expect(merged.input.custom.some((c) => 'cost' in c)).toBe(false)
+    expect(merged.input.custom[0]).toEqual({ name: '보강', qty: 2, price: 15_000, id: 'a' })
   })
 
   it('원래 input 객체를 바꾸지 않는다', () => {
     const input = twoCustom()
-    mergeCustomCosts(input, [100, 200])
+    mergeCustomCosts(input, { a: 100, b: 200 })
     expect(input.custom[0]).not.toHaveProperty('cost')
     expect(input.custom[1]).not.toHaveProperty('cost')
   })
@@ -85,7 +60,7 @@ describe('splitResult', () => {
   const result = priceQuote(qdoc(), input)
 
   it('스냅샷에는 cost 키도 costEstimated 키도 어느 깊이에도 없다', () => {
-    const merged = mergeCustomCosts(input, [100, 200])
+    const merged = mergeCustomCosts(input, { a: 100, b: 200 })
     const { snapshot } = splitResult(merged.input, result, merged.customCosts)
     const json = JSON.stringify(snapshot)
     expect(json).not.toContain('"cost"')
@@ -93,7 +68,7 @@ describe('splitResult', () => {
   })
 
   it('스냅샷의 input.custom[i]에도 cost가 없다', () => {
-    const merged = mergeCustomCosts(input, [100, 200])
+    const merged = mergeCustomCosts(input, { a: 100, b: 200 })
     const { snapshot } = splitResult(merged.input, result, merged.customCosts)
     for (const c of snapshot.input.custom) {
       expect('cost' in c).toBe(false)
@@ -137,7 +112,7 @@ describe('splitResult', () => {
   })
 
   it('costs.extras는 extras 줄의 원가와 같고 customCosts를 그대로 전한다', () => {
-    const merged = mergeCustomCosts(input, [100, 200])
+    const merged = mergeCustomCosts(input, { a: 100, b: 200 })
     const { costs } = splitResult(merged.input, result, merged.customCosts)
     expect(costs.extras).toEqual(result.extras.map((l) => l.cost))
     expect(costs.customCosts).toBe('merged')

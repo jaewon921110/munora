@@ -231,6 +231,15 @@ export const usePricing = defineStore('pricing', () => {
     { flush: 'sync' },
   )
 
+  // 볼 수 없게 되면 읽어 둔 원가·가격표를 버린다. 가격 설정 화면을 떠난 뒤에도 남지 않게 여기서 본다
+  watch(
+    () => session.seePricing,
+    (see) => {
+      if (!see) reset()
+    },
+    { flush: 'sync' },
+  )
+
   // 상태 표시 한 줄을 지운다(동적 키 delete 대신 다시 만든다)
   function clearStatus(key: string): void {
     status.value = Object.fromEntries(Object.entries(status.value).filter(([k]) => k !== key))
@@ -721,5 +730,6 @@ export const usePricing = defineStore('pricing', () => {
     switchGroupUnit,
     publish,
     idle,
+    reset,
   }
 })

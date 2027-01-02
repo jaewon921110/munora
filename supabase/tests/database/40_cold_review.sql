@@ -6,6 +6,9 @@ set local client_min_messages = warning;
 select set_config('t.c1', tests.make_user('cr-c1@cr.test')::text, true);
 insert into public.tenants (name, slug) values ('큰 견적 업체', 'cr-co');
 select set_config('t.co', (select id::text from public.tenants where slug = 'cr-co'), true);
+-- 원가 잠금 시험용 청구 항목(견적에 줄이 없어도 원가 키가 된다)
+insert into public.work_items (tenant_id, id, name, amount, unit, work, billed)
+values (current_setting('t.co')::uuid, '00000000-0000-0000-0000-0000000000c9', '잠금 시험', 0, 'site', 'install', true);
 insert into public.memberships (tenant_id, user_id, role) values
   (current_setting('t.co')::uuid, current_setting('t.c1')::uuid, 'counselor');
 select set_config('t.pv', tests.ensure_price_version(current_setting('t.co')::uuid)::text, true);
@@ -127,39 +130,12 @@ select lives_ok(format($$insert into public.consult_photos (id, consult_id, widt
 select tests.as_user(current_setting('t.owner')::uuid);
 select throws_ok($$update public.quotes set input = jsonb_set(input, '{discountPct}', '1') where id = current_setting('t.qy')::uuid$$,
   'P0001', 'quote_locked', '승인 대기 견적안은 고치지 않는다');
-select throws_ok($$insert into public.quote_costs (quote_id, custom) values (current_setting('t.qy')::uuid, '[]')$$,
+select throws_ok($$select public.quote_cost_set(current_setting('t.qy')::uuid, '00000000-0000-0000-0000-0000000000c9', null, 1)$$,
   'P0001', 'quote_locked', '승인 대기 견적안의 원가는 쓰지 않는다');
-
--- 직접 입력 저장: 읽은 원가와 지금 원가가 같을 때만 고친다
-select tests.as_service();
-select set_config('t.qz', pg_temp.draft(tests.make_consult(current_setting('t.co')::uuid, current_setting('t.c1')::uuid))::text, true);
-select set_config('t.in', '{"doors":[{"w":900}],"areaId":null,"custom":[{"name":"추가","qty":1,"price":100}],"discountPct":0}', true);
-select tests.as_user(current_setting('t.owner')::uuid);
-select throws_ok($$select * from public.quote_input_update(current_setting('t.qz')::uuid, 1, current_setting('t.in')::jsonb, '[5000]')$$,
-  'P0001', 'conflict', '읽은 뒤 원가가 바뀌었으면 거절한다');
-select is((select count(*) from public.quote_input_update(current_setting('t.qz')::uuid, 9, current_setting('t.in')::jsonb, '[]')),
-  0::bigint, '버전이 다르면 0행');
-select is((select version from public.quote_input_update(current_setting('t.qz')::uuid, 1, current_setting('t.in')::jsonb, '[]')),
-  2, '원가가 그대로면 저장하고 새 버전을 준다');
-insert into public.quote_costs (quote_id, custom) values (current_setting('t.qz')::uuid, '[70]');
-select throws_ok($$select * from public.quote_input_update(current_setting('t.qz')::uuid, 2, current_setting('t.in')::jsonb, '[]')$$,
-  'P0001', 'conflict', '다른 기기가 넣은 원가가 있으면 지우지 않는다');
 
 select throws_ok(format($$insert into public.consult_photos (consult_id, width, height) values (%L, 10, 10)$$, current_setting('t.y')),
   'P0001', 'photo_file_stale', '파일이 없는 사진 행은 받지 않는다');
 
--- 원가 저장: 견적안 버전과 읽은 원가가 그대로일 때만
-select throws_ok($$select public.quote_costs_save(current_setting('t.qz')::uuid, 1, '[70]', '[80]')$$,
-  'P0001', 'conflict', '견적안이 그 사이 바뀌었으면 원가를 쓰지 않는다');
-select throws_ok($$select public.quote_costs_save(current_setting('t.qz')::uuid, 2, '[]', '[80]')$$,
-  'P0001', 'conflict', '원가가 그 사이 바뀌었으면 덮지 않는다');
-select lives_ok($$select public.quote_costs_save(current_setting('t.qz')::uuid, 2, '[70]', '[80]')$$, '그대로면 쓴다');
-select is((select custom from public.quote_costs where quote_id = current_setting('t.qz')::uuid), '[80]'::jsonb, '원가가 바뀌었다');
--- 로그인한 사람에게는 원가 지우기 권한이 없어 소유자 역할로 지운다
-select tests.as_service();
-delete from public.quote_costs where quote_id = current_setting('t.qz')::uuid;
-select tests.as_user(current_setting('t.owner')::uuid);
-select lives_ok($$select public.quote_costs_save(current_setting('t.qz')::uuid, 2, '[]', '[90]')$$, '원가 행이 없으면 넣는다');
 select throws_ok($$update public.quotes set input = input where id = current_setting('t.qy')::uuid$$,
   'P0001', 'quote_locked', '승인 대기 견적안은 값이 같아도 다시 저장하지 않는다');
 

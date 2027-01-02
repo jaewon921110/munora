@@ -1,8 +1,10 @@
 import type { Session } from '@supabase/supabase-js'
 import { PERMISSION_KEYS, ROLES, effectivePerm, type EffectiveInput, type PermissionKey, type Role } from '@munora/schema'
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { offline, reportNetwork } from '../lib/connection'
 import { TERMS_VERSION } from '../lib/legal'
+import { clearOptionImages } from '../lib/optionImages'
 import { stopPush } from '../lib/push'
 import { supabase } from '../lib/supabase'
 import { messageFor } from '../messages'
@@ -76,11 +78,34 @@ async function fetchMembership(userId: string): Promise<SessionMembership | null
   }
 }
 
+// 전에 되던 원가·가격 설정이 안 되거나 소속이 없어졌다
+function lost(before: SessionMembership | null, after: SessionMembership | null): boolean {
+  if (before === null) return false
+  if (after === null) return true
+  return (before.can.cost && !after.can.cost) || (before.canEditPricing && !after.canEditPricing)
+}
+
 export const useSession = defineStore('session', () => {
   const user = ref<SessionUser | null>(null)
   const membership = ref<SessionMembership | null>(null)
   const ready = ref(false)
   const loadError = ref<string | null>(null)
+
+  // 지금의 소속을 서버에서 읽었고 그 뒤 끊기지 않았다. 원가는 이때만 보인다
+  const confirmed = ref(false)
+  const seeCost = computed(() => confirmed.value && !offline.value && membership.value?.can.cost === true)
+  const seePricing = computed(() => confirmed.value && !offline.value && membership.value?.canEditPricing === true)
+  // 끊길 때마다 올라간다. 끊기기 전에 시작한 조회는 확인으로 치지 않는다
+  let cuts = 0
+  watch(
+    offline,
+    (down) => {
+      if (!down) return
+      cuts += 1
+      confirmed.value = false
+    },
+    { flush: 'sync' },
+  )
 
   let initPromise: Promise<void> | null = null
   // 새 조회를 시작하거나 로그아웃할 때마다 올라간다. 번호가 다른 조회는 결과를 쓰지 못한다.
@@ -96,12 +121,15 @@ export const useSession = defineStore('session', () => {
     newest = null
     user.value = null
     membership.value = null
+    confirmed.value = false
     loadError.value = null
+    clearOptionImages()
   }
 
   // 조회를 새로 시작하고 기존 조회를 밀어낸다. 밀린 호출은 가장 최근 조회가 끝난 뒤에 끝난다.
   function load(userId: string): Promise<void> {
     const mine = ++seq
+    const cut = cuts
     const run = (async (): Promise<void> => {
       let row: SessionMembership | null = null
       let failure: unknown = null
@@ -111,12 +139,20 @@ export const useSession = defineStore('session', () => {
         failure = error
       }
       if (mine !== seq) return newest ?? undefined
+      reportNetwork(failure)
       if (failure === null) {
+        // 권한이 줄었거나 업체에서 빠졌으면 화면을 새로 불러 메모리에 남은 원가·가격표를 모두 버린다
+        if (lost(membership.value, row) && typeof window !== 'undefined') window.location.reload()
+        // 업체가 바뀌었거나 소속이 없어졌으면 앞 업체의 옵션 그림을 치운다
+        if (membership.value !== null && row?.tenantId !== membership.value.tenantId) clearOptionImages()
         membership.value = row
         loadError.value = null
-      } else {
-        membership.value = null
+        confirmed.value = cut === cuts
+      } else if (membership.value === null) {
         loadError.value = messageFor(failure)
+      } else {
+        // 다시 확인하지 못했을 뿐이다. 알던 소속은 두고 확인만 내린다
+        confirmed.value = false
       }
     })()
     newest = run
@@ -135,8 +171,10 @@ export const useSession = defineStore('session', () => {
       return
     }
     if (user.value?.id !== userId) {
+      clearOptionImages()
       user.value = { id: userId, email: session.user.email ?? '' }
       membership.value = null
+      confirmed.value = false
     }
     loadError.value = null
     await load(userId)
@@ -147,6 +185,7 @@ export const useSession = defineStore('session', () => {
       supabase.auth.onAuthStateChange((event, session) => {
         if (event === 'SIGNED_OUT') {
           clearState()
+          setTimeout(() => void stopPush(), 0)
           // 끊긴 채 켜면 만료된 세션을 갱신하지 못해 로그아웃처럼 보인다. 나중에 갱신되면 그때 자리 잡는다.
         } else if ((event === 'SIGNED_IN' || (event === 'TOKEN_REFRESHED' && user.value === null)) && session !== null) {
           // 콜백 안에서 supabase를 기다리면 교착되므로 한 틱 뒤에 처리한다.
@@ -165,6 +204,8 @@ export const useSession = defineStore('session', () => {
           loadError.value = messageFor(error)
           return
         }
+        // 로그아웃 상태로 켰다. 지난번에 못 버린 알림 토큰이 있으면 다시 한다
+        if (data.session === null) void stopPush()
         await applySession(data.session)
       } catch (error) {
         clearState()
@@ -265,6 +306,9 @@ export const useSession = defineStore('session', () => {
   return {
     user,
     membership,
+    confirmed,
+    seeCost,
+    seePricing,
     ready,
     loadError,
     init,

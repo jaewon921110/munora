@@ -21,6 +21,8 @@ export interface CustomItem {
   qty: number
   price: number
   cost?: number
+  // 일반 줄의 번호. 원가가 이 번호(청구 줄은 item)로 저장된다
+  id?: string
   // 작업 항목(0050)에서 넣은 청구 줄. 시공 완료 때 이 표시로 작업비를 잡는다
   item?: string
   // 문당 항목: 수량이 문 수를 따라간다
@@ -72,6 +74,7 @@ const custom = z.strictObject({
   qty: z.int().min(1),
   price: won,
   cost: won.optional(),
+  id: id.max(64).optional(),
   item: id.optional(),
   perDoor: z.boolean().optional(),
 })

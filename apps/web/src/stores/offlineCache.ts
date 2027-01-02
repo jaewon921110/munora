@@ -1,8 +1,8 @@
 import type { PriceList, QuoteInput } from '@munora/pricing'
 import { defineStore } from 'pinia'
 import { watch } from 'vue'
-import type { Costs, ItemCosts } from '../lib/quote'
-import { APPROVAL_COLS, COST_EMBED, QUOTE_COLS, type CachedQuoteRow, type CostRow, type VersionRpc } from '../lib/quoteRows'
+import { stripDocCost } from '../lib/quote'
+import { APPROVAL_COLS, QUOTE_COLS, type CachedQuoteRow, type VersionRpc } from '../lib/quoteRows'
 import { supabase } from '../lib/supabase'
 import type { QuoteHead } from './quoteEditor'
 import { CONSULT_COLS, type ConsultRow, type Member } from './consults'
@@ -14,18 +14,24 @@ export interface QuoteSource {
   consult: ConsultRow
   doc: PriceList
   current: VersionRpc | null
-  costs: Costs
-  items: ItemCosts
+}
+
+// 지금 가격표를 원가를 뺀 채로 읽는다. 원가가 든 응답이 이 함수 밖에 남지 않게 한다
+// (원가가 필요한 편집기는 견적의 고정 버전을 따로 받는다).
+export async function readCurrentList(signal?: AbortSignal): Promise<VersionRpc | null> {
+  const call = supabase.rpc('price_list_current')
+  const res = await (signal === undefined ? call : call.abortSignal(signal))
+  if (res.error) throw res.error
+  const got = res.data as VersionRpc | null
+  return got === null ? null : { ...got, doc: stripDocCost(got.doc) }
 }
 
 // 견적안을 오가는 데 필요한 읽기 결과를 메모리에만 둔다(서비스 워커가 없어 오프라인에서 새로 고칠 수 없다).
-// 담는 값은 서버에서 확인된 것뿐이다. 올리지 못한 편집은 초안(drafts)이 갖는다.
+// 담는 값은 서버에서 확인된 것뿐이다. 올리지 못한 편집은 초안(drafts)이 갖는다. 원가는 담지 않는다.
 export const useOfflineCache = defineStore('offlineCache', () => {
   const session = useSession()
   const consults = new Map<string, ConsultRow>()
   const rows = new Map<string, CachedQuoteRow>()
-  const costsById = new Map<string, Costs>()
-  const itemsById = new Map<string, ItemCosts>()
   // 가격표 버전 문서는 바뀌지 않는다
   const docs = new Map<string, PriceList>()
   const members = new Map<string, Member[]>()
@@ -37,22 +43,10 @@ export const useOfflineCache = defineStore('offlineCache', () => {
     epoch += 1
     consults.clear()
     rows.clear()
-    costsById.clear()
-    itemsById.clear()
     docs.clear()
     members.clear()
     current = null
   }
-
-  watch(
-    () => session.membership?.can.cost,
-    (can) => {
-      if (can !== false) return
-      costsById.clear()
-      itemsById.clear()
-    },
-    { flush: 'sync' },
-  )
 
   watch(
     () => session.user?.id,
@@ -79,32 +73,26 @@ export const useOfflineCache = defineStore('offlineCache', () => {
     try {
       const c = await supabase.from('consults').select(CONSULT_COLS).eq('id', consultId).maybeSingle()
       if (c.error || c.data === null) return
-      // 원가는 견적과 한 번에 읽는다(따로 읽으면 그 사이 줄이 바뀔 수 있다)
       const q = await supabase
         .from('quotes')
-        .select([QUOTE_COLS, 'created_at', APPROVAL_COLS, ...(session.membership?.can.cost === true ? [COST_EMBED] : [])].join(', '))
+        .select([QUOTE_COLS, 'created_at', APPROVAL_COLS].join(', '))
         .eq('consult_id', consultId)
         .order('created_at', { ascending: true })
       if (q.error) return
-      const costs = new Map<string, CostRow>()
-      const list = ((q.data ?? []) as unknown as (CachedQuoteRow & { quote_costs?: CostRow })[]).map(({ quote_costs, ...r }) => {
-        costs.set(r.id, quote_costs ?? null)
-        return r
-      })
+      const list = (q.data ?? []) as unknown as CachedQuoteRow[]
       const found = new Map<string, PriceList>()
       for (const r of list) {
         if (docs.has(r.price_list_version_id) || found.has(r.price_list_version_id)) continue
         const v = await supabase.rpc('price_list_version_for_quote', { p_quote_id: r.id })
         if (v.error) return
         const doc = (v.data as VersionRpc | null)?.doc
-        if (doc !== undefined) found.set(r.price_list_version_id, doc)
+        if (doc !== undefined) found.set(r.price_list_version_id, stripDocCost(doc))
       }
       // 견적안이 없으면 가격표를 읽지 않는다
-      const latest = list.length === 0 ? { data: null, error: null } : await supabase.rpc('price_list_current')
-      if (latest.error) return
+      const latest = list.length === 0 ? null : await readCurrentList()
       if (mine !== epoch) return
       consults.set(consultId, c.data as ConsultRow)
-      current = latest.data as VersionRpc | null
+      current = latest
       for (const [id, doc] of found) docs.set(id, doc)
       for (const [id, r] of rows) {
         if (r.consult_id === consultId && !list.some((x) => x.id === id)) rows.delete(id)
@@ -113,10 +101,6 @@ export const useOfflineCache = defineStore('offlineCache', () => {
         // 읽는 동안 저장이 끝나 사본이 더 새것이면 그대로 둔다
         if ((rows.get(r.id)?.version ?? 0) > r.version) continue
         rows.set(r.id, r)
-        // 읽는 동안 원가 권한이 없어졌으면 담지 않는다
-        const read = session.membership?.can.cost === true ? costs.get(r.id) : null
-        costsById.set(r.id, read?.custom ?? [])
-        itemsById.set(r.id, read?.items ?? {})
       }
     } catch {
       // 사본은 덤이다
@@ -130,7 +114,7 @@ export const useOfflineCache = defineStore('offlineCache', () => {
     const doc = docs.get(row.price_list_version_id) ?? (current?.id === row.price_list_version_id ? current.doc : undefined)
     if (c === undefined || doc === undefined) return null
     // 편집기가 입력을 고치므로 사본은 복사해서 준다
-    return { row: structuredClone(row), consult: c, doc, current, costs: [...(costsById.get(quoteId) ?? [])], items: { ...itemsById.get(quoteId) } }
+    return { row: structuredClone(row), consult: c, doc, current }
   }
 
   function consult(consultId: string): {
@@ -154,7 +138,7 @@ export const useOfflineCache = defineStore('offlineCache', () => {
   }
 
   // 서버 저장이 끝난 값을 사본에 반영한다
-  function putQuote(head: QuoteHead, input: QuoteInput, costs: Costs, items: ItemCosts): void {
+  function putQuote(head: QuoteHead, input: QuoteInput): void {
     const row = rows.get(head.id)
     if (row === undefined) return
     rows.set(head.id, {
@@ -164,10 +148,6 @@ export const useOfflineCache = defineStore('offlineCache', () => {
       price_list_version_id: head.priceListVersionId,
       input: JSON.parse(JSON.stringify(input)) as QuoteInput,
     })
-    // 저장이 도는 사이에 원가 권한이 없어졌으면 응답의 원가를 두지 않는다
-    const allowed = session.membership?.can.cost === true
-    costsById.set(head.id, allowed ? [...costs] : [])
-    itemsById.set(head.id, allowed ? { ...items } : {})
   }
 
   function setMembers(consultId: string, list: Member[]): void {

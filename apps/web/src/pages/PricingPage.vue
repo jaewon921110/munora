@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import AreasTab from '../components/pricing/AreasTab.vue'
 import GroupsTab from '../components/pricing/GroupsTab.vue'
 import ProductsTab from '../components/pricing/ProductsTab.vue'
@@ -66,9 +66,16 @@ function onTabKey(event: KeyboardEvent): void {
   selectTab(TABS[next], true)
 }
 
+// 가격표에는 원가가 있다. 권한이 확인된 온라인일 때만 읽고 그리며, 아니면 메모리에서 버린다.
 onMounted(() => {
-  void store.load()
+  if (session.seePricing) void store.load()
 })
+watch(
+  () => session.seePricing,
+  (see) => {
+    if (see) void store.load()
+  },
+)
 </script>
 
 <template>
@@ -140,7 +147,15 @@ onMounted(() => {
       {{ statusText }}
     </div>
 
+    <p
+      v-if="!session.seePricing"
+      class="notice"
+    >
+      {{ UI.pricing.unconfirmed }}
+    </p>
+
     <div
+      v-if="session.seePricing"
       class="catalog-tabs"
       role="tablist"
       :aria-label="UI.pricing.tabGroup"
@@ -162,7 +177,7 @@ onMounted(() => {
     </div>
 
     <div
-      v-for="key in TABS"
+      v-for="key in session.seePricing ? TABS : []"
       :id="`pricing-panel-${key}`"
       :key="key"
       role="tabpanel"
@@ -548,7 +563,7 @@ html {
 
 .catalog-table th,
 .catalog-table td {
-  padding: 8px;
+  padding: 8px 6px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   /* 좁은 화면에서 이름 칸이 두 줄이 되어도 이름 칸과 금액 칸이 같은 높이에서 시작한다 */
@@ -637,6 +652,51 @@ html {
   }
 }
 
+/* 열이 다 보이는 폭(ProductsTab의 narrow 기준 밖)에서는 남는 폭을 이름 칸이 쓴다. 고정 폭이면 표가 화면을 넘친다 */
+@media (min-width: 1024px) {
+  .catalog-table .name-input {
+    width: 100%;
+  }
+}
+
+/* 상품 표(ProductsTab)는 열 10개가 1200px 밑에서 안 들어가 접은 모양을 쓴다 */
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .catalog-table th:has(> .expand) > .name-input {
+    width: clamp(220px, 30vw, 340px);
+  }
+}
+
+/* 펼친 모양: 단추를 이름 칸 옆에 둔다. 표가 1200px 화면에 들어가게 이름 칸은 12em, 문짝 수 칸은 좁게 */
+@media (min-width: 1200px) {
+  .catalog-table th:has(> .expand) {
+    white-space: nowrap;
+  }
+
+  .catalog-table th:has(> .expand) > .name-input {
+    width: 12em;
+    min-width: 0;
+  }
+
+  .catalog-table th:has(> .expand) > .field-error {
+    white-space: normal;
+  }
+
+  .catalog-table th > .expand {
+    margin-left: 8px;
+  }
+
+  .catalog-table:has(th > .expand) td .num-input {
+    width: 3.5em;
+  }
+}
+
+/* 태블릿 세로: 이름 칸과 같은 줄의 단추가 붙지 않게 띄운다 */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .catalog-table th > .name-input ~ * {
+    margin-left: 8px;
+  }
+}
+
 /* 휴대폰: 이름이 잘리지 않게 이름 칸이 한 줄을 다 쓰고 금액은 아래 줄에 둔다 */
 @media (max-width: 767px) {
   .catalog-table:has(.name-input),
@@ -704,7 +764,7 @@ html {
 
 .money input {
   box-sizing: border-box;
-  width: 8em;
+  width: 7em;
   min-width: 4em;
   min-height: 44px;
   padding: 0 10px;

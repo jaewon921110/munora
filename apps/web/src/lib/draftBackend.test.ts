@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { idbBackend, upgradeDrafts } from './draftBackend'
+import { idbBackend, upgradeDrafts, withoutCosts, type Draft } from './draftBackend'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -25,8 +25,8 @@ it('저장소 준비는 예전 화면 탭에 막혀 있는 동안 끝나지 않�
   let ready = false
   const done = upgradeDrafts().then(() => (ready = true))
   await Promise.resolve()
-  // 버전 2: 예전 화면(버전 1)은 이 저장소를 더 열지 못한다
-  expect(open).toHaveBeenCalledWith('doorflow-drafts', 2)
+  // 버전 3: 예전 화면은 이 저장소를 더 열지 못한다
+  expect(open).toHaveBeenCalledWith('doorflow-drafts', 3)
   expect(ready).toBe(false)
   req.onsuccess()
   await done
@@ -36,4 +36,10 @@ it('저장소 준비는 예전 화면 탭에 막혀 있는 동안 끝나지 않�
 it('저장소를 못 여는 환경에서도 준비는 끝난다', async () => {
   vi.stubGlobal('indexedDB', { open: () => { throw new Error('denied') } })
   await expect(upgradeDrafts()).resolves.toBeUndefined()
+})
+
+it('예전 초안에 남은 원가를 지운다', () => {
+  const old = { input: { custom: [{ name: 'a', qty: 1, price: 2, cost: 9 }] }, costs: [9], savedCosts: [9], savedCustom: '[]', items: { w: 1 }, savedItems: { w: 1 }, savedJson: '{}', rev: 1 }
+  expect(withoutCosts(old as unknown as Draft)).toEqual({ input: { custom: [{ name: 'a', qty: 1, price: 2 }] }, savedJson: '{}', rev: 1 })
+  expect(old.costs).toEqual([9])
 })

@@ -114,6 +114,13 @@
 - 시험 데이터 정리: `pnpm test:edge`는 업체·사장·상담·견적안·서명본을 로컬 DB에 남긴다. 서명본과 감사 기록은 삭제 금지 트리거(`before update or delete`)가 있고 업체 행은 감사 기록이 참조하므로 시험이 지울 수 없다. 그래서 `pnpm test:edge` 뒤에는 `pnpm db:reset`을 한 뒤에 `pnpm db:test`를 돌린다. CI는 별도 DB를 쓰므로 이 순서가 필요 없다.
 - `EDGE_REQUIRED=1`을 주면 환경 변수가 없을 때 건너뛰지 않고 실패한다(CI가 이 값을 쓴다).
 - 번들: `../../../packages/` 상대 import도 Docker 번들에 함께 들어간다(2026-12-09 배포에서 확인, script size 1.5 MB).
+- 일정 알림 `push-schedule`도 같은 방식으로 배포한다. 비밀 값은 함수에만 둔다: `FCM_SERVICE_ACCOUNT`(Firebase 서비스 계정 JSON)와 `PUSH_CRON_SECRET`(아래). `FCM_SERVICE_ACCOUNT`가 없으면 아무것도 보내지 않고 대기열에 남긴다.
+- 남은 알림은 DB의 예약 작업(pg_cron `push-schedule`, 5분마다)이 함수를 불러 보낸다. 아래 둘을 모두 정하기 전에는 앱이 부를 때만 보낸다. 값은 저장소·로그에 쓰지 않는다.
+  1. 긴 무작위 값을 하나 만들어 함수 비밀 값 `PUSH_CRON_SECRET`으로 넣는다(대시보드 Edge Functions → Secrets).
+  2. 대시보드 Vault에 두 비밀을 넣는다: `push_schedule_url` = `https://<ref>.supabase.co/functions/v1/push-schedule`, `push_cron_secret` = 1과 같은 값.
+  3. 확인: `select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5`, 함수 응답은 `select status_code, error_msg from net._http_response order by created desc limit 5`.
+- `0054`는 예전 앱·함수와 호환되지 않는다. DB → `push-schedule`·`sign-quote` → 웹·앱을 이어서 배포하고, 기기는 새 앱을 설치한다. 예전 앱은 원가 권한이 있는 계정에서 견적을 열지 못한다(`quote_costs.custom` 열이 없다). DB만 바꾼 사이에는 알림이 나가지 않는다.
+- 알림 받는 기기: `0054`가 예전 등록을 지우므로 새 앱을 켜야 다시 등록된다. 로그아웃하거나 세션이 끝난 기기에는 보내지 않는다. 알림 문구에는 일정 내용(종류·날짜·시각)을 싣지 않는다.
 - 서명은 직원 기기에서만 받는다. `sign-quote`는 `approval_*` 요청을 거절한다(400). 예전에 보낸 승인 링크는 열리지 않고, 승인 대기로 남은 견적은 견적 화면에서 초안으로 되돌린다. 함수와 웹을 함께 배포한다.
 
 배포 기록:

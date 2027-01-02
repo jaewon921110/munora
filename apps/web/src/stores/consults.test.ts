@@ -116,7 +116,7 @@ const CONSULT_ROW = {
   updated_at: '2026-12-01T00:00:00Z',
 }
 
-const PRICE_DOC = {} as unknown as PriceList
+const PRICE_DOC = { products: [], options: [], autoItems: [], settings: {} } as unknown as PriceList
 
 // 로그인 상태(사장, 업체 t1)를 세션 스토어에 직접 넣는다. 초기화 조회는 이 시험의 대상이 아니다.
 function signIn(over: Partial<SessionMembership> = {}, userId = 'u1') {

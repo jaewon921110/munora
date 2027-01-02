@@ -55,17 +55,15 @@ describe('일정 스토어', () => {
     expect(calls('schedule_list')[1]).toEqual(calls('schedule_list')[0])
   })
 
-  it('저장·취소에 성공하면 담당자와 빠진 사람에게 알리라고 하고, 실패하면 하지 않는다', async () => {
-    const crewed = { ...row('s1'), crew: [{ userId: 'u3', name: '시공' }] } as unknown as Schedule
-    h.rpc.mockImplementation(async (name: string) => ok(name === 'schedule_list' ? [crewed] : name === 'schedule_save' ? 's1' : null))
+  it('저장·취소·완료에 성공하면 서버가 남긴 알림을 보내라고 하고, 실패하면 하지 않는다', async () => {
+    const crewed = row('s1') as unknown as Schedule
     const store = useSchedules()
-    await store.load({ from: null, to: null })
     await store.save('s1', 2, INPUT)
-    expect(h.invoke).toHaveBeenLastCalledWith('push-schedule', { body: { scheduleId: 's1', removed: ['u3'] } })
     await store.cancel(crewed)
-    expect(h.invoke).toHaveBeenLastCalledWith('push-schedule', { body: { scheduleId: 's1', removed: [] } })
+    await store.done(crewed)
+    // 받는 사람과 내용은 서버가 정하므로 아무것도 싣지 않는다
+    expect(h.invoke.mock.calls).toEqual(Array(3).fill(['push-schedule', { body: {} }]))
     h.invoke.mockClear()
-    await store.save(null, null, { ...INPUT, crew: [] })
     h.rpc.mockImplementation(async (name: string) => (name === 'schedule_list' ? ok([crewed]) : fail('conflict')))
     await store.save('s1', 1, INPUT)
     await store.cancel(crewed)

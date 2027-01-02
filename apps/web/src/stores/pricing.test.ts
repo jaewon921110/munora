@@ -181,6 +181,13 @@ describe('usePricing', () => {
     expect(store.status['products:p1']).toBe('saved')
   })
 
+  it('원가를 볼 수 없게 되면 읽어 둔 가격표를 버린다', async () => {
+    const store = await setup({ products: [P1] })
+    expect(store.products).toHaveLength(1)
+    useSession().confirmed = false
+    expect(store.products).toEqual([])
+  })
+
   it('다른 곳에서 지운 행을 고치면(0행) 저장 실패로 알린다', async () => {
     const store = await setup({ products: [P1] })
     h.exec.mockResolvedValueOnce({ data: [], error: null })

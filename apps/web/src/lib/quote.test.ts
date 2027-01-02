@@ -1,8 +1,8 @@
 import { parsePriceList, priceQuote, type DoorInput, type PriceList, type QuoteInput } from '@munora/pricing'
 import { describe, expect, it } from 'vitest'
 import {
-  changedDoors, doorChoices, dropCustomAt, emptyInput, firstProblem, fitDoor, newDoor, parseCostDraft, parseCount, parseQtyDraft,
-  parseRange, parseSizeDraft, quoteView, removeDoor, restoreDoor, shiftDrafts, signBlocker, followDoors, stripCost, toInput,
+  changedDoors, doorChoices, emptyInput, firstProblem, fitDoor, newDoor, parseCostDraft, parseCount, parseQtyDraft,
+  parseRange, parseSizeDraft, quoteView, removeDoor, restoreDoor, shiftDrafts, signBlocker, followDoors, stripCost, toInput, lineKey, hasOldLines,
 } from './quote'
 import { UI } from '../messages'
 
@@ -395,19 +395,22 @@ describe('shiftDrafts', () => {
   })
 })
 
-describe('dropCustomAt', () => {
-  it('직접 입력과 원가를 같은 자리에서 함께 지운다', () => {
-    const custom = [
-      { name: 'a', qty: 1, price: 1 },
-      { name: 'b', qty: 1, price: 2 },
-      { name: 'c', qty: 1, price: 3 },
-    ]
-    const costs: (number | null)[] = [10, 20, null]
-    dropCustomAt(custom, costs, 1)
-    expect(custom.map((c) => c.name)).toEqual(['a', 'c'])
-    expect(costs).toEqual([10, null])
+describe('줄 번호', () => {
+  const custom = (lines: Record<string, unknown>[]) => toInput({ custom: lines })
+
+  it('toInput은 줄 번호를 남기고, 원가 키는 청구 줄이면 항목 id다', () => {
+    const input = custom([{ name: 'a', qty: 1, price: 1, id: 'x' }, { name: 'b', qty: 1, price: 1, item: 'w1' }])
+    expect(input.custom.map(lineKey)).toEqual(['x', 'w1'])
+  })
+
+  it('번호 없는 일반 줄이 있으면 예전 초안이다(청구 줄과 번호 있는 줄은 아니다)', () => {
+    const custom = (lines: object[]) => ({ doors: [], areaId: null, discountPct: 0, custom: lines }) as unknown as QuoteInput
+    expect(hasOldLines(custom([{ name: 'a', qty: 1, price: 1 }]))).toBe(true)
+    expect(hasOldLines(custom([{ name: 'a', qty: 1, price: 1, id: 'l1' }, { name: '철거비', qty: 1, price: 1, item: 'w1' }]))).toBe(false)
+    expect(hasOldLines(custom([]))).toBe(false)
   })
 })
+
 describe('toInput의 열림 방향', () => {
   it('좌·우는 남기고 다른 값은 버린다', () => {
     const raw = { doors: [{ openSide: 'right' }, { openSide: 'up' }, {}] }

@@ -2,23 +2,28 @@
 import { QUOTE_LIMITS, type PriceList, type QuoteInput } from '@munora/pricing'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ask } from '../../lib/ask'
-import { MONEY_MAX, dropCustomAt, parseCostDraft, parseCount, parseRange, shiftDrafts, type Costs } from '../../lib/quote'
+import { MONEY_MAX, lineKey, newLineId, parseCostDraft, parseCount, parseRange, shiftDrafts, type ItemCosts } from '../../lib/quote'
 import { listWorkItems, type WorkItem } from '../../lib/workItems'
 import { UI } from '../../messages'
 
 // 계약 항목: 출장 지역, 직접 입력 줄(이름·수량·단가, 원가는 can.cost일 때만), 상담자 할인율.
-// 편집은 모두 page에 올린다(edit에 입력과 원가를 바꾸는 함수를 넘긴다).
+// 편집은 모두 page에 올린다(edit에 입력을 바꾸는 함수를, cost에 줄 키와 원가를 넘긴다).
+// costs는 줄 키 → 원가이고 canCost가 아니면 비어 있다.
 const props = defineProps<{
   input: QuoteInput
-  costs: Costs
+  costs: ItemCosts
+  notice: string
   doc: PriceList
   readonly: boolean
   canCost: boolean
 }>()
 const emit = defineEmits<{
-  edit: [fn: (input: QuoteInput, costs: Costs) => void]
+  edit: [fn: (input: QuoteInput) => void]
+  cost: [key: string, value: number | null]
   flush: []
   draft: [bad: boolean]
+  // 단위(문당·현장당)가 바뀐 청구 줄이 있다. 서버가 서명을 받지 않는다
+  stale: [stale: boolean]
 }>()
 
 const MAX_CUSTOM = QUOTE_LIMITS.maxCustom
@@ -56,6 +61,14 @@ watch(
     drafts.value = {}
   },
 )
+// 원가 칸이 사라지면 남은 글자도 버린다
+watch(
+  () => props.canCost,
+  (can) => {
+    if (can) return
+    drafts.value = Object.fromEntries(Object.entries(drafts.value).filter(([key]) => !key.endsWith(':cost')))
+  },
+)
 watch(draftBad, (bad) => emit('draft', bad), { immediate: true })
 onBeforeUnmount(() => emit('draft', false))
 
@@ -66,8 +79,9 @@ function qtyError(i: number): string {
 function priceError(i: number): string {
   return UI.quote.countInvalidKept(fmt(props.input.custom[i].price))
 }
+const costOf = (i: number) => props.costs[lineKey(props.input.custom[i])] ?? null
 function costError(i: number): string {
-  const c = props.costs[i]
+  const c = costOf(i)
   return c == null ? UI.quote.countInvalidEmpty : UI.quote.countInvalidKept(fmt(c))
 }
 
@@ -110,17 +124,29 @@ function setNumber(i: number, field: Field, e: Event): void {
   drafts.value = { ...drafts.value, [key]: text }
   const parsed = parseField(field, text)
   if (parsed === null) return
-  emit('edit', (input, costs) => {
-    if (field === 'qty' && typeof parsed === 'number') input.custom[i].qty = parsed
-    else if (field === 'price' && typeof parsed === 'number') input.custom[i].price = parsed
-    else if (field === 'cost') costs[i] = parsed === 'clear' ? null : parsed
+  if (field === 'cost') {
+    emit('cost', lineKey(props.input.custom[i]), parsed === 'clear' ? null : parsed)
+    return
+  }
+  emit('edit', (input) => {
+    if (typeof parsed !== 'number') return
+    if (field === 'qty') input.custom[i].qty = parsed
+    else input.custom[i].price = parsed
   })
 }
 
+// 원가 칸을 벗어나면 적은 글자 대신 저장된 값을 보인다(다른 곳에서 고친 값으로 바뀔 수 있다)
+function leaveCost(i: number): void {
+  const key = `${i}:cost`
+  if (!isBad(key)) {
+    drafts.value = Object.fromEntries(Object.entries(drafts.value).filter(([k]) => k !== key))
+  }
+  emit('flush')
+}
+
 function addRow(): void {
-  emit('edit', (input, costs) => {
-    input.custom.push({ name: '', qty: 1, price: 0 })
-    costs.push(null)
+  emit('edit', (input) => {
+    input.custom.push({ id: newLineId(), name: '', qty: 1, price: 0 })
   })
   emit('flush')
 }
@@ -139,6 +165,7 @@ const picked = (id: string) => props.input.custom.some((c) => c.item === id)
 // 고른 뒤에 문당·현장당이 바뀐 줄은 서명할 수 없다
 const unitChanged = (line: QuoteInput['custom'][number]) =>
   billable.value.some((w) => w.id === line.item && (w.unit === 'door') !== (line.perDoor === true))
+watch(() => props.input.custom.some(unitChanged), (stale) => emit('stale', stale), { immediate: true })
 
 async function toggleItem(item: WorkItem, e: Event): Promise<void> {
   const box = e.target as HTMLInputElement
@@ -147,23 +174,22 @@ async function toggleItem(item: WorkItem, e: Event): Promise<void> {
     return
   }
   const perDoor = item.unit === 'door'
-  emit('edit', (input, costs) => {
+  emit('edit', (input) => {
     const qty = perDoor ? Math.max(1, input.doors.length) : 1
     input.custom.push({ name: item.name, qty, price: item.amount, item: item.id, ...(perDoor ? { perDoor } : {}) })
-    costs.push(null)
   })
   emit('flush')
 }
 
-// 줄을 지우면 칸 글자도 버린다(줄 번호가 바뀌므로). 원가는 같은 자리에서 함께 지운다.
+// 줄을 지우면 칸 글자도 버린다(줄 번호가 바뀌므로).
 async function removeRow(i: number): Promise<boolean> {
   // 적은 것이 있는 줄만 묻는다. 청구 항목을 고른 그대로면 묻지 않는다.
   const line = props.input.custom[i]
   const untouched = billable.value.some((w) => w.id === line.item && w.name === line.name && w.amount === line.price)
   if (!untouched && (line.name !== '' || line.price !== 0) && !(await ask(UI.quote.contract.confirmRemove))) return false
   drafts.value = shiftDrafts(drafts.value, i)
-  emit('edit', (input, costs) => {
-    dropCustomAt(input.custom, costs, i)
+  emit('edit', (input) => {
+    input.custom.splice(i, 1)
   })
   emit('flush')
   return true
@@ -319,12 +345,12 @@ async function removeRow(i: number): Promise<boolean> {
                   :id="`custom-${i}-cost`"
                   type="text"
                   inputmode="numeric"
-                  :value="textOf(`${i}:cost`, costs[i] == null ? '' : String(costs[i]))"
+                  :value="textOf(`${i}:cost`, costOf(i) === null ? '' : String(costOf(i)))"
                   :disabled="readonly"
                   :aria-invalid="isBad(`${i}:cost`) ? 'true' : undefined"
                   :aria-describedby="isBad(`${i}:cost`) ? `custom-${i}-cost-err` : `custom-${i}-cost-hint`"
                   @input="setNumber(i, 'cost', $event)"
-                  @blur="emit('flush')"
+                  @blur="leaveCost(i)"
                 ><span class="unit">{{ UI.pricing.unitWon }}</span>
               </span>
               <p
@@ -353,6 +379,13 @@ async function removeRow(i: number): Promise<boolean> {
           </button>
         </li>
       </ol>
+      <p
+        v-if="notice !== ''"
+        class="err"
+        role="alert"
+      >
+        {{ notice }}
+      </p>
       <button
         type="button"
         class="secondary"

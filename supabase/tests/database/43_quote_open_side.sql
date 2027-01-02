@@ -28,9 +28,6 @@ select set_config('request.headers', '{"x-client-info":"old"}', true);
 select throws_ok(
   $$update public.quotes set input = current_setting('t.bare')::jsonb where id = current_setting('t.q')::uuid$$,
   'P0001', 'conflict', '예전 화면의 직접 저장은 방향이 있는 견적을 못 덮어쓴다');
-select throws_ok(
-  $$select * from public.quote_input_update(current_setting('t.q')::uuid, 1, current_setting('t.bare')::jsonb, '[]')$$,
-  'P0001', 'conflict', '원가를 확인하는 저장 함수로도 못 덮어쓴다');
 select lives_ok(
   $$update public.quotes set input = input where id = current_setting('t.q')::uuid$$,
   '입력이 그대로인 갱신은 된다');

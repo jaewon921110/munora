@@ -1,6 +1,5 @@
 import type { QuoteInput } from '@munora/pricing'
 import type { QuoteHead } from '../stores/quoteEditor'
-import type { Costs, ItemCosts } from './quote'
 
 // 서버에 아직 올라가지 않은 견적 한 건. 편집 스토어의 편집 기록(값 + 마지막 저장 기준선)을 그대로 담는다.
 // 저장마다 새로 뽑는 번호. 같은지만 본다(예전에 남긴 초안은 숫자다).
@@ -10,14 +9,7 @@ export interface Draft {
   tenantId: string
   head: QuoteHead
   input: QuoteInput
-  // 원가 권한이 없으면 []
-  costs: Costs
   savedJson: string
-  savedCustom: string
-  savedCosts: Costs
-  // 청구 줄의 원가. 예전 초안에는 없다.
-  items?: ItemCosts
-  savedItems?: ItemCosts
   blocked: null | 'conflict' | 'locked' | 'deleted'
   // 2: 열림 방향을 아는 화면이 쓴 초안. 없으면 예전 화면의 초안이라 올릴 때 DB가 방향을 지키게 한다(0043)
   writer?: 2 | 3
@@ -58,14 +50,35 @@ export function memoryBackend(): DraftBackend {
 
 const DB = 'doorflow-drafts'
 const STORE = 'quotes'
-// 예전 화면은 청구 표시를 모른 채 초안을 다시 쓴다. 버전을 올리면 버전 1로 여는 예전 화면은 이 저장소를 열지 못한다.
-const VERSION = 2
+// 예전 화면은 청구 표시를 모른 채 초안을 다시 쓴다. 버전을 올리면 낮은 버전으로 여는 예전 화면은 이 저장소를 열지 못한다.
+// 3: 원가를 기기에 두지 않는다
+const VERSION = 3
+
+// 예전 초안에 남은 원가를 지운다. 못 올린 원가 수정은 버려진다.
+export function withoutCosts(old: Draft): Draft {
+  const next = { ...old, input: { ...old.input, custom: (old.input.custom ?? []).map((l) => ({ ...l })) } }
+  for (const line of next.input.custom) delete line.cost
+  for (const key of ['costs', 'savedCosts', 'savedCustom', 'items', 'savedItems']) Reflect.deleteProperty(next, key)
+  return next
+}
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB, VERSION)
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE)
+    req.onupgradeneeded = (event) => {
+      if (!req.result.objectStoreNames.contains(STORE)) {
+        req.result.createObjectStore(STORE)
+        return
+      }
+      // 올리는 중에는 transaction이 있다
+      const { transaction } = event.target as IDBOpenDBRequest
+      const cursor = (transaction as IDBTransaction).objectStore(STORE).openCursor()
+      cursor.onsuccess = () => {
+        const at = cursor.result
+        if (at === null) return
+        at.update(withoutCosts(at.value as Draft))
+        at.continue()
+      }
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)

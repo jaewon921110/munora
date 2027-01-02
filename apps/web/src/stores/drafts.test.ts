@@ -19,10 +19,7 @@ function draft(over: Partial<DraftData> = {}): DraftData {
     tenantId: 't1',
     head: { id: 'q1', quoteNo: 'Q-q1', consultId: 'c1', status: 'draft', version: 1, priceListVersionId: 'v1' },
     input: emptyInput(),
-    costs: [],
     savedJson: '',
-    savedCustom: '[]',
-    savedCosts: [],
     blocked: null,
     ...over,
   }
@@ -111,10 +108,10 @@ describe('useDrafts 자동 삭제', () => {
     await a.put(draft())
     const other = store(b)
     await other.get('u1', 'q1')
-    await other.put(draft({ costs: [7] }))
+    await other.put(draft({ savedJson: '7' }))
 
     await a.removeIfUnchanged('u1', 'q1')
-    expect((await store(b).get('u1', 'q1'))?.costs).toEqual([7])
+    expect((await store(b).get('u1', 'q1'))?.savedJson).toBe('7')
 
     await other.removeIfUnchanged('u1', 'q1')
     expect(await store(b).get('u1', 'q1')).toBeNull()
@@ -124,9 +121,9 @@ describe('useDrafts 자동 삭제', () => {
     const s = store(memoryBackend())
     const synced = {}
     await s.put(draft(), synced)
-    await s.put(draft({ costs: [3] }))
+    await s.put(draft({ savedJson: '3' }))
     await s.removeIfUnchanged('u1', 'q1', synced)
-    expect((await s.get('u1', 'q1'))?.costs).toEqual([3])
+    expect((await s.get('u1', 'q1'))?.savedJson).toBe('3')
   })
 
   it('다른 탭이 그 뒤에 쓴 초안은, 내가 다시 읽었어도 옛 기록의 번호로는 덮어쓰지 못한다', async () => {
@@ -136,11 +133,11 @@ describe('useDrafts 자동 삭제', () => {
     await a.put(draft(), older)
     const other = store(b)
     await other.get('u1', 'q1')
-    await other.put(draft({ costs: [2] }))
+    await other.put(draft({ savedJson: '2' }))
 
     await a.get('u1', 'q1')
-    expect(await a.put(draft({ costs: [1] }), older)).toBe('stale')
-    expect((await a.get('u1', 'q1'))?.costs).toEqual([2])
+    expect(await a.put(draft({ savedJson: '1' }), older)).toBe('stale')
+    expect((await a.get('u1', 'q1'))?.savedJson).toBe('2')
   })
 
   it('지웠다가 다시 만든 초안은 옛 번호를 다시 쓰지 않아, 늦은 자동 삭제에 지워지지 않는다', async () => {
@@ -150,10 +147,10 @@ describe('useDrafts 자동 삭제', () => {
     const other = store(b)
     await other.remove('u1', 'q1')
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1)
-    await other.put(draft({ costs: [9] }))
+    await other.put(draft({ savedJson: '9' }))
     vi.restoreAllMocks()
 
     await a.removeIfUnchanged('u1', 'q1')
-    expect((await store(b).get('u1', 'q1'))?.costs).toEqual([9])
+    expect((await store(b).get('u1', 'q1'))?.savedJson).toBe('9')
   })
 })

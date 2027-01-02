@@ -7,6 +7,9 @@ set local client_min_messages = warning;
 select set_config('t.c1', tests.make_user('done-c1@done.test')::text, true);
 insert into public.tenants (name, slug) values ('완료 업체', 'done-co');
 select set_config('t.co', (select id::text from public.tenants where slug = 'done-co'), true);
+-- 원가 잠금 시험용 청구 항목(견적에 줄이 없어도 원가 키가 된다)
+insert into public.work_items (tenant_id, id, name, amount, unit, work, billed)
+values (current_setting('t.co')::uuid, '00000000-0000-0000-0000-0000000000c9', '잠금 시험', 0, 'site', 'install', true);
 insert into public.memberships (tenant_id, user_id, role) values
   (current_setting('t.co')::uuid, current_setting('t.c1')::uuid, 'counselor');
 select set_config('t.pv', tests.ensure_price_version(current_setting('t.co')::uuid)::text, true);
@@ -57,7 +60,7 @@ select throws_ok(format($q$update public.quotes set input = '{"doors":[{"w":1000
                  'P0001', 'consult_done', '초안도 못 고친다');
 select throws_ok(format('delete from public.quotes where id = %L', current_setting('t.qd')),
                  'P0001', 'consult_done', '초안도 못 지운다');
-select throws_ok(format('insert into public.quote_costs (quote_id, custom) values (%L, %L)', current_setting('t.qd'), '[]'),
+select throws_ok(format('select public.quote_cost_set(%L, %L, null, 1)', current_setting('t.qd'), '00000000-0000-0000-0000-0000000000c9'),
                  'P0001', 'consult_done', '원가도 못 쓴다');
 select throws_ok(format('select public.quote_requote(%L)', current_setting('t.qz')), 'P0001', 'consult_done', '재견적 불가');
 select lives_ok(format('update public.consults set memo = %L where id = %L', '완료 뒤 메모', current_setting('t.z')),
