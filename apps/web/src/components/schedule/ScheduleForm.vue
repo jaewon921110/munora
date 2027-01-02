@@ -223,6 +223,7 @@ async function save(): Promise<void> {
       <label
         v-for="m in members"
         :key="m.userId"
+        class="check-row"
       >
         <input
           v-model="crew"

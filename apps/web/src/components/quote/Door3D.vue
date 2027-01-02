@@ -312,12 +312,8 @@ onBeforeUnmount(stop)
       </dialog>
       <p class="hint">
         {{ UI.quote.preview.note }}
-        <template v-if="auto">
-          {{ UI.quote.preview.autoNote(AUTO_HOLD_MS / 1000) }}
-        </template>
-        <template v-if="look.switch && !swinging">
-          {{ UI.quote.preview.switchNote }}
-        </template>
+        {{ auto ? UI.quote.preview.autoNote(AUTO_HOLD_MS / 1000) : '' }}
+        {{ look.switch && !swinging ? UI.quote.preview.switchNote : '' }}
       </p>
     </template>
   </template>

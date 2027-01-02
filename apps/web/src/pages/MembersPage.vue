@@ -308,7 +308,10 @@ onUnmounted(() => {
               >
                 {{ UI.members.roleApply }}
               </button>
-              <label v-if="canToggleDownload(m)">
+              <label
+                v-if="canToggleDownload(m)"
+                class="check-row"
+              >
                 <input
                   type="checkbox"
                   :checked="store.downloaders.has(m.userId)"

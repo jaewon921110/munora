@@ -292,7 +292,7 @@ h2 {
 .ticks span {
   overflow: visible;
   color: var(--mut);
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
   white-space: nowrap;
 }

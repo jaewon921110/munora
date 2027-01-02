@@ -31,6 +31,8 @@ export interface DoorScene {
 
 // 견본의 가는 알루미늄 프레임. 문틀(옆 JAMB, 위 HEAD)과 문짝(세로 STILE, 가로 RAIL_H)이 겹쳐 보인다
 const JAMB = 3
+// 문 옆 벽의 스위치가 문 끝에서 나가는 거리(가운데 20 + 판)
+const SWITCH_REACH = 28
 const HEAD = 5
 const STILE = 3
 const RAIL_H = 5
@@ -570,10 +572,19 @@ function setUp(renderer: THREE.WebGLRenderer, canvas: HTMLCanvasElement): DoorSc
     const fit = Math.tan(rad(camera.fov / 2))
     // 여닫이가 보는 쪽으로 열리면 그만큼 더 물러난다. 안 그러면 열린 문짝의 위아래가 잘린다
     const reach = Math.max(0, ...pivots.map(({ group, offset, width }) => Math.sin(group.rotation.y) * (offset > 0 ? width : -width)))
-    const distance = Math.max((view.h * 1.22) / 2 / fit, (view.w * 1.9) / 2 / (fit * camera.aspect)) + reach
+    const base = Math.max((view.h * 1.22) / 2 / fit, (view.w * 1.9) / 2 / (fit * camera.aspect)) + reach
     const yaw = rad(view.yaw)
-    camera.position.set(0, view.h * 0.62, distance)
-    camera.lookAt(0, view.h * 0.5, 0)
+    // 원슬라이딩은 레일이 한쪽으로 문 폭만큼 더 나가고 스위치는 반대쪽 벽에 있다. 세로로 긴 화면에서 다 안 들어오면 둘의 가운데를 보고 물러난다
+    const over = view.look.template === 'single_slide' ? view.w : 0
+    const rail = view.w / 2 + over + JAMB
+    const door = view.w / 2 + (view.look.switch ? SWITCH_REACH : JAMB)
+    const center = world.position.x + ((view.side === 'left' ? -1 : 1) * ((rail - door) / 2)) * Math.cos(yaw)
+    const half = (rail + door) / 2
+    const pan = over > 0 && base * fit * camera.aspect < Math.abs(center) + half
+    const x = pan ? center : 0
+    const distance = pan ? Math.max(base, (half * 1.1) / (fit * camera.aspect)) : base
+    camera.position.set(x, view.h * 0.62, distance)
+    camera.lookAt(x, view.h * 0.5, 0)
     world.rotation.y = yaw
     renderer.render(scene, camera)
     drop()

@@ -233,6 +233,10 @@ h2 {
   font-weight: 600;
 }
 
+.note {
+  margin-left: auto;
+}
+
 .name {
   flex: 1 1 auto;
   min-width: 0;

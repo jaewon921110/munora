@@ -113,7 +113,7 @@ function openVendor(id: string): void {
             class="vendor"
             :to="{ name: 'vendor', params: { id: v.id } }"
           >
-            <span class="name">{{ v.name }} · {{ UI.ledger.vendorKinds[v.kind] }} {{ v.active ? '' : UI.ledger.inactive }}</span>
+            <span class="name">{{ v.name }} <span class="kind">· {{ UI.ledger.vendorKinds[v.kind] }}</span> {{ v.active ? '' : UI.ledger.inactive }}</span>
             <span class="sums">
               <span
                 v-for="t in summaryTexts(v)"
@@ -134,6 +134,10 @@ function openVendor(id: string): void {
 </template>
 
 <style scoped>
+.kind {
+  white-space: nowrap;
+}
+
 h1 {
   margin: 0;
   font-size: 27px;

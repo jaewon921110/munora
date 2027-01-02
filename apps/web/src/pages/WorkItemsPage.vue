@@ -218,7 +218,7 @@ onBeforeRouteLeave(() => !dirty.value || session.user === null || ask(UI.common.
           </option>
         </select>
       </div>
-      <label class="check">
+      <label class="check-row">
         <input
           v-model="billed"
           type="checkbox"
