@@ -631,8 +631,49 @@ html {
 /* 열이 많은 넓은 화면에서만 이름 칸이 찌그러지지 않게 한다(휴대폰은 2열이라 넘친다) */
 @media (min-width: 768px) {
   .catalog-table .name-input {
-    width: 220px;
+    width: clamp(220px, 30vw, 340px);
     min-width: 12em;
+  }
+}
+
+/* 휴대폰: 이름이 잘리지 않게 이름 칸이 한 줄을 다 쓰고 금액은 아래 줄에 둔다 */
+@media (max-width: 767px) {
+  .catalog-table:has(.name-input),
+  .catalog-table:has(.name-input) > :is(thead, tbody) {
+    display: block;
+  }
+
+  .catalog-table:has(.name-input) > :is(thead, tbody) > tr {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .catalog-table:has(.name-input) > :is(thead, tbody) > tr > :is(th, td) {
+    border-bottom: 0;
+    box-sizing: border-box;
+  }
+
+  .catalog-table:has(.name-input) :is(th, td):has(> .name-input) {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .catalog-table:has(.name-input) td.num {
+    margin-left: auto;
+  }
+
+  .catalog-table:has(.name-input) .expand-row > td {
+    flex: 1 0 100%;
+  }
+
+  .catalog-table .name-input {
+    flex: 1 1 10em;
+    min-width: 0;
   }
 }
 

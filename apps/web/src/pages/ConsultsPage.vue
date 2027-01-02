@@ -497,6 +497,9 @@ h1 {
   font-weight: 600;
 }
 
+.consult-table td:nth-child(2),
+.consult-table td:nth-child(4),
+.consult-table td:nth-child(5),
 .consult-table td:last-child {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

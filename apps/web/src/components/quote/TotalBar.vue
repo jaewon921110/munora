@@ -63,7 +63,13 @@ const doorRows = computed(() =>
   props.view.doors.flatMap((d, i) => (d.result === null ? [] : [{ key: i, label: UI.quote.headTitle(i + 1, d.result.label), amount: d.result.subtotal }])),
 )
 const promoRows = computed(() =>
-  props.view.doors.flatMap((d, i) => (d.result === null ? [] : d.result.promos.map((p, k) => ({ key: `${i}-${k}`, name: p.name, amount: p.amount })))),
+  props.view.doors.flatMap((d, i) => {
+    const r = d.result
+    if (r === null) return []
+    // 문이 둘 이상이면 같은 이름의 할인이 구분되게 문을 붙인다
+    const door = props.view.doors.length > 1 ? `${UI.quote.headTitle(i + 1, r.label)} · ` : ''
+    return r.promos.map((p, k) => ({ key: `${i}-${k}`, name: `${door}${p.name}`, amount: p.amount }))
+  }),
 )
 const areaFee = computed(() => total.value?.extras.find((e) => e.kind === 'area')?.amount ?? 0)
 const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kind === 'custom').reduce((s, e) => s + e.amount, 0))
@@ -91,7 +97,7 @@ const customSum = computed(() => (total.value?.extras ?? []).filter((e) => e.kin
         :aria-controls="`${uid}-panel`"
         @click="toggle"
       >
-        <span class="label">{{ UI.quote.total.title }}</span>
+        <span class="label">{{ total === null && doorRows.length < view.doors.length ? UI.quote.total.incomplete : UI.quote.total.title }}</span>
         <span class="amount">{{ totalText }}</span>
       </button>
       <p

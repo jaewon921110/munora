@@ -218,6 +218,7 @@ async function removeRow(i: number): Promise<boolean> {
       <label
         v-for="item in billable"
         :key="item.id"
+        class="check-row"
       >
         <input
           type="checkbox"
@@ -400,7 +401,7 @@ async function removeRow(i: number): Promise<boolean> {
       <label
         v-for="(label, key) in UI.quote.contract.pays"
         :key="key"
-        class="check"
+        class="check-row"
       >
         <input
           type="radio"

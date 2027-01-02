@@ -376,6 +376,12 @@ describe('firstProblem', () => {
     })
   })
 
+  it('위치 이름이 기본값(문 n)이면 번호를 두 번 쓰지 않는다', () => {
+    expect(UI.quote.problem(3, '문 3', '폭')).toBe('문 3: 폭')
+    expect(UI.quote.removed(3, '문 3')).toBe('문 3 삭제됨')
+    expect(UI.quote.problem(3, '거실', '폭')).toBe('문 3(거실): 폭')
+  })
+
   it('문과 상관없는 계약 항목 문제는 door를 null로 준다', () => {
     const input = { ...base, doors: [makeDoor()], custom: [{ name: '', qty: 1, price: 0 }] }
     expect(firstProblem(quoteView(fx, input, []), input.doors)).toEqual({ door: null, message: UI.quote.issues.custom })

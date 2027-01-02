@@ -635,7 +635,7 @@ function moveBy(dir: -1 | 1): void {
 }
 
 .sub {
-  grid-column: 1;
+  grid-column: 1 / -1;
   color: var(--mut);
   font-size: 14px;
   overflow-wrap: anywhere;

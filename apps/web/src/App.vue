@@ -240,7 +240,8 @@ main h1:focus-visible {
   min-height: 44px;
 }
 
-.agree {
+.agree,
+.check-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -248,7 +249,8 @@ main h1:focus-visible {
   margin-bottom: 8px;
 }
 
-.agree input {
+.agree input,
+.check-row input {
   width: 20px;
   height: 20px;
   flex: none;
@@ -435,7 +437,8 @@ button:active:not(:disabled) {
   transform: scale(0.97);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   opacity: 0.6;
   cursor: not-allowed;
 }

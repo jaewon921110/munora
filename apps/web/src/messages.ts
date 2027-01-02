@@ -96,6 +96,9 @@ export function errorText(error: unknown): string {
 
 export const INVITE_LIMIT = 50
 
+// 위치 이름이 비었거나 기본값(문 n)이면 번호만 쓴다
+const doorName = (n: number, label: string) => (['', `문 ${n}`].includes(label.trim()) ? `문 ${n}` : `문 ${n}(${label})`)
+
 // 화면 문구 (페이지 마크업은 .vue에 두고, 글자만 여기서 가져간다). 문구를 바꿀 때는 이 객체만 고친다.
 export const UI = {
   cases: {
@@ -408,7 +411,7 @@ export const UI = {
     moveUpLabel: (label: string) => `${label} 위로 옮기기`,
     moveDownLabel: (label: string) => `${label} 아래로 옮기기`,
     remove: '삭제',
-    removed: (n: number, label: string) => (label.trim() === '' ? `문 ${n} 삭제됨` : `문 ${n}(${label}) 삭제됨`),
+    removed: (n: number, label: string) => `${doorName(n, label)} 삭제됨`,
     undo: '되돌리기',
     readonly: {
       signed: '서명된 견적은 고칠 수 없습니다.',
@@ -436,8 +439,7 @@ export const UI = {
       engine: '금액을 계산하지 못했습니다. 입력을 확인해 주세요.',
     },
     // 첫 문제 문장: 문 번호와 위치 이름을 붙인다
-    problem: (n: number, label: string, message: string) =>
-      label === '' ? `문 ${n}: ${message}` : `문 ${n}(${label}): ${message}`,
+    problem: (n: number, label: string, message: string) => `${doorName(n, label)}: ${message}`,
     customerOpen: '고객 보기',
     customerBand: '고객 보기 중',
     customerExit: '나가기',
@@ -488,6 +490,7 @@ export const UI = {
       totalWithVat: '합계 (부가세 포함)',
       totalNoVat: '합계',
       none: '—',
+      incomplete: '합계 · 입력 확인 필요',
       costMargin: '원가 · 마진(공급가 − 원가)',
       cost: (won: string) => `원가 ${won}`,
       margin: (won: string) => `마진 ${won}`,

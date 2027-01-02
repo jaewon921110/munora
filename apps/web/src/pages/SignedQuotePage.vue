@@ -216,7 +216,7 @@ h1 {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
+  gap: 4px 8px;
   min-height: 40px;
 }
 

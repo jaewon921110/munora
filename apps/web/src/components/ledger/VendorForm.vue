@@ -194,7 +194,7 @@ defineExpose({ open })
         </div>
         <label
           v-if="vendor"
-          class="check"
+          class="check-row"
         >
           <input
             v-model="draft.active"
@@ -274,16 +274,7 @@ h2 {
   resize: vertical;
 }
 
-.check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-}
-
-.check input {
-  width: 20px;
-  height: 20px;
+.check-row input {
   accent-color: var(--ink);
 }
 

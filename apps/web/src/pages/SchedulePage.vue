@@ -410,7 +410,7 @@ h1 {
 }
 
 .day.out {
-  color: var(--edge);
+  color: var(--mut);
 }
 
 .day.today {
